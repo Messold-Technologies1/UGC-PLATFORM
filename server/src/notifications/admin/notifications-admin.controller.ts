@@ -1,9 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -25,14 +28,18 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { ListNotificationLogsQueryDto } from './dto/list-notification-logs-query.dto';
 import { NotificationsAdminService } from './notifications-admin.service';
 import { NotificationBroadcastService } from '../broadcast/notification-broadcast.service';
+import { NotificationCustomVariablesService } from '../custom-variables/notification-custom-variables.service';
+import { CATEGORY_VARS } from '../catalog/template-categories';
 import {
   BackfillDto,
+  CreateCustomVariableDto,
   DeriveTextDto,
   SendBroadcastDto,
   PreviewDraftDto,
   PreviewTemplateDto,
   ReplaceScheduleDto,
   SaveTemplateDto,
+  UpdateCustomVariableDto,
   UpdateEventDto,
   SavePushCopyDto,
 } from './dto/notifications-admin.dto';
@@ -47,7 +54,53 @@ export class NotificationsAdminController {
   constructor(
     private readonly service: NotificationsAdminService,
     private readonly broadcasts: NotificationBroadcastService,
+    private readonly customVars: NotificationCustomVariablesService,
   ) {}
+
+  // ---- custom variables ----
+
+  @Get('custom-variables')
+  @ApiOperation({
+    summary: 'List admin-defined custom variables usable in any template',
+  })
+  listCustomVariables() {
+    return this.customVars.list();
+  }
+
+  @Post('custom-variables')
+  @ApiOperation({ summary: 'Create a custom variable' })
+  createCustomVariable(
+    @Body() dto: CreateCustomVariableDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.customVars.create(dto, req.user.id);
+  }
+
+  @Patch('custom-variables/:id')
+  @ApiOperation({ summary: 'Update a custom variable’s value or description' })
+  updateCustomVariable(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCustomVariableDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.customVars.update(id, dto, req.user.id);
+  }
+
+  @Delete('custom-variables/:id')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Delete a custom variable' })
+  async deleteCustomVariable(@Param('id', ParseUUIDPipe) id: string) {
+    await this.customVars.remove(id);
+  }
+
+  @Get('template-categories')
+  @ApiOperation({
+    summary:
+      'The canonical variable palette for each template category, for the new-template picker and editor',
+  })
+  templateCategories() {
+    return CATEGORY_VARS;
+  }
 
   // ---- events ----
 
@@ -222,6 +275,7 @@ export class NotificationsAdminController {
         textHbs: dto.textHbs,
       },
       dto.eventKey,
+      dto.category,
     );
   }
 

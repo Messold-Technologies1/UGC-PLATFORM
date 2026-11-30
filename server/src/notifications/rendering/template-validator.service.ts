@@ -1,28 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import Handlebars from 'handlebars';
 import type { NotificationVarSpec } from '../catalog/define-events';
-
-/**
- * Helpers a template may use. Anything else is rejected at save time rather
- * than rendering as empty at two in the morning.
- *
- * `concat` builds an interpolated string for a partial's hash argument, which
- * Handlebars cannot do inline. The block helpers are built in.
- */
-const ALLOWED_HELPERS = new Set([
-  'concat',
-  'if',
-  'unless',
-  'each',
-  'with',
-  'log',
-  'lookup',
-  'blockHelperMissing',
-  'helperMissing',
-]);
-
-/** Partials registered by the renderer and available to every template. */
-const ALLOWED_PARTIALS = new Set(['actionButton']);
+import {
+  ALLOWED_HELPERS,
+  ALLOWED_PARTIALS,
+  AMBIENT_VARS,
+} from './template-vars.constants';
 
 /**
  * An isolated Handlebars environment for the example render.
@@ -45,16 +28,6 @@ validationEnv.registerPartial(
   'actionButton',
   '<a href="{{url}}">{{#if label}}{{label}}{{else}}Open{{/if}}</a>',
 );
-
-/** Always injected by the renderer, so a template may use them un-declared. */
-const AMBIENT_VARS = new Set([
-  'platformName',
-  'logoUrl',
-  'frontendUrl',
-  'body',
-  'stepIndex',
-  'stepOffsetMinutes',
-]);
 
 export type TemplateIssue = {
   part: 'subject' | 'html' | 'text' | 'pushTitle' | 'pushBody';
@@ -98,14 +71,23 @@ export class TemplateValidatorService {
   /**
    * @param declaredVars the union of every referencing event's declared vars.
    *   A template shared by several events must satisfy all of them.
+   * @param globalVars admin-defined custom variables (name → value). Always
+   *   available in every template, so a template may reference them even though
+   *   no event declares them; their values seed the example render so a
+   *   template made of nothing but a custom variable is not flagged empty.
    */
   validate(
     parts: TemplateParts,
     declaredVars: Record<string, NotificationVarSpec>,
+    globalVars: Record<string, string> = {},
   ): ValidationResult {
     const issues: TemplateIssue[] = [];
     const referenced = new Set<string>();
-    const known = new Set([...Object.keys(declaredVars), ...AMBIENT_VARS]);
+    const known = new Set([
+      ...Object.keys(declaredVars),
+      ...Object.keys(globalVars),
+      ...AMBIENT_VARS,
+    ]);
 
     const sources: Array<[TemplateIssue['part'], string | null | undefined]> = [
       ['subject', parts.subjectHbs],
@@ -167,7 +149,7 @@ export class TemplateValidatorService {
 
     // Only worth rendering once the syntax is sound.
     if (!issues.some((i) => i.kind === 'syntax')) {
-      issues.push(...this.checkExampleRender(parts, declaredVars));
+      issues.push(...this.checkExampleRender(parts, declaredVars, globalVars));
     }
 
     return {
@@ -185,8 +167,14 @@ export class TemplateValidatorService {
   private checkExampleRender(
     parts: TemplateParts,
     declaredVars: Record<string, NotificationVarSpec>,
+    globalVars: Record<string, string> = {},
   ): TemplateIssue[] {
-    const context: Record<string, string> = { platformName: 'Go Collab' };
+    // Custom values first, so a declared var of the same name still wins — the
+    // precedence the renderer applies at send time.
+    const context: Record<string, string> = {
+      platformName: 'Go Collab',
+      ...globalVars,
+    };
     for (const [name, spec] of Object.entries(declaredVars)) {
       context[name] = spec.example;
     }

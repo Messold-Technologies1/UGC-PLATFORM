@@ -23,6 +23,12 @@ const commonVars = {
   orderId: { type: 'string', example: 'ord_8f21c4' },
   packageName: { type: 'string', example: 'Standard — 3 reels' },
   actionUrl: { type: 'url', example: '/creator/orders/ord_8f21c4' },
+  // The order's creator public profile page. Available on every order event,
+  // creator- and brand-facing, pointing at that order's creator.
+  creatorPublicUrl: {
+    type: 'url',
+    example: 'https://gocollab.io/creators/ananya-r',
+  },
 } as const;
 
 /** The only outcome the resolve path currently emits (the no-refund path). */
@@ -76,7 +82,7 @@ export const orderEvents = defineEvents({
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         packageName: order.packageNameSnapshot,
         orderId: order.id,
@@ -167,6 +173,7 @@ export const orderEvents = defineEvents({
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -197,6 +204,7 @@ export const orderEvents = defineEvents({
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           brandName: brandDisplayName(order),
@@ -268,6 +276,7 @@ export const orderEvents = defineEvents({
         select: { note: true },
       });
       return toCreator(
+        ctx,
         order,
         omitBlank({
           brandName: brandDisplayName(order),
@@ -312,7 +321,7 @@ export const orderEvents = defineEvents({
         orderBy: { createdAt: 'desc' },
         select: { revisionsAdded: true },
       });
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         packageName: order.packageNameSnapshot,
         orderId: order.id,
@@ -406,7 +415,7 @@ export const orderEvents = defineEvents({
         orderBy: { createdAt: 'desc' },
         select: { daysAdded: true },
       });
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         creatorName: creatorDisplayName(order),
         packageName: order.packageNameSnapshot,
@@ -532,7 +541,7 @@ export const orderEvents = defineEvents({
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         packageName: order.packageNameSnapshot,
         orderId: order.id,
@@ -628,6 +637,7 @@ export const orderEvents = defineEvents({
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -679,6 +689,7 @@ export const orderEvents = defineEvents({
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -731,6 +742,7 @@ export const orderEvents = defineEvents({
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -833,6 +845,7 @@ export const orderEvents = defineEvents({
         select: { openedBy: true, reason: true },
       });
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -919,6 +932,7 @@ export const orderEvents = defineEvents({
         select: { resolutionNotes: true },
       });
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,

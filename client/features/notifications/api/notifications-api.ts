@@ -1,6 +1,8 @@
 import api from "@/lib/api";
 import { ENDPOINTS } from "@/lib/endpoints";
 import type {
+  CategoryVarPalettes,
+  CustomVariable,
   EmailBodyDoc,
   NotificationEventDetail,
   NotificationEventSummary,
@@ -15,6 +17,7 @@ import type {
   BroadcastAudienceInfo,
   BroadcastRun,
   SendBroadcastInput,
+  TemplateCategory,
   TemplateDraft,
   TemplatePreview,
   TemplateVersion,
@@ -154,6 +157,7 @@ export async function previewTemplate(
 export async function previewDraftTemplate(payload: {
   name: string;
   eventKey?: string;
+  category?: TemplateCategory | null;
   subjectHbs: string;
   /** One of these: a document renders through the server's block styles. */
   htmlHbs?: string;
@@ -243,5 +247,42 @@ export async function sendBroadcast(
   payload: SendBroadcastInput,
 ): Promise<BroadcastRun> {
   const { data } = await api.post<BroadcastRun>(N.BROADCASTS, payload);
+  return data;
+}
+
+// ---- custom variables ----
+
+export async function fetchCustomVariables(): Promise<CustomVariable[]> {
+  const { data } = await api.get<CustomVariable[]>(N.CUSTOM_VARIABLES);
+  return data;
+}
+
+export async function createCustomVariable(payload: {
+  name: string;
+  value: string;
+  description?: string | null;
+}): Promise<CustomVariable> {
+  const { data } = await api.post<CustomVariable>(N.CUSTOM_VARIABLES, payload);
+  return data;
+}
+
+export async function updateCustomVariable(
+  id: string,
+  payload: { value?: string; description?: string | null },
+): Promise<CustomVariable> {
+  const { data } = await api.patch<CustomVariable>(
+    N.CUSTOM_VARIABLE(id),
+    payload,
+  );
+  return data;
+}
+
+export async function deleteCustomVariable(id: string): Promise<void> {
+  await api.delete(N.CUSTOM_VARIABLE(id));
+}
+
+/** The canonical variable palette for each template category. */
+export async function fetchTemplateCategories(): Promise<CategoryVarPalettes> {
+  const { data } = await api.get<CategoryVarPalettes>(N.TEMPLATE_CATEGORIES);
   return data;
 }

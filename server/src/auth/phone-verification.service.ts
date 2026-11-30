@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
+import { SentryCron } from '@sentry/nestjs';
 import {
   createHash,
   createHmac,
@@ -655,6 +656,12 @@ export class PhoneVerificationService implements OnModuleInit {
    * (JobsModule) for @Cron discovery.
    */
   @Cron('15 3 * * *')
+  @SentryCron('phone-otp-purge', {
+    // Nest accepts 6-field (second-precision) expressions;
+    // Sentry monitors take standard 5-field crontab, so the
+    // equivalent is spelled out rather than inferred.
+    schedule: { type: 'crontab', value: '15 3 * * *' },
+  })
   async purgeExpired(): Promise<void> {
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60_000);
     try {

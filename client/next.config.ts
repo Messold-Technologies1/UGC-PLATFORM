@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
   // Self-hosted on EC2 behind nginx, not on Vercel. `standalone` emits
@@ -100,4 +101,15 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "messold-technologies",
+  project: "gocollab-client",
+
+  // Keep the build output quiet except in CI.
+  silent: !process.env.CI,
+
+  // Source map upload is deliberately off, so stack traces from the browser
+  // bundle arrive minified. Turning it on means setting SENTRY_AUTH_TOKEN in
+  // the build environment and dropping this flag.
+  sourcemaps: { disable: true },
+});

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
+import { SentryCron } from '@sentry/nestjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationEventsService } from '../notifications/dispatch/notification-events.service';
 import { RECONCILE_BACKSTOP_CRON } from '../util/reconcile-schedule';
@@ -69,6 +70,12 @@ export class OrderAutoAcceptService {
   }
 
   @Cron(RECONCILE_BACKSTOP_CRON)
+  @SentryCron('order-auto-accept', {
+    // Nest accepts 6-field (second-precision) expressions;
+    // Sentry monitors take standard 5-field crontab, so the
+    // equivalent is spelled out rather than inferred.
+    schedule: { type: 'crontab', value: '0 * * * *' },
+  })
   async run(): Promise<void> {
     // Warn first, accept second. Within one tick that ordering only matters at
     // the margin, but it is the one that cannot surprise anyone: an order can

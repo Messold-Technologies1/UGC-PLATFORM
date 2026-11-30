@@ -1,7 +1,18 @@
+// Must be the very first import. Sentry instruments Nest, Express, Prisma and
+// the HTTP client by patching them as they load, so any module imported above
+// this line loads unpatched and is never traced.
+import './instrument';
+
+import * as Sentry from '@sentry/nestjs';
+
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Logger as PinoLogger } from 'nestjs-pino';
 import { AppModule } from './app.module';
+
+// The API and the worker share a build and a Sentry project, so without
+// this tag their issues and traces are indistinguishable in the UI.
+Sentry.setTag('process.type', 'worker');
 
 /**
  * Worker entry point.

@@ -126,4 +126,36 @@ describe('TemplateValidatorService', () => {
 
     expect(result.issues).toEqual([]);
   });
+
+  describe('admin custom variables', () => {
+    it('allows a global custom variable the events do not declare', () => {
+      const result = validator.validate(
+        { subjectHbs: 'Reach us at {{support_email}}', htmlHbs: '<p>x</p>' },
+        vars,
+        { support_email: 'help@gocollab.io' },
+      );
+      expect(result.ok).toBe(true);
+      expect(result.issues).toEqual([]);
+    });
+
+    it('still rejects a variable that is neither declared nor custom', () => {
+      const result = validator.validate(
+        { subjectHbs: 'Hi {{mystery}}', htmlHbs: '<p>x</p>' },
+        vars,
+        { support_email: 'help@gocollab.io' },
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues[0]).toMatchObject({ kind: 'unknown-variable' });
+    });
+
+    it('seeds the custom value so a body of only a custom var is not empty', () => {
+      const result = validator.validate(
+        { subjectHbs: 'x', htmlHbs: '<p>{{promo_code}}</p>' },
+        vars,
+        { promo_code: 'WELCOME10' },
+      );
+      expect(result.ok).toBe(true);
+      expect(result.issues).toEqual([]);
+    });
+  });
 });

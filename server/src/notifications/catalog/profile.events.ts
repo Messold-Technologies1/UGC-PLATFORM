@@ -23,6 +23,8 @@ const creatorProfileSelect = {
   id: true,
   displayName: true,
   contactEmail: true,
+  // The public-profile slug, for the {{creatorPublicUrl}} variable.
+  publicSlug: true,
   user: { select: { id: true, email: true, name: true, phone: true } },
 } as const satisfies Prisma.CreatorProfileSelect;
 
@@ -38,7 +40,17 @@ type CreatorRow = NonNullable<Awaited<ReturnType<typeof loadCreator>>>;
 const creatorName = (p: CreatorRow): string =>
   p.displayName?.trim() || p.user.name?.trim() || 'Creator';
 
+/** The creator's public profile page — the {{creatorPublicUrl}} variable. */
+const creatorPublicUrl = (ctx: EventContext, p: CreatorRow): string =>
+  `${ctx.frontendBaseUrl}/creators/${p.publicSlug}`;
+
+/**
+ * `creatorPublicUrl` is attached to every creator event here, so any creator
+ * template may link to the creator's own public page. The example lives on the
+ * {@link CREATOR_PUBLIC_URL_VAR} spec that each event spreads into its vars.
+ */
 function toCreatorProfile(
+  ctx: EventContext,
   p: CreatorRow,
   vars: Record<string, string | number | boolean | null>,
 ): ResolvedRecipient {
@@ -48,9 +60,21 @@ function toCreatorProfile(
     profileId: p.id,
     email: p.contactEmail?.trim() || p.user.email?.trim() || null,
     phone: p.user.phone,
-    vars: { recipientName: creatorName(p), ...vars },
+    vars: {
+      recipientName: creatorName(p),
+      creatorPublicUrl: creatorPublicUrl(ctx, p),
+      ...vars,
+    },
   };
 }
+
+/** The declared spec for {{creatorPublicUrl}}, spread into each creator event. */
+const CREATOR_PUBLIC_URL_VAR = {
+  creatorPublicUrl: {
+    type: 'url',
+    example: 'https://gocollab.io/creators/ananya-r',
+  },
+} as const;
 
 const creatorSettingsUrl = (ctx: EventContext) =>
   `${ctx.frontendBaseUrl}/creator/settings/profile`;
@@ -66,13 +90,14 @@ export const profileEvents = defineEvents({
     label: 'Creator profile approved',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       actionUrl: { type: 'url', example: '/creator/account' },
     },
     resolve: async (ctx, id) => {
       const p = await loadCreator(ctx, id);
       if (!p) return null;
-      return toCreatorProfile(p, {
+      return toCreatorProfile(ctx, p, {
         actionUrl: `${ctx.frontendBaseUrl}/creator/account`,
       });
     },
@@ -84,6 +109,7 @@ export const profileEvents = defineEvents({
     label: 'Creator profile rejected',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       rejectionReason: {
         type: 'string',
@@ -107,6 +133,7 @@ export const profileEvents = defineEvents({
         ctx.config.get<string>('CREATOR_ONBOARDING_MODE'),
       );
       return toCreatorProfile(
+        ctx,
         p,
         omitBlank({
           rejectionReason: approval?.rejectionReason?.trim() ?? '',
@@ -124,13 +151,14 @@ export const profileEvents = defineEvents({
       'Nudges a creator who is live (profile approved and listed) but has not posted a single update (CreatorEvent) to share one, so they stay visible in the brand feed. Fires 5 days after the creator becomes listed, and existing listed creators with no posts can be enrolled from the event page. Stops the moment they post their first update.',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       actionUrl: { type: 'url', example: '/creator/events' },
     },
     resolve: async (ctx, id) => {
       const p = await loadCreator(ctx, id);
       if (!p) return null;
-      return toCreatorProfile(p, {
+      return toCreatorProfile(ctx, p, {
         actionUrl: `${ctx.frontendBaseUrl}/creator/events`,
       });
     },
@@ -176,13 +204,14 @@ export const profileEvents = defineEvents({
       'Nudges a creator who is live (profile approved and listed) and registered at least 30 days ago but has not received a single paid order — tips to get discovered and land a first booking. Enrol existing creators in this state from the event page; it stops the moment they receive their first paid order or are no longer listed.',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       actionUrl: { type: 'url', example: '/creator/account' },
     },
     resolve: async (ctx, id) => {
       const p = await loadCreator(ctx, id);
       if (!p) return null;
-      return toCreatorProfile(p, {
+      return toCreatorProfile(ctx, p, {
         actionUrl: `${ctx.frontendBaseUrl}/creator/account`,
       });
     },
@@ -234,13 +263,14 @@ export const profileEvents = defineEvents({
       'Nudges a creator whose profile is still building. Swept across every building profile rather than only recent signups.',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       actionUrl: { type: 'url', example: '/creator/settings/profile' },
     },
     resolve: async (ctx, id) => {
       const p = await loadCreator(ctx, id);
       if (!p) return null;
-      return toCreatorProfile(p, { actionUrl: creatorSettingsUrl(ctx) });
+      return toCreatorProfile(ctx, p, { actionUrl: creatorSettingsUrl(ctx) });
     },
     // Stop the moment the profile is finished.
     stillRelevant: async (ctx, id) => {
@@ -283,13 +313,14 @@ export const profileEvents = defineEvents({
       'Reassures a creator whose profile is complete but not yet approved that it is under review, and keeps nudging while it stays pending. Fires when the profile goes live, and existing pending creators can be enrolled from the event page. Stops the moment approval resolves (approved, rejected or withdrawn).',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       actionUrl: { type: 'url', example: '/creator/account' },
     },
     resolve: async (ctx, id) => {
       const p = await loadCreator(ctx, id);
       if (!p) return null;
-      return toCreatorProfile(p, {
+      return toCreatorProfile(ctx, p, {
         actionUrl: `${ctx.frontendBaseUrl}/creator/account`,
       });
     },
@@ -344,13 +375,14 @@ export const profileEvents = defineEvents({
     label: 'Creator profile withdrawn — resubmit reminder',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       actionUrl: { type: 'url', example: '/creator/settings/profile' },
     },
     resolve: async (ctx, id) => {
       const p = await loadCreator(ctx, id);
       if (!p) return null;
-      return toCreatorProfile(p, { actionUrl: creatorSettingsUrl(ctx) });
+      return toCreatorProfile(ctx, p, { actionUrl: creatorSettingsUrl(ctx) });
     },
     // Resubmitting flips the status away from WITHDRAWN, which ends the drip.
     stillRelevant: async (ctx, id) => {
@@ -370,6 +402,7 @@ export const profileEvents = defineEvents({
     label: 'Social connection expired',
     recipient: CREATOR,
     vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
       recipientName: { type: 'string', example: 'Ananya R' },
       providerName: { type: 'string', example: 'Instagram' },
       actionUrl: { type: 'url', example: '/creator/settings/profile' },
@@ -383,7 +416,7 @@ export const profileEvents = defineEvents({
         select: { platform: true },
       });
       const platform = connection?.platform ?? 'INSTAGRAM';
-      return toCreatorProfile(p, {
+      return toCreatorProfile(ctx, p, {
         providerName: platform.charAt(0) + platform.slice(1).toLowerCase(),
         actionUrl: creatorSettingsUrl(ctx),
       });

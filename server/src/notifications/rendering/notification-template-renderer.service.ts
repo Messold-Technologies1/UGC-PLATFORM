@@ -5,6 +5,7 @@ import { deriveText } from './derive-text';
 import { pushCopyFrom } from './push-copy';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TemplateRendererService } from '../../mail/template-renderer.service';
+import { NotificationCustomVariablesService } from '../custom-variables/notification-custom-variables.service';
 import {
   EmailTemplateKey,
   type EmailTemplateContext,
@@ -60,7 +61,21 @@ export class NotificationTemplateRenderer {
   constructor(
     private readonly prisma: PrismaService,
     private readonly legacy: TemplateRendererService,
+    private readonly customVars: NotificationCustomVariablesService,
   ) {}
+
+  /**
+   * The full render context: the platform defaults and the event's own
+   * variables (from `applyDefaults`), over a base of the admin's custom
+   * variables. Customs sit underneath, so an event variable — or an ambient
+   * one — of the same name always wins.
+   */
+  private applyContext(context: EmailTemplateContext): EmailTemplateContext {
+    return {
+      ...this.customVars.snapshot(),
+      ...this.legacy.applyDefaults(context),
+    };
+  }
 
   async render(req: RenderRequest): Promise<RenderResult> {
     const row = await this.findTemplate(req);
@@ -75,7 +90,7 @@ export class NotificationTemplateRenderer {
     }
 
     const compiled = this.compile(row);
-    const ctx = this.legacy.applyDefaults(req.context);
+    const ctx = this.applyContext(req.context);
 
     const subject = compiled.subject(ctx).trim();
     const bodyHtml = compiled.body(ctx).trim();
@@ -110,7 +125,7 @@ export class NotificationTemplateRenderer {
   async renderPush(req: RenderRequest): Promise<RenderedPush> {
     const row = await this.findTemplate(req);
     const rendered = await this.render(req);
-    const ctx = this.legacy.applyDefaults(req.context);
+    const ctx = this.applyContext(req.context);
 
     // An override is used as written. The trims below exist only because the
     // fallback's source is email copy — a subject that signs off with the site
@@ -144,7 +159,7 @@ export class NotificationTemplateRenderer {
     textHbs?: string | null;
     context: EmailTemplateContext;
   }): RenderedEmail {
-    const ctx = this.legacy.applyDefaults(draft.context);
+    const ctx = this.applyContext(draft.context);
 
     const subject = Handlebars.compile(draft.subjectHbs)(ctx).trim();
     const bodyHtml = Handlebars.compile(draft.htmlHbs)(ctx).trim();
@@ -173,7 +188,7 @@ export class NotificationTemplateRenderer {
     context: EmailTemplateContext;
   }): { title: string; body: string } {
     const rendered = this.renderDraft(draft);
-    const ctx = this.legacy.applyDefaults(draft.context);
+    const ctx = this.applyContext(draft.context);
 
     return pushCopyFrom({
       renderedSubject: rendered.subject,

@@ -6,6 +6,13 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useDebouncedValue } from "@/hooks/use-debounce";
 import {
   TemplateBodyEditor,
@@ -15,14 +22,26 @@ import { EmailVisualEditor } from "@/features/notifications/components/email-vis
 import { TemplatePreviewPane } from "@/features/notifications/components/template-preview-pane";
 import { NotificationsBackLink } from "@/features/notifications/components/back-link";
 import {
+  useCustomVariablesQuery,
   useDraftPreviewMutation,
   useSaveTemplateMutation,
+  useTemplateCategoriesQuery,
 } from "@/features/notifications/hooks/use-notifications";
 import type {
   EmailBodyDoc,
+  TemplateCategory,
   TemplateIssue,
   TemplatePreview,
 } from "@/features/notifications/types";
+
+const CATEGORY_OPTIONS: { value: TemplateCategory; label: string }[] = [
+  { value: "CREATOR", label: "Creator" },
+  { value: "BRAND", label: "Brand" },
+  { value: "AGENCY", label: "Agency" },
+  { value: "ORDER", label: "Order" },
+];
+/** The select's sentinel for "no category — named after an event". */
+const NO_CATEGORY = "__event";
 
 function readIssues(error: unknown): TemplateIssue[] | null {
   const data = (error as { response?: { data?: { issues?: TemplateIssue[] } } })
@@ -41,8 +60,11 @@ export default function NewNotificationTemplatePage() {
   const router = useRouter();
   const save = useSaveTemplateMutation(null);
   const preview = useDraftPreviewMutation();
+  const { data: customVars = [] } = useCustomVariablesQuery();
+  const { data: categoryPalettes } = useTemplateCategoriesQuery();
 
   const [name, setName] = useState("");
+  const [category, setCategory] = useState<TemplateCategory | null>(null);
   const [description, setDescription] = useState("");
   const [subject, setSubject] = useState("");
   const [html, setHtml] = useState("");
@@ -61,6 +83,18 @@ export default function NewNotificationTemplatePage() {
 
   const derivedText = rendered?.derivedTextHbs ?? null;
   const usingDoc = mode === "visual";
+
+  // The palette the editor offers: the chosen category's canonical variables,
+  // whatever the latest preview resolved, and every admin custom variable.
+  const paletteKeys =
+    category && categoryPalettes ? Object.keys(categoryPalettes[category]) : [];
+  const availableVariables = Array.from(
+    new Set([
+      ...paletteKeys,
+      ...Object.keys(rendered?.context ?? {}),
+      ...customVars.map((v) => v.name),
+    ]),
+  );
   // An untouched document is a single empty paragraph, which is not a body.
   const docHasContent = (bodyDoc.content ?? []).some(
     (node) => JSON.stringify(node) !== JSON.stringify({ type: "paragraph" }),
@@ -72,6 +106,7 @@ export default function NewNotificationTemplatePage() {
   const previewKey = useDebouncedValue(
     JSON.stringify({
       name,
+      category,
       subject,
       html: usingDoc ? null : html,
       bodyDoc: usingDoc ? bodyDoc : null,
@@ -83,6 +118,7 @@ export default function NewNotificationTemplatePage() {
   useEffect(() => {
     const draft = JSON.parse(previewKey) as {
       name: string;
+      category: TemplateCategory | null;
       subject: string;
       html: string | null;
       bodyDoc: EmailBodyDoc | null;
@@ -98,6 +134,7 @@ export default function NewNotificationTemplatePage() {
     preview.mutate(
       {
         name: draft.name,
+        category: draft.category,
         subjectHbs: draft.subject,
         ...(draft.bodyDoc
           ? { bodyDoc: draft.bodyDoc }
@@ -125,6 +162,7 @@ export default function NewNotificationTemplatePage() {
     save.mutate(
       {
         name: name.trim(),
+        category,
         description: description.trim() || null,
         subjectHbs: subject,
         ...(usingDoc ? { bodyDoc } : { htmlHbs: html }),
@@ -199,6 +237,55 @@ export default function NewNotificationTemplatePage() {
           </div>
 
           <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor="tpl-category">
+              This template is for
+            </label>
+            <Select
+              value={category ?? NO_CATEGORY}
+              onValueChange={(v) =>
+                setCategory(v === NO_CATEGORY ? null : (v as TemplateCategory))
+              }
+            >
+              <SelectTrigger id="tpl-category">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_CATEGORY}>
+                  An event (by name)
+                </SelectItem>
+                {CATEGORY_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-muted-foreground text-xs">
+              Pick an audience to see its variables below, or leave it on the
+              event if you named this after one.
+            </p>
+          </div>
+
+          {availableVariables.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">Available variables</p>
+              <div className="flex flex-wrap gap-1.5">
+                {availableVariables.map((v) => (
+                  <code
+                    key={v}
+                    className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs"
+                  >
+                    {`{{${v}}}`}
+                  </code>
+                ))}
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Plus your custom variables. Anything else is rejected on save.
+              </p>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
             <label className="text-sm font-medium" htmlFor="tpl-description">
               Description
             </label>
@@ -263,7 +350,7 @@ export default function NewNotificationTemplatePage() {
               <EmailVisualEditor
                 doc={bodyDoc}
                 onChange={setBodyDoc}
-                variables={Object.keys(rendered?.context ?? {})}
+                variables={availableVariables}
               />
             </div>
           ) : (

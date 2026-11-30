@@ -74,6 +74,8 @@ export const orderSelect = {
       id: true,
       displayName: true,
       contactEmail: true,
+      // The public-profile slug, for the {{creatorPublicUrl}} variable.
+      publicSlug: true,
       user: { select: { id: true, email: true, name: true, phone: true } },
     },
   },
@@ -122,9 +124,15 @@ export function creatorEmail(order: OrderRow): string | null {
   );
 }
 
-/** Addresses the creator side of an order. Synchronous: everything needed is
- * already on the loaded row. */
+/** The order creator's public profile page — the {{creatorPublicUrl}} variable. */
+export const orderCreatorPublicUrl = (
+  ctx: EventContext,
+  order: OrderRow,
+): string => `${ctx.frontendBaseUrl}/creators/${order.creator.publicSlug}`;
+
+/** Addresses the creator side of an order. */
 export function toCreator(
+  ctx: EventContext,
   order: OrderRow,
   vars: TemplateVars,
 ): ResolvedRecipient {
@@ -134,7 +142,11 @@ export function toCreator(
     profileId: order.creator.id,
     email: creatorEmail(order),
     phone: order.creator.user.phone,
-    vars: { recipientName: creatorDisplayName(order), ...vars },
+    vars: {
+      recipientName: creatorDisplayName(order),
+      creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
+      ...vars,
+    },
   };
 }
 
@@ -171,6 +183,7 @@ export async function toBrand(
           brandName: order.agency.name,
           accountName: owner?.name,
         }),
+        creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
         ...vars,
       },
     };
@@ -183,7 +196,11 @@ export async function toBrand(
       userId: null,
       email: null,
       phone: null,
-      vars: { recipientName: 'Brand', ...vars },
+      vars: {
+        recipientName: 'Brand',
+        creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
+        ...vars,
+      },
     };
   }
 
@@ -211,7 +228,11 @@ export async function toBrand(
     }),
     // The brand's stated contact phone wins over the account phone.
     phone: order.brand.contactPhone?.trim() || user?.phone?.trim() || null,
-    vars: { recipientName: name, ...vars },
+    vars: {
+      recipientName: name,
+      creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
+      ...vars,
+    },
   };
 }
 

@@ -15,6 +15,7 @@ import { EmailVisualEditor } from "@/features/notifications/components/email-vis
 import { TemplatePreviewPane } from "@/features/notifications/components/template-preview-pane";
 import { NotificationsBackLink } from "@/features/notifications/components/back-link";
 import {
+  useCustomVariablesQuery,
   useRevertTemplateMutation,
   useTemplateBodyDocQuery,
   useSaveTemplateMutation,
@@ -77,6 +78,7 @@ function TemplateEditor({
 }) {
   const id = template.id;
   const { data: versions = [] } = useTemplateVersionsQuery(id);
+  const { data: customVars = [] } = useCustomVariablesQuery();
   const save = useSaveTemplateMutation(id);
   const preview = useTemplatePreviewMutation(id);
   const revert = useRevertTemplateMutation(id);
@@ -102,6 +104,15 @@ function TemplateEditor({
   const [issues, setIssues] = useState<TemplateIssue[]>([]);
   const [rendered, setRendered] = useState<TemplatePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+
+  // The editor palette: what the preview resolved (event + category vars) plus
+  // every admin custom variable, which are injected at render, not in context.
+  const availableVariables = Array.from(
+    new Set([
+      ...Object.keys(rendered?.context ?? {}),
+      ...customVars.map((v) => v.name),
+    ]),
+  );
 
   // A stored template starts "manual": the bundled copies were written by hand
   // and say the same thing in a different shape, so following the HTML would
@@ -390,7 +401,7 @@ function TemplateEditor({
                   setBodyDoc(ready);
                   setBaselineDoc(ready);
                 }}
-                variables={Object.keys(rendered?.context ?? {})}
+                variables={availableVariables}
               />
             </div>
           ) : null}

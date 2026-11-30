@@ -52,6 +52,11 @@ const context = {
   actionUrl: 'https://app.gocollab.io/brand/orders/ord_1',
 };
 
+/** No admin custom variables in these tests; the renderer just needs the snapshot. */
+function stubCustomVars() {
+  return { snapshot: () => ({}) } as never;
+}
+
 describe('NotificationTemplateRenderer', () => {
   let legacy: TemplateRendererService;
 
@@ -63,6 +68,7 @@ describe('NotificationTemplateRenderer', () => {
     const renderer = new NotificationTemplateRenderer(
       makePrisma({}) as never,
       legacy,
+      stubCustomVars(),
     );
 
     const result = await renderer.render({ templateName: KEY, context });
@@ -88,6 +94,7 @@ describe('NotificationTemplateRenderer', () => {
     const renderer = new NotificationTemplateRenderer(
       makePrisma(rows) as never,
       legacy,
+      stubCustomVars(),
     );
 
     const result = await renderer.render({ templateName: KEY, context });
@@ -120,6 +127,7 @@ describe('NotificationTemplateRenderer', () => {
     const renderer = new NotificationTemplateRenderer(
       makePrisma({ [KEY]: base }, { ovr: override }) as never,
       legacy,
+      stubCustomVars(),
     );
 
     const result = await renderer.render({
@@ -146,6 +154,7 @@ describe('NotificationTemplateRenderer', () => {
     const renderer = new NotificationTemplateRenderer(
       makePrisma({ [KEY]: base }, { ovr: inactive }) as never,
       legacy,
+      stubCustomVars(),
     );
 
     const result = await renderer.render({
@@ -174,6 +183,7 @@ describe('NotificationTemplateRenderer', () => {
     const renderer = new NotificationTemplateRenderer(
       makePrisma(rows) as never,
       legacy,
+      stubCustomVars(),
     );
 
     const { text } = await renderer.render({ templateName: KEY, context });
@@ -198,6 +208,7 @@ describe('NotificationTemplateRenderer', () => {
     const renderer = new NotificationTemplateRenderer(
       makePrisma(rows) as never,
       legacy,
+      stubCustomVars(),
     );
 
     expect(
@@ -236,7 +247,7 @@ describe('NotificationTemplateRenderer.renderPush', () => {
 
   function build(extra: Partial<Row> = {}) {
     const prisma = makePrisma({ [KEY]: row(extra) });
-    return new NotificationTemplateRenderer(prisma as never, makeLegacy());
+    return new NotificationTemplateRenderer(prisma as never, makeLegacy(), stubCustomVars());
   }
 
   it('derives both halves from the email when nothing is overridden', async () => {
@@ -276,5 +287,53 @@ describe('NotificationTemplateRenderer.renderPush', () => {
 
     expect(out.title).toBe('Delivered — review it');
     expect(out.body).toBe('Hi Rohit, your content is ready.');
+  });
+});
+
+describe('NotificationTemplateRenderer custom variables', () => {
+  const withCustoms = (snapshot: Record<string, string>) =>
+    ({ snapshot: () => snapshot }) as never;
+
+  const row: Row = {
+    id: 't1',
+    version: 1,
+    subjectHbs: 's',
+    htmlHbs: '<p>Reach {{support_email}} — hi {{recipientName}}</p>',
+    textHbs: null,
+    isActive: true,
+  };
+
+  it('injects a custom variable value the context does not carry', async () => {
+    const renderer = new NotificationTemplateRenderer(
+      makePrisma({ [KEY]: row }) as never,
+      makeLegacy(),
+      withCustoms({ support_email: 'help@gocollab.io' }),
+    );
+
+    const out = await renderer.render({
+      templateName: KEY,
+      context: { recipientName: 'Rohit' },
+    });
+    expect(out.html).toContain('help@gocollab.io');
+    expect(out.html).toContain('Rohit');
+  });
+
+  it('lets the event context win over a custom of the same name', async () => {
+    const renderer = new NotificationTemplateRenderer(
+      makePrisma({ [KEY]: row }) as never,
+      makeLegacy(),
+      // The custom tries to set recipientName; the real context must override it.
+      withCustoms({
+        support_email: 'help@gocollab.io',
+        recipientName: 'WRONG',
+      }),
+    );
+
+    const out = await renderer.render({
+      templateName: KEY,
+      context: { recipientName: 'Rohit' },
+    });
+    expect(out.html).toContain('Rohit');
+    expect(out.html).not.toContain('WRONG');
   });
 });

@@ -75,10 +75,26 @@ export interface SweepResult {
   superseded?: number;
 }
 
+/** The audience a standalone template is authored for. */
+export type TemplateCategory = "CREATOR" | "BRAND" | "AGENCY" | "ORDER";
+
+/** An admin-defined reusable variable with a fixed value, usable in any template. */
+export interface CustomVariable {
+  id: string;
+  name: string;
+  value: string;
+  description: string | null;
+  updatedAt: string;
+}
+
+/** The canonical variable palette for each template category. */
+export type CategoryVarPalettes = Record<TemplateCategory, Record<string, VarSpec>>;
+
 export interface NotificationTemplateSummary {
   id: string;
   name: string;
   description: string | null;
+  category: TemplateCategory | null;
   isActive: boolean;
   version: number;
   updatedAt: string;
@@ -99,6 +115,7 @@ export interface NotificationTemplateDetail {
   pushTitleHbs: string | null;
   pushBodyHbs: string | null;
   referencedVars: string[];
+  category: TemplateCategory | null;
   isActive: boolean;
   version: number;
   updatedAt: string;
@@ -106,6 +123,8 @@ export interface NotificationTemplateDetail {
 
 export interface SaveTemplateInput {
   name: string;
+  /** Set only on create; chooses the variable palette. */
+  category?: TemplateCategory | null;
   description?: string | null;
   subjectHbs: string;
   /** Omitted when bodyDoc is sent: the server renders the HTML from it. */
@@ -166,6 +185,8 @@ export interface TemplateDraft {
   textHbs?: string | null;
   pushTitleHbs?: string | null;
   pushBodyHbs?: string | null;
+  /** Category of a not-yet-saved template, so its palette resolves in preview. */
+  category?: TemplateCategory | null;
 }
 
 export interface TemplateVersion {

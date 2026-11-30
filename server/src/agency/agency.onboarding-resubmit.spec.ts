@@ -74,6 +74,7 @@ describe('AgencyService.createOwnedAgencyProfile — submitted twice', () => {
         get: (key: string) =>
           key === 'SIGNUP_WELCOME_CREDIT_ENABLED' ? 'true' : '10000',
       } as never,
+      { emit: jest.fn() } as never, // events
     );
 
     // Held rather than read off the instance: referencing a class method

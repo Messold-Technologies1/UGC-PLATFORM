@@ -130,7 +130,11 @@ describe('notification event catalog', () => {
     ).sort();
 
     expect(conditional).toEqual([
+      'agency-inactive-180d',
       'agency-link-requested',
+      'agency-never-ordered',
+      'agency-no-recent-order',
+      'agency-wishlist-no-order',
       'brand-never-ordered',
       'brand-no-recent-order',
       'brand-wishlist-no-order',

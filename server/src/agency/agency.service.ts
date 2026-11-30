@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { ConfigService } from '@nestjs/config';
 import { WalletService } from '../wallet/wallet.service';
+import { NotificationEventsService } from '../notifications/dispatch/notification-events.service';
 import { resolveSignupWelcomeCreditPaise } from '../wallet/signup-welcome-credit.util';
 import type { CreateAgencyAtSignupInput } from './dto/create-agency-at-signup.input';
 import type { CreateAgencyProfileDto } from './dto/create-agency-profile.dto';
@@ -54,6 +55,7 @@ export class AgencyService {
     private readonly storage: StorageService,
     private readonly wallet: WalletService,
     private readonly config: ConfigService,
+    private readonly events: NotificationEventsService,
   ) {}
 
   /**
@@ -367,9 +369,9 @@ export class AgencyService {
       });
     }
 
-    await this.prisma.$transaction(
+    const created = await this.prisma.$transaction(
       async (tx) => {
-        const created = await this.runCreateAgencyInTransaction(
+        const agency = await this.runCreateAgencyInTransaction(
           tx,
           ownerUserId,
           {
@@ -387,7 +389,7 @@ export class AgencyService {
         );
 
         // Registration and its welcome credit move together.
-        await this.awardAgencySignupCredit(tx, created.id);
+        await this.awardAgencySignupCredit(tx, agency.id);
 
         const logoKey = dto.logoKey?.trim();
         if (logoKey) {
@@ -396,12 +398,12 @@ export class AgencyService {
           }
           const finalLogoKey = await this.storage.finalizeAgencyLogoKey({
             tempKey: logoKey,
-            agencyId: created.id,
+            agencyId: agency.id,
             deleteTemp: true,
           });
           const logoUrl = this.storage.buildCdnUrl(finalLogoKey);
           return tx.agency.update({
-            where: { id: created.id },
+            where: { id: agency.id },
             data: {
               logoKey: finalLogoKey,
               logoUrl,
@@ -424,10 +426,18 @@ export class AgencyService {
           });
         }
 
-        return created;
+        return agency;
       },
       { timeout: 30_000, maxWait: 10_000 },
     );
+
+    // After commit (never inside the transaction, which could roll back):
+    // greet the new agency and start the "never ordered" re-engagement drip
+    // from signup. The drip stops the moment the agency pays for an order or
+    // saves a creator — at which point the wishlist drip takes over — so the
+    // two never overlap. Mirrors brand registration.
+    void this.events.emit('agency-welcome', { entityId: created.id });
+    void this.events.emit('agency-never-ordered', { entityId: created.id });
 
     return this.getAgencyProfileForOwner(ownerUserId);
   }

@@ -178,6 +178,18 @@ describe('TemplateRendererService', () => {
       [EmailTemplateKey.BRAND_NO_RECENT_ORDER]: {
         isStage1: true,
       },
+      [EmailTemplateKey.AGENCY_WISHLIST_NO_ORDER]: {
+        isStage1: true,
+      },
+      [EmailTemplateKey.AGENCY_NEVER_ORDERED]: {
+        isStage1: true,
+      },
+      [EmailTemplateKey.AGENCY_NO_RECENT_ORDER]: {
+        isStage1: true,
+      },
+      [EmailTemplateKey.AGENCY_INACTIVE_180D]: {
+        isStage1: true,
+      },
     };
 
     it.each(allKeys)('renders a non-empty subject and body for %s', (key) => {

@@ -58,6 +58,7 @@ function build(opts: { existingAgency?: boolean; role?: boolean } = {}) {
     {} as never, // storage
     {} as never, // wallet
     { get: () => undefined } as never, // config
+    { emit: jest.fn() } as never, // events
   );
   return { service, tx, create };
 }

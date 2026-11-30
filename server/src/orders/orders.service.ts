@@ -2068,6 +2068,26 @@ export class OrdersService {
     });
   }
 
+  /**
+   * Start the "no order in 30 days" win-back drip off a paid order the AGENCY
+   * owns (a pure-agency purchase: `agencyId` set, `brandId` null). Same shape as
+   * {@link scheduleBrandWinBack} but keyed to the agency. On an agency-on-behalf
+   * order the brand owns it and `agencyId` is null, so this correctly no-ops —
+   * the brand win-back fires instead. A null agency id is a no-op.
+   */
+  private scheduleAgencyWinBack(
+    agencyId: string | null,
+    orderId: string,
+    paidAt: Date,
+  ): void {
+    if (!agencyId) return;
+    void this.events.emit('agency-no-recent-order', {
+      entityId: agencyId,
+      occurrenceKey: orderId,
+      occurredAt: paidAt,
+    });
+  }
+
   async markPaidFromWebhook(params: {
     razorpayOrderId: string;
     razorpayPaymentId: string;
@@ -2118,8 +2138,10 @@ export class OrdersService {
       },
     });
 
-    // Win-back: schedule the 30-day "haven't ordered lately" drip off this order.
+    // Win-back: schedule the 30-day "haven't ordered lately" drip off this
+    // order — for the brand, or the agency on a pure-agency order.
     this.scheduleBrandWinBack(order.brandId, order.id, params.paidAt);
+    this.scheduleAgencyWinBack(order.agencyId, order.id, params.paidAt);
 
     // Consume the coupon now that payment succeeded (one use per brand).
     if (order.couponId && (order.brandId || order.agencyId)) {
@@ -2229,8 +2251,10 @@ export class OrdersService {
 
     for (const o of orders) {
       void this.firePurchaseMetaEvent(o.id);
-      // Win-back: one 30-day check per order, all carrying the batch's brand.
+      // Win-back: one 30-day check per order, carrying the batch's brand or
+      // agency owner (exactly one is set).
       this.scheduleBrandWinBack(batch.brandId, o.id, params.paidAt);
+      this.scheduleAgencyWinBack(batch.agencyId, o.id, params.paidAt);
     }
 
     this.logger.log(

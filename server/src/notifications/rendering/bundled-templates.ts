@@ -29,6 +29,13 @@ export const STAGE_OFFSETS: Record<string, number[]> = {
   // First nudge 5 days after the creator is listed, then every 2 days:
   // day 5 (first nudge), day 7 (+2), day 9 (+2).
   'creator-no-profile-events': [5 * 24 * 60, 7 * 24 * 60, 9 * 24 * 60],
+  // Agency drips, mirroring their brand twins above.
+  'agency-wishlist-no-order': [24 * 60, 3 * 24 * 60, 7 * 24 * 60],
+  'agency-never-ordered': [3 * 24 * 60, 7 * 24 * 60, 14 * 24 * 60],
+  'agency-no-recent-order': [30 * 24 * 60, 37 * 24 * 60, 45 * 24 * 60],
+  // 180-day lapse is the eligibility gate (population/stillRelevant), not the
+  // offset: enrolled forward from the backfill, stages run 1d / 3d / 7d.
+  'agency-inactive-180d': [24 * 60, 3 * 24 * 60, 7 * 24 * 60],
 };
 
 /**

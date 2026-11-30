@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { SentryCron } from '@sentry/nestjs';
 
 /** Nightly, well outside Indian business hours (20:00 UTC is ~01:30 IST). */
 const PACKAGE_PRICE_REFRESH_CRON = '0 0 20 * * *';
@@ -7,6 +8,7 @@ const PACKAGE_PRICE_REFRESH_CRON = '0 0 20 * * *';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  CRON_TIMEZONE,
   PREVIEW_RECONCILE_CRON,
   RECONCILE_BACKSTOP_CRON,
 } from '../util/reconcile-schedule';
@@ -83,7 +85,14 @@ export class JobsService {
    * so a poison delivery still is not re-driven forever: it goes terminal on
    * the next sweep and `dead` is excluded by the status filter below.
    */
-  @Cron(RECONCILE_BACKSTOP_CRON)
+  @Cron(RECONCILE_BACKSTOP_CRON, { timeZone: CRON_TIMEZONE })
+  @SentryCron('watermark-reconcile', {
+    // Nest accepts 6-field (second-precision) expressions;
+    // Sentry monitors take standard 5-field crontab, so the
+    // equivalent is spelled out rather than inferred.
+    schedule: { type: 'crontab', value: '0 * * * *' },
+    timezone: CRON_TIMEZONE,
+  })
   async processStuckWatermarks(): Promise<void> {
     if (this.reconcileRunning) return;
     this.reconcileRunning = true;
@@ -147,7 +156,14 @@ export class JobsService {
    * attempt budget are skipped by the shared predicate so a poison source isn't
    * re-driven forever.
    */
-  @Cron(PREVIEW_RECONCILE_CRON)
+  @Cron(PREVIEW_RECONCILE_CRON, { timeZone: CRON_TIMEZONE })
+  @SentryCron('preview-reconcile', {
+    // Nest accepts 6-field (second-precision) expressions;
+    // Sentry monitors take standard 5-field crontab, so the
+    // equivalent is spelled out rather than inferred.
+    schedule: { type: 'crontab', value: '0 3 1,15 * *' },
+    timezone: CRON_TIMEZONE,
+  })
   async processStuckPreviews(): Promise<void> {
     if (this.previewReconcileRunning) return;
     this.previewReconcileRunning = true;
@@ -218,7 +234,14 @@ export class JobsService {
    * time-sensitive — cursor-paged, up to a per-run cap. `dead` rows and those
    * past the attempt budget are skipped by the shared predicates.
    */
-  @Cron(PREVIEW_RECONCILE_CRON)
+  @Cron(PREVIEW_RECONCILE_CRON, { timeZone: CRON_TIMEZONE })
+  @SentryCron('media-normalize-reconcile', {
+    // Nest accepts 6-field (second-precision) expressions;
+    // Sentry monitors take standard 5-field crontab, so the
+    // equivalent is spelled out rather than inferred.
+    schedule: { type: 'crontab', value: '0 3 1,15 * *' },
+    timezone: CRON_TIMEZONE,
+  })
   async processStuckMediaNormalize(): Promise<void> {
     if (this.normalizeReconcileRunning) return;
     this.normalizeReconcileRunning = true;
@@ -331,7 +354,14 @@ export class JobsService {
    * abandoning the whole sweep. `priceInrUpdatedAt` is what makes a run that
    * has been quietly failing visible after the fact.
    */
-  @Cron(PACKAGE_PRICE_REFRESH_CRON)
+  @Cron(PACKAGE_PRICE_REFRESH_CRON, { timeZone: CRON_TIMEZONE })
+  @SentryCron('package-price-refresh', {
+    // Nest accepts 6-field (second-precision) expressions;
+    // Sentry monitors take standard 5-field crontab, so the
+    // equivalent is spelled out rather than inferred.
+    schedule: { type: 'crontab', value: '0 20 * * *' },
+    timezone: CRON_TIMEZONE,
+  })
   async refreshForeignPackagePrices(): Promise<void> {
     if (this.priceRefreshRunning) return;
     this.priceRefreshRunning = true;
@@ -357,5 +387,4 @@ export class JobsService {
       this.priceRefreshRunning = false;
     }
   }
-
 }

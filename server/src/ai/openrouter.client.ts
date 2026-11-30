@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as Sentry from '@sentry/nestjs';
 
 const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -22,7 +23,15 @@ export interface ChatCompletionParams {
 }
 
 interface OpenRouterChatResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
+  id?: string;
+  /** The model that actually served the request, which can differ from the
+   *  one asked for when OpenRouter falls back. */
+  model?: string;
+  choices?: Array<{
+    message?: { content?: string | null };
+    finish_reason?: string | null;
+  }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
   error?: { message?: string };
 }
 
@@ -80,6 +89,12 @@ export class OpenRouterClient {
    * Run a single system+user chat completion and return the assistant text.
    * Throws {@link OpenRouterError} on missing config, timeout, non-2xx, or an
    * empty completion.
+   *
+   * Wrapped in a `gen_ai.chat` span so the call shows up in Sentry's AI
+   * monitoring with its model, latency and token usage. Sentry auto-traces the
+   * OpenAI, Anthropic, Vercel AI and LangChain SDKs, but this client talks to
+   * OpenRouter over plain `fetch`, so the span is built by hand against the
+   * same `gen_ai.*` conventions.
    */
   async chatComplete(params: ChatCompletionParams): Promise<string> {
     const apiKey = this.apiKey();
@@ -87,71 +102,145 @@ export class OpenRouterClient {
       throw new OpenRouterError('OpenRouter is not configured');
     }
 
-    const url = `${this.baseUrl()}/chat/completions`;
-    const timeoutMs = this.timeoutMs();
-    const startedAt = Date.now();
-    this.logger.log(
-      `openrouter chat: request start model=${params.model} (timeout=${timeoutMs}ms)`,
-    );
+    // Prompts and completions here carry creator bios and brand briefs —
+    // personal data this server deliberately keeps out of Sentry (see
+    // `sendDefaultPii: false` in instrument.ts). Opt in per environment when
+    // debugging a prompt; leave it off in production.
+    const recordContent = process.env.SENTRY_AI_RECORD_CONTENT === 'true';
 
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          ...this.rankingHeaders(),
+    return Sentry.startSpan(
+      {
+        op: 'gen_ai.chat',
+        name: `chat ${params.model}`,
+        // Set before the call so head-based sampling can read them.
+        attributes: {
+          'gen_ai.operation.name': 'chat',
+          'gen_ai.provider.name': 'openrouter',
+          'gen_ai.request.model': params.model,
+          'gen_ai.request.temperature': params.temperature ?? 0.8,
+          'gen_ai.request.max_tokens': params.maxTokens ?? 400,
+          ...(recordContent
+            ? {
+                'gen_ai.system_instructions': params.system,
+                'gen_ai.input.messages': JSON.stringify([
+                  {
+                    role: 'user',
+                    parts: [{ type: 'text', content: params.user }],
+                  },
+                ]),
+              }
+            : {}),
         },
-        body: JSON.stringify({
-          model: params.model,
-          messages: [
-            { role: 'system', content: params.system },
-            { role: 'user', content: params.user },
-          ],
-          temperature: params.temperature ?? 0.8,
-          max_tokens: params.maxTokens ?? 400,
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (err) {
-      const elapsed = Date.now() - startedAt;
-      const reason =
-        (err as Error)?.name === 'TimeoutError'
-          ? `timed out after ${timeoutMs}ms`
-          : (err as Error)?.message;
-      this.logger.warn(`openrouter chat: request failed in ${elapsed}ms — ${reason}`);
-      throw new OpenRouterError(`OpenRouter request failed: ${reason}`);
-    }
-
-    const elapsed = Date.now() - startedAt;
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      // 401/403 is our credential, not their outage, and it will not clear on
-      // a retry. Callers turn every failure into the same "try again" 503, so
-      // say plainly in the logs that the key is the thing to look at.
-      const credentialProblem = res.status === 401 || res.status === 403;
-      const detail = `openrouter chat: response ${res.status} in ${elapsed}ms — ${body.slice(0, 300)}`;
-      if (credentialProblem) {
-        this.logger.error(
-          `${detail} — OPENROUTER_API_KEY was rejected (missing, revoked, or not this account's key); retrying will not help until it is replaced.`,
+      },
+      async (span) => {
+        const url = `${this.baseUrl()}/chat/completions`;
+        const timeoutMs = this.timeoutMs();
+        const startedAt = Date.now();
+        this.logger.log(
+          `openrouter chat: request start model=${params.model} (timeout=${timeoutMs}ms)`,
         );
-      } else {
-        this.logger.warn(detail);
-      }
-      throw new OpenRouterError(`OpenRouter responded ${res.status}`);
-    }
 
-    const json = (await res.json().catch(() => null)) as
-      | OpenRouterChatResponse
-      | null;
-    const content = json?.choices?.[0]?.message?.content?.trim();
-    this.logger.log(
-      `openrouter chat: response 200 in ${elapsed}ms (${content?.length ?? 0} chars)`,
+        let res: Response;
+        try {
+          res = await fetch(url, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+              ...this.rankingHeaders(),
+            },
+            body: JSON.stringify({
+              model: params.model,
+              messages: [
+                { role: 'system', content: params.system },
+                { role: 'user', content: params.user },
+              ],
+              temperature: params.temperature ?? 0.8,
+              max_tokens: params.maxTokens ?? 400,
+            }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        } catch (err) {
+          const elapsed = Date.now() - startedAt;
+          const reason =
+            (err as Error)?.name === 'TimeoutError'
+              ? `timed out after ${timeoutMs}ms`
+              : (err as Error)?.message;
+          this.logger.warn(
+            `openrouter chat: request failed in ${elapsed}ms — ${reason}`,
+          );
+          // Low-cardinality code, so these group in Sentry instead of
+          // splitting on the message text.
+          span.setAttribute(
+            'error.type',
+            (err as Error)?.name === 'TimeoutError' ? 'timeout' : 'network',
+          );
+          throw new OpenRouterError(`OpenRouter request failed: ${reason}`);
+        }
+
+        const elapsed = Date.now() - startedAt;
+        if (!res.ok) {
+          const body = await res.text().catch(() => '');
+          // 401/403 is our credential, not their outage, and it will not clear on
+          // a retry. Callers turn every failure into the same "try again" 503, so
+          // say plainly in the logs that the key is the thing to look at.
+          const credentialProblem = res.status === 401 || res.status === 403;
+          const detail = `openrouter chat: response ${res.status} in ${elapsed}ms — ${body.slice(0, 300)}`;
+          if (credentialProblem) {
+            this.logger.error(
+              `${detail} — OPENROUTER_API_KEY was rejected (missing, revoked, or not this account's key); retrying will not help until it is replaced.`,
+            );
+          } else {
+            this.logger.warn(detail);
+          }
+          span.setAttribute('error.type', `http_${res.status}`);
+          throw new OpenRouterError(`OpenRouter responded ${res.status}`);
+        }
+
+        const json = (await res
+          .json()
+          .catch(() => null)) as OpenRouterChatResponse | null;
+
+        // Only set what the provider actually returned: an attribute present
+        // but undefined reads as a real reported value of nothing.
+        if (json?.model) span.setAttribute('gen_ai.response.model', json.model);
+        if (json?.id) span.setAttribute('gen_ai.response.id', json.id);
+        const usage = json?.usage;
+        if (typeof usage?.prompt_tokens === 'number') {
+          span.setAttribute('gen_ai.usage.input_tokens', usage.prompt_tokens);
+        }
+        if (typeof usage?.completion_tokens === 'number') {
+          span.setAttribute(
+            'gen_ai.usage.output_tokens',
+            usage.completion_tokens,
+          );
+        }
+        const finishReason = json?.choices?.[0]?.finish_reason;
+        if (finishReason) {
+          span.setAttribute(
+            'gen_ai.response.finish_reasons',
+            JSON.stringify([finishReason]),
+          );
+        }
+
+        const content = json?.choices?.[0]?.message?.content?.trim();
+        this.logger.log(
+          `openrouter chat: response 200 in ${elapsed}ms (${content?.length ?? 0} chars)`,
+        );
+        if (!content) {
+          span.setAttribute('error.type', 'empty_completion');
+          throw new OpenRouterError('OpenRouter returned an empty completion');
+        }
+        if (recordContent) {
+          span.setAttribute(
+            'gen_ai.output.messages',
+            JSON.stringify([
+              { role: 'assistant', parts: [{ type: 'text', content }] },
+            ]),
+          );
+        }
+        return content;
+      },
     );
-    if (!content) {
-      throw new OpenRouterError('OpenRouter returned an empty completion');
-    }
-    return content;
   }
 }

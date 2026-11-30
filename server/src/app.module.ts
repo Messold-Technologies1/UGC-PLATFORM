@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { SentryGlobalFilter, SentryModule } from '@sentry/nestjs/setup';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
@@ -43,6 +44,9 @@ import { PushModule } from './push/push.module';
 
 @Module({
   imports: [
+    // First: the request/trace context it sets up has to exist before any
+    // other module's handlers run.
+    SentryModule.forRoot(),
     NotificationsModule,
     LoggingModule,
     ConfigModule.forRoot({
@@ -92,6 +96,13 @@ import { PushModule } from './push/push.module';
   controllers: [AppController],
   providers: [
     AppService,
+    // Must stay ahead of any other APP_FILTER added later: Nest runs the
+    // last matching filter, and one that swallows the exception without
+    // rethrowing would stop it ever reaching Sentry.
+    {
+      provide: APP_FILTER,
+      useClass: SentryGlobalFilter,
+    },
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,

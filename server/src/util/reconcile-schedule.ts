@@ -42,3 +42,16 @@ export const RECONCILE_BACKSTOP_CRON = '0 0 * * * *';
  * and 15th of every month.
  */
 export const PREVIEW_RECONCILE_CRON = '0 0 3 1,15 * *';
+
+/**
+ * The timezone every scheduled job is interpreted in, and the one its Sentry
+ * monitor expects check-ins in.
+ *
+ * Pinned rather than inherited. Without it, Nest reads the cron expressions in
+ * the host's local timezone, so the same deploy fires at different instants on
+ * a UTC box and an IST one, and the "03:00 UTC" in the comments above would
+ * quietly stop being true. Pinning it also keeps the Sentry monitors honest:
+ * a monitor whose timezone disagrees with the process reports healthy runs as
+ * missed.
+ */
+export const CRON_TIMEZONE = 'UTC';

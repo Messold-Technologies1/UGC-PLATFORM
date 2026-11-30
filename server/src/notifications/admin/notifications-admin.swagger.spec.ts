@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { NotificationsAdminController } from './notifications-admin.controller';
 import { NotificationsAdminService } from './notifications-admin.service';
 import { NotificationBroadcastService } from '../broadcast/notification-broadcast.service';
+import { NotificationCustomVariablesService } from '../custom-variables/notification-custom-variables.service';
 
 /**
  * Swagger has to be able to describe this controller.
@@ -30,6 +31,7 @@ describe('NotificationsAdminController (swagger)', () => {
       providers: [
         { provide: NotificationsAdminService, useValue: {} },
         { provide: NotificationBroadcastService, useValue: {} },
+        { provide: NotificationCustomVariablesService, useValue: {} },
       ],
     })
       .overrideGuard(JwtAuthGuard)

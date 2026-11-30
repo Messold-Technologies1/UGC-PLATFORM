@@ -618,9 +618,13 @@ export class NotificationsAdminService {
       htmlHbs: dto.htmlHbs,
     });
 
-    // Category is chosen once, at creation, and fixed after: it is the variable
-    // palette the body was written against, so an edit keeps the existing one.
-    const category = existing ? existing.category : (dto.category ?? null);
+    // The category decides the variable palette. It is set on create and can be
+    // changed on edit; `undefined` means the field was not sent, so keep what is
+    // stored, while an explicit value (including null) replaces it.
+    const category =
+      dto.category !== undefined
+        ? dto.category
+        : (existing?.category ?? null);
 
     const vars = await this.varsForTemplate(id ?? null, dto.name, category);
     const result = this.validator.validate(
@@ -761,10 +765,17 @@ export class NotificationsAdminService {
       textHbs?: string | null;
       pushTitleHbs?: string | null;
       pushBodyHbs?: string | null;
+      /** A not-yet-saved category pick, so the preview shows its palette. */
+      category?: NotificationTemplateCategory | null;
     },
   ) {
     const template = await this.getTemplate(id);
-    const vars = await this.varsForTemplate(id, eventKey ?? template.name);
+    // `undefined` (the field was not sent) falls back to the stored category.
+    const vars = await this.varsForTemplate(
+      id,
+      eventKey ?? template.name,
+      draft?.category,
+    );
 
     const context: Record<string, string> = {};
     for (const [name, spec] of Object.entries(vars)) {

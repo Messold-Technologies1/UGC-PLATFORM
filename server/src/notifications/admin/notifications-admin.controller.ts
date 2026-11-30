@@ -255,6 +255,7 @@ export class NotificationsAdminController {
       textHbs: dto.textHbs,
       pushTitleHbs: dto.pushTitleHbs,
       pushBodyHbs: dto.pushBodyHbs,
+      category: dto.category,
     });
   }
 

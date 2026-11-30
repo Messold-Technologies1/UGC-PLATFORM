@@ -127,7 +127,7 @@ export class SaveTemplateDto {
   @ApiPropertyOptional({
     enum: NotificationTemplateCategory,
     description:
-      'Audience this standalone template is for; picked on create and fixed after. Decides the variable palette it is validated against. Ignored on update.',
+      'Audience this template is for. Decides the variable palette it is validated against. Settable on create and on update; omit to leave it unchanged.',
   })
   @IsOptional()
   @IsEnum(NotificationTemplateCategory)
@@ -226,6 +226,15 @@ export class PreviewTemplateDto {
   @IsOptional()
   @IsString()
   eventKey?: string;
+
+  @ApiPropertyOptional({
+    enum: NotificationTemplateCategory,
+    description:
+      'A not-yet-saved category pick, so the preview resolves its palette. Omit to use the stored one.',
+  })
+  @IsOptional()
+  @IsEnum(NotificationTemplateCategory)
+  category?: NotificationTemplateCategory | null;
 
   @ApiPropertyOptional({
     description:

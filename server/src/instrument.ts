@@ -45,9 +45,27 @@ Sentry.init({
   dsn: process.env.SENTRY_DSN?.trim() || DEFAULT_DSN,
   environment: process.env.NODE_ENV ?? 'development',
 
-  // Profiling needs its own integration; tracing, logs and error capture are
-  // all built in.
-  integrations: [nodeProfilingIntegration()],
+  integrations: [
+    // Profiling needs its own integration; tracing and error capture are
+    // built in.
+    nodeProfilingIntegration(),
+
+    // Forwards the pino logs this server already writes into Sentry Logs,
+    // where they sit alongside the trace and the error they belong to.
+    // It patches pino itself, so every existing `new Logger(...)` call site
+    // is covered through nestjs-pino without touching a single module.
+    Sentry.pinoIntegration({
+      // The default is every level, but LOG_LEVEL is `debug` outside
+      // production and shipping that volume would burn the quota for lines
+      // nobody reads after the fact.
+      log: { levels: ['info', 'warn', 'error', 'fatal'] },
+      // `error.levels` is left at its default of none on purpose: unhandled
+      // exceptions already become issues through SentryGlobalFilter, and
+      // promoting every logged error on top of that would double-report the
+      // ones that are logged and rethrown. Add ['error', 'fatal'] here if you
+      // want handled-but-logged failures raised as issues too.
+    }),
+  ],
 
   // 1.0 traces every request, which is what you want locally and while this
   // is new. Turn it down in production with SENTRY_TRACES_SAMPLE_RATE before

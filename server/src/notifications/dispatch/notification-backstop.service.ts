@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { SentryCron } from '@sentry/nestjs';
+import { CRON_TIMEZONE } from '../../util/reconcile-schedule';
 import { NotificationLogStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationStepService } from './notification-step.service';
@@ -38,12 +39,13 @@ export class NotificationBackstopService {
   private static readonly STALE_MINUTES = 30;
   private static readonly BATCH = 200;
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronExpression.EVERY_HOUR, { timeZone: CRON_TIMEZONE })
   @SentryCron('notification-backstop', {
     // Nest accepts 6-field (second-precision) expressions;
     // Sentry monitors take standard 5-field crontab, so the
     // equivalent is spelled out rather than inferred.
     schedule: { type: 'crontab', value: '0 * * * *' },
+    timezone: CRON_TIMEZONE,
   })
   async run(): Promise<{ recovered: number }> {
     // Nothing to recover while the legacy path is still the one sending.

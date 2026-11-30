@@ -4,7 +4,10 @@ import { Cron } from '@nestjs/schedule';
 import { SentryCron } from '@sentry/nestjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationEventsService } from '../notifications/dispatch/notification-events.service';
-import { RECONCILE_BACKSTOP_CRON } from '../util/reconcile-schedule';
+import {
+  CRON_TIMEZONE,
+  RECONCILE_BACKSTOP_CRON,
+} from '../util/reconcile-schedule';
 import { resolveAutoAcceptDays } from './delivery-deadline.util';
 import { OrdersService } from './orders.service';
 
@@ -69,12 +72,13 @@ export class OrderAutoAcceptService {
     return Math.min(MAX_REMINDER_LEAD_DAYS, window / 2);
   }
 
-  @Cron(RECONCILE_BACKSTOP_CRON)
+  @Cron(RECONCILE_BACKSTOP_CRON, { timeZone: CRON_TIMEZONE })
   @SentryCron('order-auto-accept', {
     // Nest accepts 6-field (second-precision) expressions;
     // Sentry monitors take standard 5-field crontab, so the
     // equivalent is spelled out rather than inferred.
     schedule: { type: 'crontab', value: '0 * * * *' },
+    timezone: CRON_TIMEZONE,
   })
   async run(): Promise<void> {
     // Warn first, accept second. Within one tick that ordering only matters at

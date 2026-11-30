@@ -197,9 +197,9 @@ export class OpenRouterClient {
           throw new OpenRouterError(`OpenRouter responded ${res.status}`);
         }
 
-        const json = (await res.json().catch(() => null)) as
-          | OpenRouterChatResponse
-          | null;
+        const json = (await res
+          .json()
+          .catch(() => null)) as OpenRouterChatResponse | null;
 
         // Only set what the provider actually returned: an attribute present
         // but undefined reads as a real reported value of nothing.

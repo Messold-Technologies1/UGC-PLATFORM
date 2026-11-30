@@ -67,13 +67,26 @@ Sentry.init({
     }),
   ],
 
-  // 1.0 traces every request, which is what you want locally and while this
-  // is new. Turn it down in production with SENTRY_TRACES_SAMPLE_RATE before
-  // the traffic matters — see the note in the setup summary.
-  tracesSampleRate: sampleRate('SENTRY_TRACES_SAMPLE_RATE', 1.0),
+  // A tenth of traffic, matching the frontend. Spans are billed and carry a
+  // little per-request overhead, so this is the number to keep an eye on.
+  // Development keeps everything, because sampling out nine of every ten of
+  // your own requests makes a trace useless to debug against.
+  //
+  // Sampling is head-based: the decision is taken once when a trace starts and
+  // then propagates downstream, so a browser-initiated call is governed by the
+  // frontend's rate, not this one. This rate applies in full to the traces
+  // this process starts itself — cron jobs, queue workers, and direct API
+  // callers. Raise it temporarily with SENTRY_TRACES_SAMPLE_RATE while
+  // investigating; it needs no redeploy.
+  tracesSampleRate: sampleRate(
+    'SENTRY_TRACES_SAMPLE_RATE',
+    process.env.NODE_ENV === 'development' ? 1.0 : 0.1,
+  ),
 
   // `trace` ties profiling to the sampled traces above, so profile volume
-  // follows trace volume instead of running continuously.
+  // follows trace volume instead of running continuously. Left at 1.0: it is
+  // a share of the traces already sampled, not of all requests, so this
+  // profiles the tenth that tracing kept rather than everything.
   profileSessionSampleRate: sampleRate('SENTRY_PROFILE_SAMPLE_RATE', 1.0),
   profileLifecycle: 'trace',
 

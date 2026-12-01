@@ -1,8 +1,9 @@
-import type { Prisma } from '@prisma/client';
+import type { OrderStatus, Prisma } from '@prisma/client';
 import {
   resolveBrandMailAddress,
   resolveBrandMailDisplayName,
 } from '../../mail/brand-mail.recipient';
+import { creatorPayoutPaiseFromOrderTotal } from '../../orders/order-pricing-ledger.util';
 import type {
   EventContext,
   ResolvedRecipient,
@@ -23,6 +24,8 @@ export const orderSelect = {
   status: true,
   packageNameSnapshot: true,
   priceAmountSnapshot: true,
+  // Net charged (base + add-ons), in paise — the base for the creator payout.
+  expectedAmountPaise: true,
   currency: true,
   revisionCount: true,
   maxRevisionsSnapshot: true,
@@ -130,6 +133,54 @@ export const orderCreatorPublicUrl = (
   order: OrderRow,
 ): string => `${ctx.frontendBaseUrl}/creators/${order.creator.publicSlug}`;
 
+/**
+ * Order facts every order template may use, resolved once here so each event —
+ * and a standalone ORDER-category template — gets the same set without
+ * repeating them in every resolve(). Per-event resolve() values still win, as
+ * they are spread after this in {@link toCreator} / {@link toBrand}.
+ *
+ * Brand-safe: nothing here names the creator or reveals the creator's payout,
+ * so it is injected for the buyer side as well as the creator side. Blanks are
+ * dropped so a template's `{{#if}}` blocks behave as before.
+ */
+export function sharedOrderVars(order: OrderRow): TemplateVars {
+  return omitBlank({
+    orderId: order.id,
+    packageName: order.packageNameSnapshot,
+    brandName: brandDisplayName(order),
+    // The buyer agency, or the agency that placed the order on a brand's behalf.
+    agencyName:
+      order.agency?.name?.trim() || order.placedByAgency?.name?.trim() || '',
+    orderStatus: formatOrderStatus(order.status),
+    orderAmount: formatOrderMoney(order),
+    // The brand is made whole on the order value on a cancellation/refund.
+    refundAmount: formatOrderMoney(order),
+    deliveredAt: formatDate(order.deliveredAt),
+    deliveryDueAt: formatDate(order.deliveryDueAt),
+    dispatchedAt: formatDate(order.dispatchedAt),
+    trackingId: order.trackingId?.trim() || '',
+    courierName: order.courierName?.trim() || '',
+  });
+}
+
+/**
+ * Order facts that may be sent to the creator but never to the buyer: the
+ * creator's own name and their net payout (which would reveal the platform's
+ * margin to a brand). Injected only in {@link toCreator}; declared only on
+ * creator-facing events (see `creatorOrderVarsSpec` in order.events.ts).
+ */
+export function creatorOnlyOrderVars(order: OrderRow): TemplateVars {
+  return omitBlank({
+    creatorName: creatorDisplayName(order),
+    amountPayableToCreator: order.expectedAmountPaise
+      ? formatMoneyPaise(
+          creatorPayoutPaiseFromOrderTotal(order.expectedAmountPaise),
+          order.currency,
+        )
+      : '',
+  });
+}
+
 /** Addresses the creator side of an order. */
 export function toCreator(
   ctx: EventContext,
@@ -145,6 +196,8 @@ export function toCreator(
     vars: {
       recipientName: creatorDisplayName(order),
       creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
+      ...sharedOrderVars(order),
+      ...creatorOnlyOrderVars(order),
       ...vars,
     },
   };
@@ -184,6 +237,7 @@ export async function toBrand(
           accountName: owner?.name,
         }),
         creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
+        ...sharedOrderVars(order),
         ...vars,
       },
     };
@@ -199,6 +253,7 @@ export async function toBrand(
       vars: {
         recipientName: 'Brand',
         creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
+        ...sharedOrderVars(order),
         ...vars,
       },
     };
@@ -231,6 +286,7 @@ export async function toBrand(
     vars: {
       recipientName: name,
       creatorPublicUrl: orderCreatorPublicUrl(ctx, order),
+      ...sharedOrderVars(order),
       ...vars,
     },
   };
@@ -287,6 +343,28 @@ export function formatMoney(amount: Prisma.Decimal, currency: string): string {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(
     value,
   );
+}
+
+/** Integer paise → the same localized currency string as {@link formatMoney}. */
+export function formatMoneyPaise(paise: number, currency: string): string {
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(
+    paise / 100,
+  );
+}
+
+/** OrderStatus enum → sentence case, e.g. BRIEF_SUBMITTED → "Brief submitted". */
+export function formatOrderStatus(
+  status: OrderStatus | null | undefined,
+): string {
+  if (!status) return '';
+  const words = status.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The order value as currency, or '' when the row carries no price. */
+export function formatOrderMoney(order: OrderRow): string {
+  if (order.priceAmountSnapshot == null) return '';
+  return formatMoney(order.priceAmountSnapshot, order.currency);
 }
 
 /** Drops empty optional vars so a template's `{{#if}}` blocks behave as before. */

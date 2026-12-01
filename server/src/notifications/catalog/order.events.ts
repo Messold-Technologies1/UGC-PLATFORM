@@ -17,7 +17,14 @@ import {
 
 const { CREATOR, BRAND } = NotificationRecipientRole;
 
-/** Vars every order template already receives. */
+/**
+ * Vars every order template receives, buyer- and creator-facing. The order
+ * facts here are resolved centrally in `sharedOrderVars` (order-context.ts) and
+ * injected by `toCreator`/`toBrand`, so declaring them here is what lets a
+ * template use them and the admin picker offer them. They are brand-safe — the
+ * creator's name and payout are NOT here; those live in `creatorOrderVarsSpec`
+ * on creator-facing events only.
+ */
 const commonVars = {
   recipientName: { type: 'string', example: 'Ananya R' },
   orderId: { type: 'string', example: 'ord_8f21c4' },
@@ -29,6 +36,29 @@ const commonVars = {
     type: 'url',
     example: 'https://gocollab.io/creators/ananya-r',
   },
+  // Order facts always available (blank when not applicable to the order yet).
+  brandName: { type: 'string', example: 'Acme Beauty' },
+  agencyName: { type: 'string', example: 'Northstar Media' },
+  orderStatus: { type: 'string', example: 'Accepted' },
+  orderAmount: { type: 'money', example: '₹4,999.00' },
+  refundAmount: { type: 'money', example: '₹4,999.00' },
+  deliveredAt: { type: 'date', example: '02 Oct 2026, 1:15 pm' },
+  deliveryDueAt: { type: 'date', example: '05 Oct 2026, 6:00 pm' },
+  dispatchedAt: { type: 'date', example: '28 Sep 2026, 11:00 am' },
+  trackingId: { type: 'string', example: 'DL1234567890' },
+  courierName: { type: 'string', example: 'Delhivery' },
+} as const;
+
+/**
+ * Order facts declared ONLY on creator-facing events: the creator's own name
+ * and net payout. Kept off buyer-facing events so the admin variable picker
+ * cannot offer them there and a brand-facing template referencing them fails
+ * validation — the same guard that keeps `creatorName` off a brand's lock
+ * screen. `toCreator` is the only resolver that fills them in.
+ */
+const creatorOrderVarsSpec = {
+  creatorName: { type: 'string', example: 'Ananya R' },
+  amountPayableToCreator: { type: 'money', example: '₹3,999.20' },
 } as const;
 
 /** The only outcome the resolve path currently emits (the no-refund path). */
@@ -37,19 +67,6 @@ const DISPUTE_CONTINUED_MESSAGE =
 
 const brandNameVar = {
   brandName: { type: 'string', example: 'Acme Beauty' },
-} as const;
-/**
- * Declared only on creator-facing events, where it is the recipient's own
- * name. Brand-facing copy says "the creator" instead — the brand sees whoever
- * they booked in the app, and a notification is read on a lock screen by
- * whoever is nearby, so it is the one surface that should not carry it.
- *
- * Kept off those events' `vars` rather than merely unused by their templates,
- * so the admin variable picker cannot offer it and a template referencing it
- * fails validation instead of quietly reintroducing the name.
- */
-const creatorNameVar = {
-  creatorName: { type: 'string', example: 'Ananya R' },
 } as const;
 
 /**
@@ -77,6 +94,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       briefSubmittedAt: { type: 'date', example: '28 Sep 2026, 4:30 pm' },
     },
     resolve: async (ctx, id) => {
@@ -167,6 +185,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       rejectionNote: { type: 'string', example: 'Outside my content niche.' },
     },
     resolve: async (ctx, id) => {
@@ -196,6 +215,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       courierName: { type: 'string', example: 'Delhivery' },
       trackingId: { type: 'string', example: 'DL1234567890' },
       dispatchedAt: { type: 'date', example: '28 Sep 2026, 11:00 am' },
@@ -262,6 +282,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       revisionNumber: { type: 'number', example: '1' },
       revisionsRemaining: { type: 'number', example: '2' },
       revisionNote: { type: 'string', example: 'Please reshoot the opening.' },
@@ -310,6 +331,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       revisionsAdded: { type: 'number', example: '2' },
       maxRevisions: { type: 'number', example: '5' },
     },
@@ -403,7 +425,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
-      ...creatorNameVar,
+      ...creatorOrderVarsSpec,
       daysAdded: { type: 'number', example: '30' },
       totalUsageDays: { type: 'number', example: '60' },
     },
@@ -537,7 +559,7 @@ export const orderEvents = defineEvents({
   'order-content-accepted-for-creator': {
     label: 'Content accepted — to creator',
     recipient: CREATOR,
-    vars: { ...commonVars, ...brandNameVar },
+    vars: { ...commonVars, ...brandNameVar, ...creatorOrderVarsSpec },
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
@@ -631,6 +653,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       resolutionNotes: { type: 'string', example: 'Refunded in full.' },
     },
     resolve: async (ctx, id) => {
@@ -683,6 +706,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       cancellationNote: { type: 'string', example: 'Campaign postponed.' },
     },
     resolve: async (ctx, id) => {
@@ -736,6 +760,7 @@ export const orderEvents = defineEvents({
     recipient: CREATOR,
     vars: {
       ...commonVars,
+      ...creatorOrderVarsSpec,
       cancellationNote: { type: 'string', example: 'Cancelled after review.' },
     },
     resolve: async (ctx, id) => {
@@ -830,6 +855,7 @@ export const orderEvents = defineEvents({
     recipient: CREATOR,
     vars: {
       ...commonVars,
+      ...creatorOrderVarsSpec,
       raisedByLabel: { type: 'string', example: 'Brand' },
       reason: {
         type: 'string',
@@ -913,6 +939,7 @@ export const orderEvents = defineEvents({
     recipient: CREATOR,
     vars: {
       ...commonVars,
+      ...creatorOrderVarsSpec,
       outcomeMessage: {
         type: 'string',
         example:

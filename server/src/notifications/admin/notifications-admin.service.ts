@@ -34,6 +34,7 @@ import {
 import { NotificationQueueService } from '../queues/notification-queue.service';
 import { NotificationSweepService } from '../dispatch/notification-sweep.service';
 import { NotificationCustomVariablesService } from '../custom-variables/notification-custom-variables.service';
+import { parseWhatsAppButtons } from '../dispatch/whatsapp-buttons';
 import type {
   BackfillDto,
   ReplaceScheduleDto,
@@ -102,6 +103,7 @@ export class NotificationsAdminService {
         whatsappTemplateName: true,
         whatsappSendRecipientName: true,
         whatsappSendActionButton: true,
+        whatsappButtons: true,
         emailTemplate: { select: { id: true, name: true } },
         schedule: {
           orderBy: { offsetMinutes: 'asc' },
@@ -123,6 +125,8 @@ export class NotificationsAdminService {
       ...row,
       whatsappTemplateName:
         row.whatsappTemplateName ?? defaultWhatsAppTemplateName(row.key),
+      // Normalise the JSON to a clean, typed array for the admin UI.
+      whatsappButtons: parseWhatsAppButtons(row.whatsappButtons),
       // Events with no moment to emit from can be enrolled instead; the UI
       // shows the backfill control only for those.
       canSweep: Boolean(getEventDefinition(key)?.population),
@@ -155,6 +159,14 @@ export class NotificationsAdminService {
           : {}),
         ...(dto.whatsappSendActionButton !== undefined
           ? { whatsappSendActionButton: dto.whatsappSendActionButton }
+          : {}),
+        ...(dto.whatsappButtons !== undefined
+          ? {
+              whatsappButtons: dto.whatsappButtons.map((b) => ({
+                index: b.index,
+                source: b.source,
+              })),
+            }
           : {}),
       },
     });

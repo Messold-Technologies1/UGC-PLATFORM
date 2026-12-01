@@ -29,6 +29,11 @@ import {
 } from '../log/notification-log.service';
 import type { StepJobData } from '../queues/notification-queues';
 import { notificationsSendingEnabled } from '../sending-enabled';
+import {
+  parseWhatsAppButtons,
+  type WhatsAppButtonConfig,
+  type WhatsAppButtonSource,
+} from './whatsapp-buttons';
 
 /** Thrown for a failure that retrying cannot fix, so it burns one attempt not three. */
 export class PermanentSendError extends Error {}
@@ -105,6 +110,7 @@ export class NotificationStepService {
         whatsappTemplateName: true,
         whatsappSendRecipientName: true,
         whatsappSendActionButton: true,
+        whatsappButtons: true,
         schedule: {
           where: { offsetMinutes: job.offsetMinutes },
           select: {
@@ -195,6 +201,7 @@ export class NotificationStepService {
               whatsappBodyVars: definition.whatsappBodyVars ?? [],
               whatsappSendRecipientName: event.whatsappSendRecipientName,
               whatsappSendActionButton: event.whatsappSendActionButton,
+              whatsappButtons: parseWhatsAppButtons(event.whatsappButtons),
               suppressWhenViewing: definition.suppressWhenViewing ?? false,
             }),
           );
@@ -223,6 +230,8 @@ export class NotificationStepService {
       whatsappSendRecipientName: boolean;
       /** Fill a dynamic URL button with the action link. */
       whatsappSendActionButton: boolean;
+      /** Explicit dynamic URL buttons by position; overrides the flag above. */
+      whatsappButtons: WhatsAppButtonConfig[];
       /** Let the service worker drop this one if its page is already open. */
       suppressWhenViewing: boolean;
     },
@@ -322,6 +331,7 @@ export class NotificationStepService {
                 opts.whatsappBodyVars,
                 opts.whatsappSendRecipientName,
                 opts.whatsappSendActionButton,
+                opts.whatsappButtons,
               )
             : await this.sendPush(job, recipient, opts.emailTemplateId, {
                 suppressWhenViewing: opts.suppressWhenViewing,
@@ -382,6 +392,7 @@ export class NotificationStepService {
     extraBodyVars: readonly string[],
     sendRecipientName: boolean,
     sendActionButton: boolean,
+    buttonConfig: WhatsAppButtonConfig[],
   ): Promise<{ messageId: string | null; subject: string; templateId: null }> {
     const base = frontendBaseUrl(this.config);
     const actionUrl = recipient.vars.actionUrl;
@@ -398,16 +409,39 @@ export class NotificationStepService {
         sanitizeBodyVar(String(recipient.vars[key] ?? '')),
       ),
     ];
+
+    // The URL each source supplies, as a frontend-relative path (the Meta button
+    // base is `${FRONTEND_URL}/{{1}}`). A source with no value — a creator link
+    // on an event with no creator — drops its button rather than sending blank.
+    const resolveSource = (source: WhatsAppButtonSource): string | null => {
+      const url =
+        source === 'creator' ? recipient.vars.creatorPublicUrl : actionUrl;
+      return typeof url === 'string' && url ? frontendRelativePath(base, url) : null;
+    };
+
+    // Explicit multi-button config wins; otherwise the single action button the
+    // flag controls, at index 0.
+    const configured = buttonConfig
+      .map((b) => {
+        const text = resolveSource(b.source);
+        return text === null ? null : { index: b.index, text };
+      })
+      .filter((b): b is { index: number; text: string } => b !== null);
+
+    const buttons =
+      configured.length > 0
+        ? configured
+        : sendActionButton && typeof actionUrl === 'string' && actionUrl
+          ? [{ index: 0, text: frontendRelativePath(base, actionUrl) }]
+          : [];
+
     const messageId = await this.whatsapp.send({
       to: phone.replace(/\D/g, ''),
       templateName,
       language:
         this.config.get<string>('WHATSAPP_DEFAULT_LANGUAGE')?.trim() || 'en',
       bodyVars,
-      buttonUrlVar:
-        sendActionButton && typeof actionUrl === 'string' && actionUrl
-          ? frontendRelativePath(base, actionUrl)
-          : undefined,
+      buttons,
     });
     return { messageId, subject: templateName, templateId: null };
   }

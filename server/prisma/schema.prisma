@@ -2424,8 +2424,17 @@ model NotificationEvent {
   whatsappSendRecipientName Boolean @default(true)
   /// Whether the WhatsApp send fills a dynamic URL button with this event's
   /// action link. Default true. Turn off for a Meta template with no button,
-  /// or a static-URL button, for the same reason.
+  /// or a static-URL button, for the same reason. Ignored when
+  /// `whatsappButtons` is non-empty, which then defines the buttons in full.
   whatsappSendActionButton  Boolean @default(true)
+  /// Explicit dynamic WhatsApp URL buttons, for templates with more than one
+  /// button or a dynamic button that is not first. A JSON array of
+  /// `{ index, source }`, where `index` is the 0-based button position in the
+  /// approved Meta template and `source` is which link fills it
+  /// ("action" = this event's action link, "creator" = the creator's public
+  /// profile link). Static buttons take no entry. Empty array = fall back to
+  /// the `whatsappSendActionButton` flag above.
+  whatsappButtons           Json    @default("[]")
 
   emailTemplate NotificationTemplate?  @relation("EventEmailTemplate", fields: [emailTemplateId], references: [id], onDelete: Restrict)
   schedule      NotificationSchedule[]

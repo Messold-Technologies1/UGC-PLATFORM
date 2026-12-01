@@ -2417,6 +2417,15 @@ model NotificationEvent {
   emailTemplateId      String? @db.Uuid
   /// Meta template name; defaults to the key with '-' replaced by '_'.
   whatsappTemplateName String?
+  /// Whether the WhatsApp send passes the recipient's name as the first body
+  /// variable ({{1}}). Default true (every bundled template expects it). Turn
+  /// off for a Meta template whose body has no {{1}} — otherwise Meta rejects
+  /// the send with "number of parameters does not match" (#132000).
+  whatsappSendRecipientName Boolean @default(true)
+  /// Whether the WhatsApp send fills a dynamic URL button with this event's
+  /// action link. Default true. Turn off for a Meta template with no button,
+  /// or a static-URL button, for the same reason.
+  whatsappSendActionButton  Boolean @default(true)
 
   emailTemplate NotificationTemplate?  @relation("EventEmailTemplate", fields: [emailTemplateId], references: [id], onDelete: Restrict)
   schedule      NotificationSchedule[]

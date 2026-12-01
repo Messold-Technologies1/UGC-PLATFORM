@@ -58,6 +58,10 @@ export interface NotificationEventDetail extends Omit<
   /** What this event's templates may interpolate. Drives the variable picker. */
   vars: Record<string, VarSpec>;
   emailTemplateId: string | null;
+  /** Pass the recipient's name as the WhatsApp {{1}} body variable. */
+  whatsappSendRecipientName: boolean;
+  /** Fill a dynamic WhatsApp URL button with this event's action link. */
+  whatsappSendActionButton: boolean;
   schedule: ScheduleRow[];
   /**
    * True for events with no moment to emit from — a profile that simply sits

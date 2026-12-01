@@ -65,6 +65,22 @@ export class UpdateEventDto {
   })
   @MaxLength(512)
   whatsappTemplateName?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Pass the recipient’s name as the WhatsApp {{1}} body variable. Turn off for a Meta template whose body has no {{1}}.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  whatsappSendRecipientName?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Fill a dynamic WhatsApp URL button with this event’s action link. Turn off for a template with no button or a static one.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  whatsappSendActionButton?: boolean;
 }
 
 export class ScheduleRowDto {

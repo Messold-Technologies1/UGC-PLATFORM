@@ -52,6 +52,21 @@ export const CATEGORY_VARS: Record<
     packageName: { type: 'string', example: 'Standard — 3 reels' },
     actionUrl: { type: 'url', example: '/creator/orders/ord_8f21c4' },
     creatorPublicUrl: CREATOR_PUBLIC_URL,
+    // Order facts available on every order send.
+    brandName: { type: 'string', example: 'Acme Beauty' },
+    agencyName: { type: 'string', example: 'Northstar Media' },
+    orderStatus: { type: 'string', example: 'Accepted' },
+    orderAmount: { type: 'money', example: '₹4,999.00' },
+    refundAmount: { type: 'money', example: '₹4,999.00' },
+    deliveredAt: { type: 'date', example: '02 Oct 2026, 1:15 pm' },
+    deliveryDueAt: { type: 'date', example: '05 Oct 2026, 6:00 pm' },
+    dispatchedAt: { type: 'date', example: '28 Sep 2026, 11:00 am' },
+    trackingId: { type: 'string', example: 'DL1234567890' },
+    courierName: { type: 'string', example: 'Delhivery' },
+    // Resolved only on creator-facing sends; blank if an order template using
+    // them is wired to a buyer-facing event (never shown to a brand).
+    creatorName: { type: 'string', example: 'Ananya R' },
+    amountPayableToCreator: { type: 'money', example: '₹3,999.20' },
   },
 };
 

@@ -12,6 +12,7 @@ import {
   getOrderWorkTimeline,
   getPromisedDeliveryDueAt,
 } from "@/features/orders/lib/delivery-timeline";
+import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
 import type { OrderListSummary } from "@/features/orders/api/types";
 
 interface OrderRowProps extends AdminOrderListItemDto {
@@ -105,15 +106,9 @@ export default function OrderRow({
     : "Accepted";
   const onBehalf = order.cancelledBy === "BRAND" ? "brand" : "creator";
 
-  // The three milestones an admin dates an order by. Every row renders all
-  // three labels even when a stage has not happened yet: a blank line is the
-  // answer to "has the creator accepted this brief?", and dropping the label
-  // would leave the remaining dates unidentifiable from one row to the next.
-  const stageDates: Array<{ label: string; value?: string | null }> = [
-    { label: "Brief submitted", value: order.briefSubmittedAt },
-    { label: "Brief accepted", value: order.briefAcceptedAt },
-    { label: "Delivered", value: order.deliveredAt },
-  ];
+  // One date, naming the stage the order is on, rather than every milestone
+  // it has passed — see getOrderStageDate.
+  const stageDate = getOrderStageDate(order);
 
   const dueAt = resolveDueAt(order);
   const workTimeline = getOrderWorkTimeline(order);
@@ -219,22 +214,18 @@ export default function OrderRow({
         </div>
       </td>
       <td className="px-6 py-6">
-        <div className="flex flex-col gap-1.5">
-          {stageDates.map(({ label, value }) => (
-            <div key={label} className="flex flex-col leading-tight">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground/70">
-                {label}
-              </span>
-              <span
-                className={cn(
-                  "text-xs font-bold whitespace-nowrap",
-                  value ? "text-foreground" : "text-muted-foreground/40",
-                )}
-              >
-                {value ? formatDate(value) : "—"}
-              </span>
-            </div>
-          ))}
+        <div className="flex flex-col gap-0.5">
+          <span
+            className={cn(
+              "text-sm font-bold whitespace-nowrap",
+              stageDate.value ? "text-foreground" : "text-muted-foreground/40",
+            )}
+          >
+            {stageDate.value ? formatDate(stageDate.value) : "—"}
+          </span>
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {stageDate.label}
+          </span>
         </div>
       </td>
       <td className="px-6 py-6">

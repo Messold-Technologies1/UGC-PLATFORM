@@ -115,7 +115,10 @@ export const ADMIN_ORDER_STAGE_SECTIONS: readonly OrderStageSectionDef[] = [
     ],
   },
   {
-    title: "Production",
+    // Not "Production": neither stage is the creator producing anything. Both
+    // track the brand's physical product travelling to the creator, which only
+    // happens on orders that require a shipment.
+    title: "Product Shipping",
     items: [stageItem("PRODUCT_SHIPPED"), stageItem("PRODUCT_RECEIVED")],
   },
   {

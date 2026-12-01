@@ -211,7 +211,7 @@ export default function OrderManagement() {
                     <th className="px-6 py-4">Creator & Brand</th>
                     <th className="px-6 py-4">Package Details</th>
                     <th className="px-6 py-4">Financials</th>
-                    <th className="px-6 py-4">Stage Dates</th>
+                    <th className="px-6 py-4">Stage Date</th>
                     <th className="px-6 py-4">Due Date</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Actioned By</th>

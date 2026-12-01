@@ -4554,6 +4554,11 @@ export class OrdersService {
     revisionCount: number;
     createdAt: Date;
     updatedAt: Date;
+    // Optional: only the admin list selects these, and it is the only list
+    // that dates a row by the stage the order is actually sitting on.
+    dispatchedAt?: Date | null;
+    acceptedAt?: Date | null;
+    creatorPaidAt?: Date | null;
     refundedAt?: Date | null;
     cancellationReason?: string | null;
     cancelledAt?: Date | null;
@@ -4601,6 +4606,9 @@ export class OrdersService {
       deliveryDueAt: order.deliveryDueAt,
       deliveryGraceDeadlineAt: order.deliveryGraceDeadlineAt,
       deliveredAt: order.deliveredAt,
+      dispatchedAt: order.dispatchedAt ?? null,
+      acceptedAt: order.acceptedAt ?? null,
+      creatorPaidAt: order.creatorPaidAt ?? null,
       autoAcceptAt: order.autoAcceptAt,
       revisionCount: order.revisionCount,
       ...(currentRevision
@@ -5990,6 +5998,9 @@ export class OrdersService {
             deliveryDueAt: true,
             deliveryGraceDeadlineAt: true,
             deliveredAt: true,
+            dispatchedAt: true,
+            acceptedAt: true,
+            creatorPaidAt: true,
             autoAcceptAt: true,
             revisionCount: true,
             createdAt: true,

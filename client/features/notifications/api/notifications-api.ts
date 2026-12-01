@@ -43,6 +43,8 @@ export async function updateEvent(
     isActive?: boolean;
     emailTemplateId?: string | null;
     whatsappTemplateName?: string | null;
+    whatsappSendRecipientName?: boolean;
+    whatsappSendActionButton?: boolean;
   },
 ): Promise<NotificationEventDetail> {
   const { data } = await api.patch<NotificationEventDetail>(

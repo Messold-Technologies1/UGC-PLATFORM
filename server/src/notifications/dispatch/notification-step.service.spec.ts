@@ -34,6 +34,9 @@ type Options = {
   stillRelevant?: boolean | null;
   /** Event vars to render after `{{1}}` on WhatsApp, in placeholder order. */
   whatsappBodyVars?: string[];
+  /** Per-event WhatsApp parameter toggles (default true, as the DB column is). */
+  whatsappSendRecipientName?: boolean;
+  whatsappSendActionButton?: boolean;
   /** Extra values the stubbed resolve() returns, for those placeholders. */
   extraVars?: Record<string, string>;
   /** How many browsers the recipient has granted push on. */
@@ -84,6 +87,8 @@ function build(opts: Options = {}) {
               alwaysSend: false,
               emailTemplateId: 't1',
               whatsappTemplateName: 'order_content_delivered_for_brand',
+              whatsappSendRecipientName: opts.whatsappSendRecipientName ?? true,
+              whatsappSendActionButton: opts.whatsappSendActionButton ?? true,
               schedule: [
                 {
                   isActive: true,
@@ -237,6 +242,25 @@ describe('NotificationStepService.deliver', () => {
 
     const [sent] = whatsapp.send.mock.calls[0] as [{ bodyVars: string[] }];
     expect(sent.bodyVars).toEqual(['Rohit']);
+  });
+
+  it('omits the recipient name when the event turns it off', async () => {
+    const { service, whatsapp } = build({ whatsappSendRecipientName: false });
+
+    await service.deliver(job);
+
+    const [sent] = whatsapp.send.mock.calls[0] as [{ bodyVars: string[] }];
+    // No {{1}} — matches a Meta template whose body has no variable.
+    expect(sent.bodyVars).toEqual([]);
+  });
+
+  it('omits the button url when the event turns the action button off', async () => {
+    const { service, whatsapp } = build({ whatsappSendActionButton: false });
+
+    await service.deliver(job);
+
+    const [sent] = whatsapp.send.mock.calls[0] as [{ buttonUrlVar?: string }];
+    expect(sent.buttonUrlVar).toBeUndefined();
   });
 
   it("appends an event's declared vars after the name, in order", async () => {

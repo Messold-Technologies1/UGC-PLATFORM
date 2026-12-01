@@ -100,6 +100,8 @@ export class NotificationsAdminService {
         alwaysSend: true,
         emailTemplateId: true,
         whatsappTemplateName: true,
+        whatsappSendRecipientName: true,
+        whatsappSendActionButton: true,
         emailTemplate: { select: { id: true, name: true } },
         schedule: {
           orderBy: { offsetMinutes: 'asc' },
@@ -147,6 +149,12 @@ export class NotificationsAdminService {
           : {}),
         ...(dto.whatsappTemplateName !== undefined
           ? { whatsappTemplateName: dto.whatsappTemplateName }
+          : {}),
+        ...(dto.whatsappSendRecipientName !== undefined
+          ? { whatsappSendRecipientName: dto.whatsappSendRecipientName }
+          : {}),
+        ...(dto.whatsappSendActionButton !== undefined
+          ? { whatsappSendActionButton: dto.whatsappSendActionButton }
           : {}),
       },
     });

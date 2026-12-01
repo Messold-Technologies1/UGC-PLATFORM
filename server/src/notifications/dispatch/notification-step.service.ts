@@ -103,6 +103,8 @@ export class NotificationStepService {
         alwaysSend: true,
         emailTemplateId: true,
         whatsappTemplateName: true,
+        whatsappSendRecipientName: true,
+        whatsappSendActionButton: true,
         schedule: {
           where: { offsetMinutes: job.offsetMinutes },
           select: {
@@ -191,6 +193,8 @@ export class NotificationStepService {
                 event.whatsappTemplateName ??
                 defaultWhatsAppTemplateName(job.eventKey),
               whatsappBodyVars: definition.whatsappBodyVars ?? [],
+              whatsappSendRecipientName: event.whatsappSendRecipientName,
+              whatsappSendActionButton: event.whatsappSendActionButton,
               suppressWhenViewing: definition.suppressWhenViewing ?? false,
             }),
           );
@@ -215,6 +219,10 @@ export class NotificationStepService {
       whatsappTemplateName: string;
       /** Keys of the event's vars to render after `{{1}}`. */
       whatsappBodyVars: readonly string[];
+      /** Pass the recipient's name as the first body variable ({{1}}). */
+      whatsappSendRecipientName: boolean;
+      /** Fill a dynamic URL button with the action link. */
+      whatsappSendActionButton: boolean;
       /** Let the service worker drop this one if its page is already open. */
       suppressWhenViewing: boolean;
     },
@@ -312,6 +320,8 @@ export class NotificationStepService {
                 address,
                 opts.whatsappTemplateName,
                 opts.whatsappBodyVars,
+                opts.whatsappSendRecipientName,
+                opts.whatsappSendActionButton,
               )
             : await this.sendPush(job, recipient, opts.emailTemplateId, {
                 suppressWhenViewing: opts.suppressWhenViewing,
@@ -370,25 +380,32 @@ export class NotificationStepService {
     phone: string,
     templateName: string,
     extraBodyVars: readonly string[],
+    sendRecipientName: boolean,
+    sendActionButton: boolean,
   ): Promise<{ messageId: string | null; subject: string; templateId: null }> {
     const base = frontendBaseUrl(this.config);
     const actionUrl = recipient.vars.actionUrl;
+    // The parameter count has to match the approved Meta template exactly, or
+    // the send is rejected (#132000). By default {{1}} is the recipient's name
+    // and the action link fills a dynamic URL button; an admin turns either off
+    // for a template whose shape differs. Anything after {{1}} is the event
+    // opting in by name (see `whatsappBodyVars`).
+    const bodyVars = [
+      ...(sendRecipientName
+        ? [sanitizeBodyVar(String(recipient.vars.recipientName ?? ''))]
+        : []),
+      ...extraBodyVars.map((key) =>
+        sanitizeBodyVar(String(recipient.vars[key] ?? '')),
+      ),
+    ];
     const messageId = await this.whatsapp.send({
       to: phone.replace(/\D/g, ''),
       templateName,
       language:
         this.config.get<string>('WHATSAPP_DEFAULT_LANGUAGE')?.trim() || 'en',
-      // The universal contract: {{1}} is the recipient's name. Anything after
-      // it is the event opting in by name (see `whatsappBodyVars`), and the
-      // count has to match the approved Meta template or the send is rejected.
-      bodyVars: [
-        sanitizeBodyVar(String(recipient.vars.recipientName ?? '')),
-        ...extraBodyVars.map((key) =>
-          sanitizeBodyVar(String(recipient.vars[key] ?? '')),
-        ),
-      ],
+      bodyVars,
       buttonUrlVar:
-        typeof actionUrl === 'string' && actionUrl
+        sendActionButton && typeof actionUrl === 'string' && actionUrl
           ? frontendRelativePath(base, actionUrl)
           : undefined,
     });

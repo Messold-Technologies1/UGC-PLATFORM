@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { History, UserCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -192,6 +193,53 @@ export default function NotificationEventDetailPage({
               template&rsquo;s name, which Meta requires to match{" "}
               <code>^[a-z0-9_]+$</code>.
             </p>
+
+            <div className="space-y-2 pt-1">
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={event.whatsappSendRecipientName}
+                  onCheckedChange={(checked) =>
+                    updateEvent.mutate(
+                      { whatsappSendRecipientName: checked === true },
+                      {
+                        onSuccess: () => toast.success("Saved"),
+                        onError: (error) => toast.error(errorMessage(error)),
+                      },
+                    )
+                  }
+                />
+                <span>
+                  Send the recipient&rsquo;s name as <code>{"{{1}}"}</code>
+                  <span className="text-muted-foreground block text-xs">
+                    Turn off when the Meta template&rsquo;s body has no{" "}
+                    <code>{"{{1}}"}</code>.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={event.whatsappSendActionButton}
+                  onCheckedChange={(checked) =>
+                    updateEvent.mutate(
+                      { whatsappSendActionButton: checked === true },
+                      {
+                        onSuccess: () => toast.success("Saved"),
+                        onError: (error) => toast.error(errorMessage(error)),
+                      },
+                    )
+                  }
+                />
+                <span>
+                  Send the action link to a URL button
+                  <span className="text-muted-foreground block text-xs">
+                    Turn off for a template with no button, or a static one.
+                  </span>
+                </span>
+              </label>
+            </div>
           </div>
         </div>
 

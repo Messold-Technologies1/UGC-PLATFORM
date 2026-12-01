@@ -99,6 +99,48 @@ describe('MediaNormalizeQueueService (inline path)', () => {
     expect(statuses).toContain('dead');
   });
 
+  it('parks a portfolio row dead on the FIRST failure when the source object is gone', async () => {
+    const { service, normalizeMock, prismaMock } = build({
+      claimAttempts: 1,
+      maxAttempts: 5,
+    });
+    // What the AWS SDK throws for a GetObject on a key that no longer exists.
+    const gone = Object.assign(new Error('The specified key does not exist.'), {
+      name: 'NoSuchKey',
+      $metadata: { httpStatusCode: 404 },
+    });
+    normalizeMock.normalizePortfolioVideo.mockRejectedValueOnce(gone);
+
+    await expect(
+      service.processDirect('portfolio', 'v1', 'test'),
+    ).rejects.toThrow('The specified key does not exist.');
+
+    const statuses = prismaMock.creatorPortfolioVideo.update.mock.calls.map(
+      (c: any) => c[0].data.videoNormalizeStatus,
+    );
+    // Attempt 1 of 5, so without the missing-object check this would only be
+    // `failed` and every later sweep would pick the row up again.
+    expect(statuses).toContain('dead');
+  });
+
+  it('still honours the attempt budget for failures that are not a missing object', async () => {
+    const { service, normalizeMock, prismaMock } = build({
+      claimAttempts: 1,
+      maxAttempts: 5,
+    });
+    normalizeMock.normalizePortfolioVideo.mockRejectedValueOnce(
+      new Error('ffmpeg timed out after 300000ms'),
+    );
+    await expect(
+      service.processDirect('portfolio', 'v1', 'test'),
+    ).rejects.toThrow('ffmpeg timed out');
+    const statuses = prismaMock.creatorPortfolioVideo.update.mock.calls.map(
+      (c: any) => c[0].data.videoNormalizeStatus,
+    );
+    expect(statuses).toContain('failed');
+    expect(statuses).not.toContain('dead');
+  });
+
   it('marks the intro on the profile row when an intro job fails', async () => {
     const { service, normalizeMock, prismaMock } = build({
       claimAttempts: 5,

@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -37,6 +38,26 @@ export const MAX_OFFSET_MINUTES = 129600;
  */
 const blankToNull = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' && value.trim() === '' ? null : value;
+
+/** One dynamic WhatsApp URL button: which template button, filled by which link. */
+export class WhatsAppButtonDto {
+  @ApiProperty({
+    description: '0-based button position in the approved Meta template.',
+    example: 0,
+  })
+  @IsInt()
+  @Min(0)
+  @Max(9)
+  index!: number;
+
+  @ApiProperty({
+    enum: ['action', 'creator'],
+    description:
+      'Which link fills this button: "action" = the event’s action link; "creator" = the creator’s public profile link.',
+  })
+  @IsIn(['action', 'creator'])
+  source!: 'action' | 'creator';
+}
 
 export class UpdateEventDto {
   @ApiPropertyOptional({ description: 'Turn the whole event on or off.' })
@@ -81,6 +102,18 @@ export class UpdateEventDto {
   @IsOptional()
   @IsBoolean()
   whatsappSendActionButton?: boolean;
+
+  @ApiPropertyOptional({
+    type: [WhatsAppButtonDto],
+    description:
+      'Explicit dynamic WhatsApp URL buttons, for templates with more than one button or a dynamic button that is not first. When non-empty it defines the buttons in full (the flag above is ignored); static buttons take no entry.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => WhatsAppButtonDto)
+  whatsappButtons?: WhatsAppButtonDto[];
 }
 
 export class ScheduleRowDto {

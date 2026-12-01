@@ -51,6 +51,13 @@ export interface VarSpec {
   example: string;
 }
 
+/** A dynamic WhatsApp URL button: which template button position, which link. */
+export interface WhatsAppButton {
+  /** 0-based button position in the approved Meta template. */
+  index: number;
+  source: "action" | "creator";
+}
+
 export interface NotificationEventDetail extends Omit<
   NotificationEventSummary,
   "schedule" | "scheduleCount"
@@ -62,6 +69,8 @@ export interface NotificationEventDetail extends Omit<
   whatsappSendRecipientName: boolean;
   /** Fill a dynamic WhatsApp URL button with this event's action link. */
   whatsappSendActionButton: boolean;
+  /** Explicit dynamic WhatsApp URL buttons, by template button position. */
+  whatsappButtons: WhatsAppButton[];
   schedule: ScheduleRow[];
   /**
    * True for events with no moment to emit from — a profile that simply sits

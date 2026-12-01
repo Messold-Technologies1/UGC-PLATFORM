@@ -2,7 +2,7 @@
 
 import { use, useState } from "react";
 import { toast } from "sonner";
-import { History, UserCheck } from "lucide-react";
+import { History, Plus, Trash2, UserCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,7 +26,11 @@ import {
   useTemplatesQuery,
   useUpdateEventMutation,
 } from "@/features/notifications/hooks/use-notifications";
-import { formatOffset, type ScheduleRow } from "@/features/notifications/types";
+import {
+  formatOffset,
+  type ScheduleRow,
+  type WhatsAppButton,
+} from "@/features/notifications/types";
 import Link from "next/link";
 
 /** Pulls the useful line out of an API error without leaking a stack. */
@@ -60,6 +64,8 @@ export default function NotificationEventDetailPage({
   const sweep = useSweepMutation(eventKey);
 
   const [waName, setWaName] = useState<string | null>(null);
+  // Local override while editing; falls back to the stored list until touched.
+  const [waButtons, setWaButtons] = useState<WhatsAppButton[] | null>(null);
 
   if (isLoading || templatesLoading || !event) {
     return (
@@ -69,6 +75,15 @@ export default function NotificationEventDetailPage({
       </div>
     );
   }
+
+  const buttons = waButtons ?? event.whatsappButtons;
+  const saveButtons = (next: WhatsAppButton[]) => {
+    setWaButtons(next);
+    updateEvent.mutate(
+      { whatsappButtons: next },
+      { onError: (error) => toast.error(errorMessage(error)) },
+    );
+  };
 
   const saveSchedule = async (rows: ScheduleRow[]) => {
     // Auto-saved by the editor, so no success toast (it shows an inline "saved"
@@ -239,6 +254,90 @@ export default function NotificationEventDetailPage({
                   </span>
                 </span>
               </label>
+
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-sm font-medium">Dynamic buttons</p>
+                <p className="text-muted-foreground text-xs">
+                  Only for templates with more than one button, or a dynamic
+                  button that isn&rsquo;t first. Each entry fills one button by
+                  its position; static buttons need no entry. Leave this empty
+                  to use the single-button toggle above.
+                </p>
+                {buttons.map((b, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="text-muted-foreground text-xs">
+                      Button&nbsp;#
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={9}
+                      className="w-16"
+                      value={b.index}
+                      onChange={(e) =>
+                        saveButtons(
+                          buttons.map((x, j) =>
+                            j === i
+                              ? {
+                                  ...x,
+                                  index: Math.max(
+                                    0,
+                                    Math.min(9, Number(e.target.value) || 0),
+                                  ),
+                                }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                    <Select
+                      value={b.source}
+                      onValueChange={(v) =>
+                        saveButtons(
+                          buttons.map((x, j) =>
+                            j === i
+                              ? { ...x, source: v as WhatsAppButton["source"] }
+                              : x,
+                          ),
+                        )
+                      }
+                    >
+                      <SelectTrigger className="w-44">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="action">Action link</SelectItem>
+                        <SelectItem value="creator">
+                          Creator public link
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Remove button"
+                      onClick={() =>
+                        saveButtons(buttons.filter((_, j) => j !== i))
+                      }
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    saveButtons([
+                      ...buttons,
+                      { index: buttons.length, source: "action" },
+                    ])
+                  }
+                >
+                  <Plus className="mr-1 h-4 w-4" />
+                  Add button
+                </Button>
+              </div>
             </div>
           </div>
         </div>

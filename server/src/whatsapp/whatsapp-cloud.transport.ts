@@ -12,6 +12,8 @@ export type WhatsAppSendParams = {
   bodyVars: string[];
   /** Dynamic URL-button suffix (button index 0), if the template has one. */
   buttonUrlVar?: string;
+  /** Dynamic URL buttons by position; takes precedence over `buttonUrlVar`. */
+  buttons?: Array<{ index: number; text: string }>;
 };
 
 /**
@@ -64,12 +66,19 @@ export class WhatsAppCloudTransport {
         parameters: params.bodyVars.map((text) => ({ type: 'text', text })),
       });
     }
-    if (params.buttonUrlVar) {
+    // Explicit multi-button config wins; otherwise the single index-0 button.
+    const buttons =
+      params.buttons && params.buttons.length > 0
+        ? params.buttons
+        : params.buttonUrlVar
+          ? [{ index: 0, text: params.buttonUrlVar }]
+          : [];
+    for (const button of buttons) {
       components.push({
         type: 'button',
         sub_type: 'url',
-        index: '0',
-        parameters: [{ type: 'text', text: params.buttonUrlVar }],
+        index: String(button.index),
+        parameters: [{ type: 'text', text: button.text }],
       });
     }
 

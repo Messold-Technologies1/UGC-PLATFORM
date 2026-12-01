@@ -45,6 +45,7 @@ export async function updateEvent(
     whatsappTemplateName?: string | null;
     whatsappSendRecipientName?: boolean;
     whatsappSendActionButton?: boolean;
+    whatsappButtons?: { index: number; source: "action" | "creator" }[];
   },
 ): Promise<NotificationEventDetail> {
   const { data } = await api.patch<NotificationEventDetail>(

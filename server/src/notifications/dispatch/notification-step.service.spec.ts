@@ -37,6 +37,8 @@ type Options = {
   /** Per-event WhatsApp parameter toggles (default true, as the DB column is). */
   whatsappSendRecipientName?: boolean;
   whatsappSendActionButton?: boolean;
+  /** Explicit WhatsApp button config (the event's whatsappButtons JSON). */
+  whatsappButtons?: Array<{ index: number; source: string }>;
   /** Extra values the stubbed resolve() returns, for those placeholders. */
   extraVars?: Record<string, string>;
   /** How many browsers the recipient has granted push on. */
@@ -89,6 +91,7 @@ function build(opts: Options = {}) {
               whatsappTemplateName: 'order_content_delivered_for_brand',
               whatsappSendRecipientName: opts.whatsappSendRecipientName ?? true,
               whatsappSendActionButton: opts.whatsappSendActionButton ?? true,
+              whatsappButtons: opts.whatsappButtons ?? [],
               schedule: [
                 {
                   isActive: true,
@@ -254,13 +257,44 @@ describe('NotificationStepService.deliver', () => {
     expect(sent.bodyVars).toEqual([]);
   });
 
-  it('omits the button url when the event turns the action button off', async () => {
+  it('sends the action link as button 0 by default', async () => {
+    const { service, whatsapp } = build();
+
+    await service.deliver(job);
+
+    const [sent] = whatsapp.send.mock.calls[0] as [
+      { buttons?: Array<{ index: number; text: string }> },
+    ];
+    expect(sent.buttons).toEqual([
+      { index: 0, text: "brand/orders/ord_1" },
+    ]);
+  });
+
+  it('sends no button when the event turns the action button off', async () => {
     const { service, whatsapp } = build({ whatsappSendActionButton: false });
 
     await service.deliver(job);
 
-    const [sent] = whatsapp.send.mock.calls[0] as [{ buttonUrlVar?: string }];
-    expect(sent.buttonUrlVar).toBeUndefined();
+    const [sent] = whatsapp.send.mock.calls[0] as [
+      { buttons?: Array<unknown> },
+    ];
+    expect(sent.buttons).toEqual([]);
+  });
+
+  it('uses the explicit button config, at its index, over the action flag', async () => {
+    const { service, whatsapp } = build({
+      // A static button at 0 in Meta, the dynamic action link at index 1.
+      whatsappButtons: [{ index: 1, source: "action" }],
+    });
+
+    await service.deliver(job);
+
+    const [sent] = whatsapp.send.mock.calls[0] as [
+      { buttons?: Array<{ index: number; text: string }> },
+    ];
+    expect(sent.buttons).toEqual([
+      { index: 1, text: "brand/orders/ord_1" },
+    ]);
   });
 
   it("appends an event's declared vars after the name, in order", async () => {

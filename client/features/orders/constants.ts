@@ -1,6 +1,7 @@
 export const STATUS_COLORS: Record<string, string> = {
   PENDING_PAYMENT: "bg-gray-500/10 text-gray-500 border-gray-500/20",
-  BRIEF_SUBMISSION_PENDING: "bg-amber-500/10 text-amber-500 border-amber-500/20",
+  BRIEF_SUBMISSION_PENDING:
+    "bg-amber-500/10 text-amber-500 border-amber-500/20",
   BRIEF_SUBMITTED: "bg-blue-500/10 text-blue-500 border-blue-500/20",
   BRIEF_ACCEPTED: "bg-cyan-500/10 text-cyan-600 border-cyan-500/20",
   PRODUCT_SHIPPED: "bg-sky-500/10 text-sky-600 border-sky-500/20",
@@ -9,7 +10,8 @@ export const STATUS_COLORS: Record<string, string> = {
   REVISION_REQUESTED: "bg-orange-500/10 text-orange-500 border-orange-500/20",
   REVISION_SUBMITTED: "bg-indigo-500/10 text-indigo-500 border-indigo-500/20",
   ACCEPTED: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
-  CREATOR_PAYMENT_DONE: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
+  CREATOR_PAYMENT_DONE:
+    "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
   DISPUTED: "bg-red-500/10 text-red-500 border-red-500/20",
   REJECTED: "bg-red-500/10 text-red-500 border-red-500/20",
   REFUNDED: "bg-slate-500/10 text-slate-500 border-slate-500/20",
@@ -61,38 +63,95 @@ export const STATUS_TABS = [
   { key: "cancelled", label: "Cancelled" },
 ] as const;
 
-/** Admin order list: split completed vs paid-out and rejected vs refunded. */
-export const ADMIN_STATUS_TAB_GROUPS: Record<string, string[]> = {
-  all: [],
-  brief: ["BRIEF_SUBMISSION_PENDING"],
-  payment: ["PENDING_PAYMENT"],
-  progress: [
-    "BRIEF_SUBMITTED",
-    "BRIEF_ACCEPTED",
-    "PRODUCT_SHIPPED",
-    "PRODUCT_RECEIVED",
-  ],
-  review: ["DELIVERED", "REVISION_REQUESTED", "REVISION_SUBMITTED"],
-  dispute: ["DISPUTED"],
-  completed: ["ACCEPTED"],
-  paidOut: ["CREATOR_PAYMENT_DONE"],
-  rejected: ["REJECTED", "CANCELLED_CREDITED"],
-  refunded: ["REFUNDED"],
+/**
+ * Admin order list: one entry per lifecycle stage, grouped into the sections
+ * the sidebar renders.
+ *
+ * This replaced a row of grouped tabs that collapsed four distinct stages into
+ * a single "In Progress" bucket, so an admin could not tell a brief waiting on
+ * a creator from a product still in transit without opening orders one by one.
+ * Every status in the OrderStatus enum appears here exactly once.
+ *
+ * Two entries are not lifecycle statuses: "all" (no filter at all) and "grace"
+ * (a date window the API answers through its own `inGracePeriod` flag, so it
+ * carries no statuses and its badge is overridden from `gracePeriodCount`).
+ */
+export type OrderStageItemDef = {
+  key: string;
+  label: string;
+  /** Statuses this entry filters by. Empty for "all" and "grace". */
+  statuses: string[];
 };
 
-export const ADMIN_STATUS_TABS = [
-  { key: "all", label: "All" },
-  { key: "brief", label: "Brief Required" },
-  { key: "payment", label: "Awaiting Payment" },
-  { key: "progress", label: "In Progress" },
-  { key: "grace", label: "Grace Period" },
-  { key: "review", label: "In Review" },
-  { key: "dispute", label: "Dispute" },
-  { key: "completed", label: "Completed" },
-  { key: "paidOut", label: "Paid Out" },
-  { key: "rejected", label: "Cancelled" },
-  { key: "refunded", label: "Refunded" },
-] as const;
+export type OrderStageSectionDef = {
+  title: string;
+  items: OrderStageItemDef[];
+};
+
+/** Labels stay sourced from STATUS_LABELS so a rename reaches every surface. */
+function stageItem(status: string): OrderStageItemDef {
+  return {
+    key: status,
+    label: STATUS_LABELS[status] ?? status.replaceAll("_", " "),
+    statuses: [status],
+  };
+}
+
+export const ADMIN_ORDER_STAGE_SECTIONS: readonly OrderStageSectionDef[] = [
+  {
+    title: "Overview",
+    items: [
+      { key: "all", label: "All Orders", statuses: [] },
+      { key: "grace", label: "Grace Period", statuses: [] },
+    ],
+  },
+  {
+    title: "Payment & Brief",
+    items: [
+      stageItem("PENDING_PAYMENT"),
+      stageItem("BRIEF_SUBMISSION_PENDING"),
+      stageItem("BRIEF_SUBMITTED"),
+      stageItem("BRIEF_ACCEPTED"),
+    ],
+  },
+  {
+    title: "Production",
+    items: [stageItem("PRODUCT_SHIPPED"), stageItem("PRODUCT_RECEIVED")],
+  },
+  {
+    title: "Review",
+    items: [
+      stageItem("DELIVERED"),
+      stageItem("REVISION_REQUESTED"),
+      stageItem("REVISION_SUBMITTED"),
+    ],
+  },
+  {
+    title: "Closed",
+    items: [stageItem("ACCEPTED"), stageItem("CREATOR_PAYMENT_DONE")],
+  },
+  {
+    title: "Exceptions",
+    items: [
+      stageItem("DISPUTED"),
+      stageItem("REJECTED"),
+      stageItem("REFUNDED"),
+      stageItem("CANCELLED_CREDITED"),
+    ],
+  },
+];
+
+/** Flat key -> statuses map, for resolving the active sidebar entry. */
+export const ADMIN_ORDER_STAGE_GROUPS: Record<string, string[]> =
+  Object.fromEntries(
+    ADMIN_ORDER_STAGE_SECTIONS.flatMap((section) =>
+      section.items.map((item) => [item.key, item.statuses] as const),
+    ),
+  );
+
+/** Every entry, flattened — the shape tabCountsFromStatusCounts takes. */
+export const ADMIN_ORDER_STAGE_TABS: readonly OrderStatusTabDef[] =
+  ADMIN_ORDER_STAGE_SECTIONS.flatMap((section) => section.items);
 
 export type OrderStatusTabDef = {
   key: string;
@@ -219,7 +278,6 @@ export function getStatusGroup(status: string): string {
   return "completed";
 }
 
-
 export const AVATAR_GRADIENTS = [
   "linear-gradient(135deg, #ff5da2, #ef3e51)",
   "linear-gradient(135deg, #8b5cf6, #62d6ff)",
@@ -228,4 +286,3 @@ export const AVATAR_GRADIENTS = [
   "linear-gradient(135deg, #6d3bd6, #ff5da2)",
   "linear-gradient(135deg, #1a9a5b, #62d6ff)",
 ] as const;
-

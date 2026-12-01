@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import OrderRow from "@/components/admin/OrderRow";
-import { OrderStatusTab } from "@/features/orders/components/brand-order-detail/order-status-tab";
+import { OrderStageSidebar } from "@/components/admin/order-stage-sidebar";
 import {
-  ADMIN_STATUS_TAB_GROUPS,
-  ADMIN_STATUS_TABS,
+  ADMIN_ORDER_STAGE_GROUPS,
+  ADMIN_ORDER_STAGE_TABS,
   tabCountsFromStatusCounts,
 } from "@/features/orders/constants";
 import {
@@ -33,7 +33,7 @@ function OrderTableSkeleton({ rows }: { rows: number }) {
     <>
       {Array.from({ length: rows }).map((_, index) => (
         <tr key={index} className="border-b border-border/10">
-          <td className="px-8 py-6">
+          <td className="px-6 py-6">
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-4">
                 <Skeleton className="h-12 w-12 rounded-full" />
@@ -53,26 +53,36 @@ function OrderTableSkeleton({ rows }: { rows: number }) {
               </div>
             </div>
           </td>
-          <td className="px-8 py-6">
+          <td className="px-6 py-6">
             <Skeleton className="h-4 w-44" />
             <Skeleton className="mt-2 h-3 w-24" />
           </td>
-          <td className="px-8 py-6">
+          <td className="px-6 py-6">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="mt-2 h-3 w-20" />
           </td>
-          <td className="px-8 py-6">
+          <td className="px-6 py-6">
+            <div className="flex flex-col gap-2">
+              {Array.from({ length: 3 }).map((_, line) => (
+                <div key={line} className="space-y-1">
+                  <Skeleton className="h-2 w-20" />
+                  <Skeleton className="h-3 w-24" />
+                </div>
+              ))}
+            </div>
+          </td>
+          <td className="px-6 py-6">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="mt-2 h-3 w-16" />
           </td>
-          <td className="px-8 py-6">
+          <td className="px-6 py-6">
             <Skeleton className="h-6 w-28 rounded-full" />
           </td>
-          <td className="px-8 py-6">
+          <td className="px-6 py-6">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="mt-2 h-2 w-16" />
           </td>
-          <td className="px-8 py-6">
+          <td className="px-6 py-6">
             <div className="flex justify-end gap-2">
               <Skeleton className="h-9 w-9 rounded-lg" />
               <Skeleton className="h-9 w-9 rounded-lg" />
@@ -99,7 +109,7 @@ export default function OrderManagement() {
   const activeStatuses =
     isGraceTab || activeTab === "all"
       ? []
-      : (ADMIN_STATUS_TAB_GROUPS[activeTab] ?? []);
+      : (ADMIN_ORDER_STAGE_GROUPS[activeTab] ?? []);
   const trimmedSearch = search.trim();
   const { data, isLoading, isError, isFetching } = useAdminOrdersQuery({
     page,
@@ -121,8 +131,8 @@ export default function OrderManagement() {
   const tabCounts = useMemo(() => {
     const counts = tabCountsFromStatusCounts(
       statusCounts,
-      ADMIN_STATUS_TABS,
-      ADMIN_STATUS_TAB_GROUPS,
+      ADMIN_ORDER_STAGE_TABS,
+      ADMIN_ORDER_STAGE_GROUPS,
     );
     // Grace is a date window, not a status group — override from the API field.
     counts.grace = gracePeriodCount;
@@ -174,202 +184,210 @@ export default function OrderManagement() {
         />
       </div>
 
-      <OrderStatusTab
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        tabCounts={tabCounts}
-        tabs={ADMIN_STATUS_TABS}
-      />
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <OrderStageSidebar
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+          tabCounts={tabCounts}
+          searchTerm={trimmedSearch || undefined}
+        />
 
-      <section className="bg-card dark:bg-card/10 border border-border/50 dark:border-border/10 rounded-3xl overflow-hidden glass-panel shadow-sm">
-        <div className="px-8 py-6 bg-muted/50 dark:bg-card/20 border-b border-border/50 dark:border-border/10">
-          <h3 className="font-headline font-bold text-xl text-foreground">
-            Recent Transactions
-          </h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Creator and brand snapshots are loaded from the admin orders API.
-          </p>
-        </div>
+        <div className="min-w-0 flex-1 space-y-6">
+          <section className="bg-card dark:bg-card/10 border border-border/50 dark:border-border/10 rounded-3xl overflow-hidden glass-panel shadow-sm">
+            <div className="px-8 py-6 bg-muted/50 dark:bg-card/20 border-b border-border/50 dark:border-border/10">
+              <h3 className="font-headline font-bold text-xl text-foreground">
+                Recent Transactions
+              </h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Creator and brand snapshots are loaded from the admin orders
+                API.
+              </p>
+            </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1200px] text-left border-collapse">
-            <thead className="bg-muted/50 dark:bg-card/30 text-[11px] text-muted-foreground uppercase tracking-[0.15em] font-black">
-              <tr>
-                <th className="px-8 py-4">Creator & Brand</th>
-                <th className="px-8 py-4">Package Details</th>
-                <th className="px-8 py-4">Financials</th>
-                <th className="px-8 py-4">Due Date</th>
-                <th className="px-8 py-4">Status</th>
-                <th className="px-8 py-4">Actioned By</th>
-                <th className="px-8 py-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/10">
-              {isLoading && <OrderTableSkeleton rows={limit} />}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1280px] text-left border-collapse">
+                <thead className="bg-muted/50 dark:bg-card/30 text-[11px] text-muted-foreground uppercase tracking-[0.15em] font-black whitespace-nowrap">
+                  <tr>
+                    <th className="px-6 py-4">Creator & Brand</th>
+                    <th className="px-6 py-4">Package Details</th>
+                    <th className="px-6 py-4">Financials</th>
+                    <th className="px-6 py-4">Stage Dates</th>
+                    <th className="px-6 py-4">Due Date</th>
+                    <th className="px-6 py-4">Status</th>
+                    <th className="px-6 py-4">Actioned By</th>
+                    <th className="px-6 py-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/10">
+                  {isLoading && <OrderTableSkeleton rows={limit} />}
 
-              {!isLoading && isError && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-8 py-20 text-center text-sm text-muted-foreground"
-                  >
-                    We could not load the order list right now. Try again
-                    shortly.
-                  </td>
-                </tr>
-              )}
-
-              {!isLoading && !isError && items.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-8 py-20 text-center text-sm text-muted-foreground"
-                  >
-                    {trimmedSearch
-                      ? `No orders match “${trimmedSearch}”${
-                          activeTab === "all" ? "" : " in this stage"
-                        }.`
-                      : isGraceTab
-                        ? "No orders are currently in their grace period."
-                        : "No orders are available yet."}
-                  </td>
-                </tr>
-              )}
-
-              {!isLoading &&
-                !isError &&
-                items.map((item, index) => (
-                  <OrderRow
-                    key={item.order.id}
-                    order={item.order}
-                    creator={item.creator}
-                    brand={item.brand}
-                    cancelledByActor={item.cancelledByActor}
-                    briefAcceptedByActor={item.briefAcceptedByActor}
-                    delay={index * 60}
-                  />
-                ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <div className="flex flex-col md:flex-row items-center justify-between border-t border-border/50 pt-8 mt-12 pb-20 gap-6">
-        <div className="flex items-center justify-center md:justify-start space-x-4 min-w-[150px] w-full md:w-auto">
-          <div className="flex items-center space-x-1">
-            <span className="text-sm text-muted-foreground">Page</span>
-            <span className="text-sm font-bold text-foreground">{page}</span>
-            <span className="text-sm text-muted-foreground">
-              of {totalPages}
-            </span>
-          </div>
-          <span className="text-xs text-muted-foreground font-bold border-l border-border uppercase tracking-widest whitespace-nowrap pl-4">
-            Showing: {showingStart}-{showingEnd} of {total} results
-          </span>
-        </div>
-
-        <div className="flex-1 flex justify-center w-full">
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  onClick={(event: MouseEvent) => {
-                    event.preventDefault();
-                    setPage((current) => Math.max(1, current - 1));
-                  }}
-                  disabled={page <= 1}
-                />
-              </PaginationItem>
-
-              {Array.from({ length: totalPages }).map((_, index) => {
-                const pageNumber = index + 1;
-
-                if (
-                  pageNumber === 1 ||
-                  pageNumber === totalPages ||
-                  (pageNumber >= page - 1 && pageNumber <= page + 1)
-                ) {
-                  return (
-                    <PaginationItem key={pageNumber}>
-                      <PaginationLink
-                        href="#"
-                        isActive={page === pageNumber}
-                        onClick={(event: MouseEvent) => {
-                          event.preventDefault();
-                          setPage(pageNumber);
-                        }}
+                  {!isLoading && isError && (
+                    <tr>
+                      <td
+                        colSpan={8}
+                        className="px-6 py-20 text-center text-sm text-muted-foreground"
                       >
-                        {pageNumber}
-                      </PaginationLink>
-                    </PaginationItem>
-                  );
-                }
+                        We could not load the order list right now. Try again
+                        shortly.
+                      </td>
+                    </tr>
+                  )}
 
-                if (pageNumber === page - 2 || pageNumber === page + 2) {
-                  return (
-                    <PaginationItem key={pageNumber}>
-                      <PaginationEllipsis />
-                    </PaginationItem>
-                  );
-                }
+                  {!isLoading && !isError && items.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={8}
+                        className="px-6 py-20 text-center text-sm text-muted-foreground"
+                      >
+                        {trimmedSearch
+                          ? `No orders match “${trimmedSearch}”${
+                              activeTab === "all" ? "" : " in this stage"
+                            }.`
+                          : isGraceTab
+                            ? "No orders are currently in their grace period."
+                            : "No orders are available yet."}
+                      </td>
+                    </tr>
+                  )}
 
-                return null;
-              })}
+                  {!isLoading &&
+                    !isError &&
+                    items.map((item, index) => (
+                      <OrderRow
+                        key={item.order.id}
+                        order={item.order}
+                        creator={item.creator}
+                        brand={item.brand}
+                        cancelledByActor={item.cancelledByActor}
+                        briefAcceptedByActor={item.briefAcceptedByActor}
+                        delay={index * 60}
+                      />
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-              <PaginationItem>
-                <PaginationNext
-                  onClick={(event: MouseEvent) => {
-                    event.preventDefault();
-                    setPage((current) => Math.min(totalPages, current + 1));
-                  }}
-                  disabled={page >= totalPages}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </div>
+          <div className="flex flex-col md:flex-row items-center justify-between border-t border-border/50 pt-8 mt-12 pb-20 gap-6">
+            <div className="flex items-center justify-center md:justify-start space-x-4 min-w-[150px] w-full md:w-auto">
+              <div className="flex items-center space-x-1">
+                <span className="text-sm text-muted-foreground">Page</span>
+                <span className="text-sm font-bold text-foreground">
+                  {page}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  of {totalPages}
+                </span>
+              </div>
+              <span className="text-xs text-muted-foreground font-bold border-l border-border uppercase tracking-widest whitespace-nowrap pl-4">
+                Showing: {showingStart}-{showingEnd} of {total} results
+              </span>
+            </div>
 
-        <div className="flex items-center space-x-2 min-w-[150px] justify-center md:justify-end w-full md:w-auto">
-          <span className="text-xs text-muted-foreground font-bold uppercase tracking-widest whitespace-nowrap">
-            Rows per page:
-          </span>
-          <Select
-            value={limit.toString()}
-            onValueChange={(value) => {
-              setLimit(Number(value));
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-[75px] h-8 bg-background/50 border border-border/50 hover:border-border font-bold text-xs focus:ring-1 focus:ring-primary/40 gap-1 px-2.5 transition-colors rounded-lg">
-              <SelectValue placeholder={limit.toString()} />
-            </SelectTrigger>
-            <SelectContent align="end" className="min-w-[75px]">
-              <SelectItem
-                value="5"
-                className="text-xs font-bold cursor-pointer"
+            <div className="flex-1 flex justify-center w-full">
+              <Pagination>
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      onClick={(event: MouseEvent) => {
+                        event.preventDefault();
+                        setPage((current) => Math.max(1, current - 1));
+                      }}
+                      disabled={page <= 1}
+                    />
+                  </PaginationItem>
+
+                  {Array.from({ length: totalPages }).map((_, index) => {
+                    const pageNumber = index + 1;
+
+                    if (
+                      pageNumber === 1 ||
+                      pageNumber === totalPages ||
+                      (pageNumber >= page - 1 && pageNumber <= page + 1)
+                    ) {
+                      return (
+                        <PaginationItem key={pageNumber}>
+                          <PaginationLink
+                            href="#"
+                            isActive={page === pageNumber}
+                            onClick={(event: MouseEvent) => {
+                              event.preventDefault();
+                              setPage(pageNumber);
+                            }}
+                          >
+                            {pageNumber}
+                          </PaginationLink>
+                        </PaginationItem>
+                      );
+                    }
+
+                    if (pageNumber === page - 2 || pageNumber === page + 2) {
+                      return (
+                        <PaginationItem key={pageNumber}>
+                          <PaginationEllipsis />
+                        </PaginationItem>
+                      );
+                    }
+
+                    return null;
+                  })}
+
+                  <PaginationItem>
+                    <PaginationNext
+                      onClick={(event: MouseEvent) => {
+                        event.preventDefault();
+                        setPage((current) => Math.min(totalPages, current + 1));
+                      }}
+                      disabled={page >= totalPages}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            </div>
+
+            <div className="flex items-center space-x-2 min-w-[150px] justify-center md:justify-end w-full md:w-auto">
+              <span className="text-xs text-muted-foreground font-bold uppercase tracking-widest whitespace-nowrap">
+                Rows per page:
+              </span>
+              <Select
+                value={limit.toString()}
+                onValueChange={(value) => {
+                  setLimit(Number(value));
+                  setPage(1);
+                }}
               >
-                5
-              </SelectItem>
-              <SelectItem
-                value="10"
-                className="text-xs font-bold cursor-pointer"
-              >
-                10
-              </SelectItem>
-              <SelectItem
-                value="20"
-                className="text-xs font-bold cursor-pointer"
-              >
-                20
-              </SelectItem>
-              <SelectItem
-                value="50"
-                className="text-xs font-bold cursor-pointer"
-              >
-                50
-              </SelectItem>
-            </SelectContent>
-          </Select>
+                <SelectTrigger className="w-[75px] h-8 bg-background/50 border border-border/50 hover:border-border font-bold text-xs focus:ring-1 focus:ring-primary/40 gap-1 px-2.5 transition-colors rounded-lg">
+                  <SelectValue placeholder={limit.toString()} />
+                </SelectTrigger>
+                <SelectContent align="end" className="min-w-[75px]">
+                  <SelectItem
+                    value="5"
+                    className="text-xs font-bold cursor-pointer"
+                  >
+                    5
+                  </SelectItem>
+                  <SelectItem
+                    value="10"
+                    className="text-xs font-bold cursor-pointer"
+                  >
+                    10
+                  </SelectItem>
+                  <SelectItem
+                    value="20"
+                    className="text-xs font-bold cursor-pointer"
+                  >
+                    20
+                  </SelectItem>
+                  <SelectItem
+                    value="50"
+                    className="text-xs font-bold cursor-pointer"
+                  >
+                    50
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
         </div>
       </div>
     </div>

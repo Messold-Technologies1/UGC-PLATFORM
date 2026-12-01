@@ -19,7 +19,9 @@ import {
   Loader2,
   MessageSquareWarning,
   Package,
+  PackageCheck,
   ShieldCheck,
+  Truck,
   User,
   ClipboardCheck,
   BadgeDollarSign,
@@ -70,6 +72,9 @@ const CURRENT_TIMELINE_STEP: Record<string, string> = {
   PENDING_PAYMENT: "Order Created",
   BRIEF_SUBMISSION_PENDING: "Payment Received",
   BRIEF_SUBMITTED: "Brief Submitted",
+  BRIEF_ACCEPTED: "Brief Accepted",
+  PRODUCT_SHIPPED: "Product Shipped",
+  PRODUCT_RECEIVED: "Product Received",
   DELIVERED: "Content Delivered",
   // The creator has re-delivered against the open revision; the ball is back
   // with the brand, at the delivery step.
@@ -425,6 +430,36 @@ export default function AdminOrderDetailsPage() {
       active: Boolean(order.briefSubmittedAt),
       icon: FileText,
     },
+    {
+      label: "Brief Accepted",
+      date: order.briefAcceptedAt,
+      active: Boolean(order.briefAcceptedAt),
+      icon: CheckCircle2,
+    },
+    // Shipping steps only exist on an order that carries a physical product.
+    // Gated on the flag the brand and creator timelines use, plus the
+    // timestamps and statuses themselves, so an order that reached a shipping
+    // stage still shows it even if the flag were ever out of step.
+    ...(order.requiresPhysicalProductShipment ||
+    order.dispatchedAt ||
+    order.productReceivedAt ||
+    order.status === "PRODUCT_SHIPPED" ||
+    order.status === "PRODUCT_RECEIVED"
+      ? [
+          {
+            label: "Product Shipped",
+            date: order.dispatchedAt,
+            active: Boolean(order.dispatchedAt),
+            icon: Truck,
+          },
+          {
+            label: "Product Received",
+            date: order.productReceivedAt,
+            active: Boolean(order.productReceivedAt),
+            icon: PackageCheck,
+          },
+        ]
+      : []),
     ...(isRejectedOrRefunded || order.cancelledAt
       ? [
           {

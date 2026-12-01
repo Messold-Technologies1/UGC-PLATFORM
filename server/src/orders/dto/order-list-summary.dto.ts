@@ -81,6 +81,28 @@ export class OrderListSummaryDto {
 
   @ApiPropertyOptional({
     description:
+      'When the brand dispatched the physical product to the creator. Only ' +
+      'ever set on an order that requires a shipment, and the date a list ' +
+      'row shows for an order sitting in PRODUCT_SHIPPED.',
+  })
+  dispatchedAt?: Date | null;
+
+  @ApiPropertyOptional({
+    description:
+      'When the order was accepted (by the brand, or automatically once the ' +
+      'review window lapsed). The date a list row shows for ACCEPTED.',
+  })
+  acceptedAt?: Date | null;
+
+  @ApiPropertyOptional({
+    description:
+      'When the creator was paid out. The date a list row shows for ' +
+      'CREATOR_PAYMENT_DONE.',
+  })
+  creatorPaidAt?: Date | null;
+
+  @ApiPropertyOptional({
+    description:
       'When this order accepts itself if the brand never reviews the ' +
       'content, so a list card can show the countdown. Null means no clock ' +
       'is running.',

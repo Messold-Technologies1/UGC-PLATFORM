@@ -1,4 +1,5 @@
-import Link from "next/link";
+import type { MouseEvent } from "react";
+import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -10,7 +11,6 @@ import {
 } from "@/features/orders/constants";
 import { getOrderWorkTimeline } from "@/features/orders/lib/delivery-timeline";
 import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
-import type { OrderListSummary } from "@/features/orders/api/types";
 
 interface OrderRowProps extends AdminOrderListItemDto {
   delay?: number;
@@ -50,6 +50,7 @@ export default function OrderRow({
   briefAcceptedByActor,
   delay = 0,
 }: OrderRowProps) {
+  const router = useRouter();
   const statusClass =
     STATUS_COLORS[order.status] ??
     "bg-muted text-muted-foreground border-border";
@@ -121,10 +122,44 @@ export default function OrderRow({
     dueDateClass = "text-destructive";
   }
 
+  const href = `/admin/orderManagement/${order.id}`;
+
+  /**
+   * The row is the link now, so it has to behave like one.
+   *
+   * A modified click still opens a new tab, which a bare onClick would
+   * otherwise swallow — losing the one thing an admin working through a list
+   * does constantly.
+   */
+  function openDetail(event: MouseEvent<HTMLTableRowElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) {
+      window.open(href, "_blank", "noopener,noreferrer");
+      return;
+    }
+    router.push(href);
+  }
+
   return (
     <tr
-      className="hover:bg-muted/50 hover:scale-[1.005] transition-all duration-300 ease-in-out group reveal-item"
+      className="hover:bg-muted/50 hover:scale-[1.005] transition-all duration-300 ease-in-out group reveal-item cursor-pointer"
       style={{ animationDelay: `${delay}ms` }}
+      onClick={openDetail}
+      onAuxClick={(event) => {
+        // Middle click, which never reaches onClick.
+        if (event.button === 1) {
+          event.preventDefault();
+          window.open(href, "_blank", "noopener,noreferrer");
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          router.push(href);
+        }
+      }}
+      tabIndex={0}
+      role="link"
+      aria-label={`Open order for ${creatorLabel} and ${brandLabel}`}
     >
       <td className="px-6 py-6">
         <div className="flex flex-col gap-3">
@@ -279,35 +314,6 @@ export default function OrderRow({
         ) : (
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
-      </td>
-      <td className="px-6 py-6 text-right">
-        <div className="flex items-center justify-end gap-2">
-          <Link
-            href={`/admin/orderManagement/${order.id}`}
-            className="p-2 hover:bg-primary/10 rounded-lg text-muted-foreground hover:text-primary transition-all bg-primary/5 shadow-sm"
-            title="Quick View"
-          >
-            <span className="material-symbols-outlined text-[20px]">
-              arrow_forward
-            </span>
-          </Link>
-          {/* <Link
-            href={`/admin/orderManagement/${order.id}`}
-            className="p-2 hover:bg-primary/10 rounded-lg text-muted-foreground hover:text-primary transition-all"
-            title="Edit"
-          >
-            <span className="material-symbols-outlined text-[20px]">edit</span>
-          </Link> */}
-          {/* <Link
-            href={`/admin/orderManagement/${order.id}`}
-            className="p-2 hover:bg-primary/10 rounded-lg text-muted-foreground hover:text-primary transition-all"
-            title="Messages"
-          >
-            <span className="material-symbols-outlined text-[20px]">
-              chat_bubble
-            </span>
-          </Link> */}
-        </div>
       </td>
     </tr>
   );

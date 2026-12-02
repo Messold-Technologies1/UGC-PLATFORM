@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type MouseEvent,
+} from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import OrderRow from "@/components/admin/OrderRow";
 import { OrderStageSidebar } from "@/components/admin/order-stage-sidebar";
 import {
@@ -95,11 +102,56 @@ function OrderTableSkeleton({ rows }: { rows: number }) {
   );
 }
 
+/** Page sizes the rows-per-page picker offers; anything else in the URL is
+ * ignored rather than trusted, so a hand-edited link cannot ask the API for
+ * an arbitrary page size. */
+const LIMIT_OPTIONS = [5, 10, 20, 50];
+
 export default function OrderManagement() {
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(5);
-  const [activeTab, setActiveTab] = useState<string>("all");
-  const [search, setSearch] = useState("");
+  // The list's position lives in the URL, not in component state.
+  //
+  // Opening an order and coming back used to land on All Orders, page 1, with
+  // the search cleared — so working through a filtered stage meant re-filtering
+  // after every single order. The browser restores a URL; it cannot restore a
+  // useState. Written with replace() so filtering does not fill the history
+  // with every intermediate tab, while the row's push() still leaves exactly
+  // one entry to come back to.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const writeParams = useCallback(
+    (next: Record<string, string | null>) => {
+      const params = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(next)) {
+        if (value === null || value === "") params.delete(key);
+        else params.set(key, value);
+      }
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    },
+    [router, pathname, searchParams],
+  );
+
+  const activeTab = searchParams.get("stage") ?? "all";
+  const pageParam = Number(searchParams.get("page"));
+  const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+  const limitParam = Number(searchParams.get("limit"));
+  const limit = LIMIT_OPTIONS.includes(limitParam) ? limitParam : 5;
+
+  const setPage = useCallback(
+    (next: number | ((current: number) => number)) => {
+      const value = typeof next === "function" ? next(page) : next;
+      writeParams({ page: value <= 1 ? null : String(value) });
+    },
+    [page, writeParams],
+  );
+
+  // The search box keeps local state so typing stays instant; the URL is
+  // mirrored alongside it so the term survives the trip to an order and back.
+  const [search, setSearchValue] = useState(() => searchParams.get("q") ?? "");
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [gracePeriodCount, setGracePeriodCount] = useState(0);
   const [overdueCount, setOverdueCount] = useState(0);
@@ -160,23 +212,28 @@ export default function OrderManagement() {
   }, [statusCounts, gracePeriodCount, overdueCount, awaitingShipmentCount]);
 
   function handleTabChange(tab: string) {
-    setActiveTab(tab);
-    setPage(1);
+    // One write, not two: each writeParams builds its query from the current
+    // searchParams, so a second call in the same handler would discard what
+    // the first had just set.
+    writeParams({ stage: tab === "all" ? null : tab, page: null });
   }
 
   function handleSearchChange(next: string) {
     const wasSearching = trimmedSearch.length > 0;
     const isSearching = next.trim().length > 0;
-    setSearch(next);
-    // Page 3 of the old result set is rarely page 3 of the new one, and is
-    // usually past its end — a search that lands on "no orders" when matches
-    // exist reads as a broken search.
-    setPage(1);
-    // A search is meant to reach every stage. Started from inside a stage tab
-    // it would otherwise answer out of that one stage, hiding the order the
-    // admin is after behind a tab they have no reason to suspect. Only on the
-    // way INTO a search, so a stage picked while already searching sticks.
-    if (!wasSearching && isSearching) setActiveTab("all");
+    setSearchValue(next);
+    writeParams({
+      q: next.trim() || null,
+      // Page 3 of the old result set is rarely page 3 of the new one, and is
+      // usually past its end — a search that lands on "no orders" when matches
+      // exist reads as a broken search.
+      page: null,
+      // A search is meant to reach every stage. Started from inside a stage tab
+      // it would otherwise answer out of that one stage, hiding the order the
+      // admin is after behind a tab they have no reason to suspect. Only on the
+      // way INTO a search, so a stage picked while already searching sticks.
+      ...(!wasSearching && isSearching ? { stage: null } : {}),
+    });
   }
 
   const total = data?.total ?? 0;
@@ -235,7 +292,6 @@ export default function OrderManagement() {
                     <th className="px-6 py-4">Due Date</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Actioned By</th>
-                    <th className="px-6 py-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/10">
@@ -244,7 +300,7 @@ export default function OrderManagement() {
                   {!isLoading && isError && (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={7}
                         className="px-6 py-20 text-center text-sm text-muted-foreground"
                       >
                         We could not load the order list right now. Try again
@@ -256,7 +312,7 @@ export default function OrderManagement() {
                   {!isLoading && !isError && items.length === 0 && (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={7}
                         className="px-6 py-20 text-center text-sm text-muted-foreground"
                       >
                         {trimmedSearch
@@ -376,8 +432,10 @@ export default function OrderManagement() {
               <Select
                 value={limit.toString()}
                 onValueChange={(value) => {
-                  setLimit(Number(value));
-                  setPage(1);
+                  writeParams({
+                    limit: Number(value) === 5 ? null : value,
+                    page: null,
+                  });
                 }}
               >
                 <SelectTrigger className="w-[75px] h-8 bg-background/50 border border-border/50 hover:border-border font-bold text-xs focus:ring-1 focus:ring-primary/40 gap-1 px-2.5 transition-colors rounded-lg">

@@ -36,4 +36,22 @@ export class AdminOrdersListResponseDto {
     example: 2,
   })
   gracePeriodCount!: number;
+
+  @ApiProperty({
+    example: 4,
+    description:
+      'Orders past their grace deadline with the delivery still owed. ' +
+      'Independent of the active status tab so the Overdue badge stays ' +
+      'accurate.',
+  })
+  overdueCount!: number;
+
+  @ApiProperty({
+    example: 2,
+    description:
+      'Orders with an accepted brief waiting on the brand to ship the ' +
+      'physical product. Independent of the active status tab so the badge ' +
+      'stays accurate.',
+  })
+  awaitingProductShipmentCount!: number;
 }

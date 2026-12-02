@@ -61,6 +61,8 @@ import {
   computeDeliveryDeadlines,
   computeRevisionDeadlines,
   inGracePeriodWhere,
+  isOverdueWhere,
+  awaitingProductShipmentWhere,
   resolveAutoAcceptDays,
 } from './delivery-deadline.util';
 import { buildAdminOrdersSearchWhere } from './admin-orders-search.util';
@@ -5923,6 +5925,8 @@ export class OrdersService {
     agencyId?: string;
     statuses?: OrderStatus[];
     inGracePeriod?: boolean;
+    overdue?: boolean;
+    awaitingProductShipment?: boolean;
     /** Free-text over creator/brand/agency names and the order id. */
     search?: string;
   }): Promise<AdminOrdersListResponseDto> {
@@ -5931,6 +5935,8 @@ export class OrdersService {
     const skip = (page - 1) * limit;
     const now = new Date();
     const graceWhere = inGracePeriodWhere(now);
+    const overdueWhere = isOverdueWhere(now);
+    const awaitingShipmentWhere = awaitingProductShipmentWhere();
 
     // Base scope: the whole table, a single brand, or a single agency.
     let baseWhere: Prisma.OrderWhereInput | undefined;
@@ -5948,7 +5954,13 @@ export class OrdersService {
     // Grace Period tab is a date-window filter, not a lifecycle status — it
     // takes precedence over statuses. Other tabs still narrow by status group.
     let listWhere: Prisma.OrderWhereInput | undefined = baseWhere;
-    if (params.inGracePeriod) {
+    if (params.awaitingProductShipment) {
+      listWhere = { ...baseWhere, ...awaitingShipmentWhere };
+    } else if (params.overdue) {
+      // Ahead of inGracePeriod: the two windows cannot overlap, but asking for
+      // both should answer the narrower question rather than silently pick one.
+      listWhere = { ...baseWhere, ...overdueWhere };
+    } else if (params.inGracePeriod) {
       listWhere = { ...baseWhere, ...graceWhere };
     } else if (params.statuses && params.statuses.length > 0) {
       listWhere = { ...baseWhere, status: { in: params.statuses } };
@@ -5973,80 +5985,102 @@ export class OrdersService {
       ...graceWhere,
     };
 
-    const [total, rows, grouped, gracePeriodCount] =
-      await this.prisma.$transaction([
-        this.prisma.order.count({ where: listWhere }),
-        this.prisma.order.findMany({
-          where: listWhere,
-          skip,
-          take: limit,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            status: true,
-            packageNameSnapshot: true,
-            priceAmountSnapshot: true,
-            expectedAmountPaise: true,
-            currency: true,
-            deliveryDaysSnapshot: true,
-            paidAt: true,
-            briefId: true,
-            briefSubmittedAt: true,
-            briefAcceptedAt: true,
-            requiresPhysicalProductShipment: true,
-            productReceivedAt: true,
-            deliveryDueAt: true,
-            deliveryGraceDeadlineAt: true,
-            deliveredAt: true,
-            dispatchedAt: true,
-            acceptedAt: true,
-            creatorPaidAt: true,
-            autoAcceptAt: true,
-            revisionCount: true,
-            createdAt: true,
-            updatedAt: true,
-            refundedAt: true,
-            cancellationReason: true,
-            cancelledAt: true,
-            cancelledByUserId: true,
-            cancelledOnBehalfOf: true,
-            cancelledByUser: { select: orderActionActorSelect },
-            briefAcceptedByUser: { select: orderActionActorSelect },
-            disputes: {
-              orderBy: { openedAt: 'desc' },
-              take: 1,
-              select: { openedAt: true, resolvedAt: true, openedBy: true },
-            },
-            // Highest-numbered revision == the in-flight one (revisionCount).
-            // One batched relation load for the page, not a query per row.
-            revisions: {
-              orderBy: { revisionNumber: 'desc' },
-              take: 1,
-              select: { revisionNumber: true, note: true, createdAt: true },
-            },
-            creator: {
-              select: {
-                id: true,
-                displayName: true,
-                introVideoUrl: true,
-                profileImageUrl: true,
-                city: true,
-              },
-            },
-            brand: {
-              select: adminOrderBrandSnapshotSelect,
-            },
-            agency: {
-              select: { id: true, name: true, logoUrl: true },
-            },
-            briefRef: {
-              select: { brandName: true },
+    // Counted over the base scope like the status badges, so the tab total
+    // stays right whichever tab is open.
+    const overdueCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...overdueWhere,
+    };
+
+    const awaitingProductShipmentCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...awaitingShipmentWhere,
+    };
+
+    const [
+      total,
+      rows,
+      grouped,
+      gracePeriodCount,
+      overdueCount,
+      awaitingProductShipmentCount,
+    ] = await this.prisma.$transaction([
+      this.prisma.order.count({ where: listWhere }),
+      this.prisma.order.findMany({
+        where: listWhere,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          packageNameSnapshot: true,
+          priceAmountSnapshot: true,
+          expectedAmountPaise: true,
+          currency: true,
+          deliveryDaysSnapshot: true,
+          paidAt: true,
+          briefId: true,
+          briefSubmittedAt: true,
+          briefAcceptedAt: true,
+          requiresPhysicalProductShipment: true,
+          productReceivedAt: true,
+          deliveryDueAt: true,
+          deliveryGraceDeadlineAt: true,
+          deliveredAt: true,
+          dispatchedAt: true,
+          acceptedAt: true,
+          creatorPaidAt: true,
+          autoAcceptAt: true,
+          revisionCount: true,
+          createdAt: true,
+          updatedAt: true,
+          refundedAt: true,
+          cancellationReason: true,
+          cancelledAt: true,
+          cancelledByUserId: true,
+          cancelledOnBehalfOf: true,
+          cancelledByUser: { select: orderActionActorSelect },
+          briefAcceptedByUser: { select: orderActionActorSelect },
+          disputes: {
+            orderBy: { openedAt: 'desc' },
+            take: 1,
+            select: { openedAt: true, resolvedAt: true, openedBy: true },
+          },
+          // Highest-numbered revision == the in-flight one (revisionCount).
+          // One batched relation load for the page, not a query per row.
+          revisions: {
+            orderBy: { revisionNumber: 'desc' },
+            take: 1,
+            select: { revisionNumber: true, note: true, createdAt: true },
+          },
+          creator: {
+            select: {
+              id: true,
+              displayName: true,
+              introVideoUrl: true,
+              profileImageUrl: true,
+              city: true,
             },
           },
-        }),
-        statusCountsQuery,
-        this.prisma.order.count({ where: gracePeriodCountWhere }),
-      ]);
+          brand: {
+            select: adminOrderBrandSnapshotSelect,
+          },
+          agency: {
+            select: { id: true, name: true, logoUrl: true },
+          },
+          briefRef: {
+            select: { brandName: true },
+          },
+        },
+      }),
+      statusCountsQuery,
+      this.prisma.order.count({ where: gracePeriodCountWhere }),
+      this.prisma.order.count({ where: overdueCountWhere }),
+      this.prisma.order.count({
+        where: awaitingProductShipmentCountWhere,
+      }),
+    ]);
 
     const statusCounts: Record<string, number> = {};
     for (const g of grouped) {
@@ -6085,7 +6119,16 @@ export class OrdersService {
       };
     });
 
-    return { items, total, page, limit, statusCounts, gracePeriodCount };
+    return {
+      items,
+      total,
+      page,
+      limit,
+      statusCounts,
+      gracePeriodCount,
+      overdueCount,
+      awaitingProductShipmentCount,
+    };
   }
 
   async getOrderBrief(params: {

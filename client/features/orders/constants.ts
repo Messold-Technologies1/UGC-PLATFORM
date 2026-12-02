@@ -103,6 +103,10 @@ export const ADMIN_ORDER_STAGE_SECTIONS: readonly OrderStageSectionDef[] = [
     items: [
       { key: "all", label: "All Orders", statuses: [] },
       { key: "grace", label: "Grace Period", statuses: [] },
+      // Past the grace deadline with the delivery still owed. A date
+      // window like Grace, not a status group, so it carries no statuses
+      // and its badge comes from its own API field.
+      { key: "overdue", label: "Overdue", statuses: [] },
     ],
   },
   {
@@ -119,7 +123,14 @@ export const ADMIN_ORDER_STAGE_SECTIONS: readonly OrderStageSectionDef[] = [
     // track the brand's physical product travelling to the creator, which only
     // happens on orders that require a shipment.
     title: "Product Shipping",
-    items: [stageItem("PRODUCT_SHIPPED"), stageItem("PRODUCT_RECEIVED")],
+    items: [
+      // Brief accepted on an order that needs a product, before the brand
+      // marks it sent. Derived from BRIEF_ACCEPTED plus the shipment flag
+      // rather than a status of its own, so it carries no statuses here.
+      { key: "awaitingShipping", label: "Awaiting Shipping", statuses: [] },
+      stageItem("PRODUCT_SHIPPED"),
+      stageItem("PRODUCT_RECEIVED"),
+    ],
   },
   {
     title: "Review",

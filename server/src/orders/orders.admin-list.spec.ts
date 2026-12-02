@@ -92,7 +92,9 @@ describe('OrdersService.listOrdersForAdmin', () => {
     expect(count).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          deliveredAt: null,
+          status: expect.objectContaining({
+            in: expect.arrayContaining(['REVISION_REQUESTED']),
+          }),
           deliveryDueAt: expect.objectContaining({ lte: expect.any(Date) }),
           deliveryGraceDeadlineAt: expect.objectContaining({
             gt: expect.any(Date),
@@ -103,7 +105,9 @@ describe('OrdersService.listOrdersForAdmin', () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          deliveredAt: null,
+          status: expect.objectContaining({
+            in: expect.arrayContaining(['REVISION_REQUESTED']),
+          }),
           deliveryDueAt: expect.objectContaining({ lte: expect.any(Date) }),
           deliveryGraceDeadlineAt: expect.objectContaining({
             gt: expect.any(Date),
@@ -169,13 +173,87 @@ describe('OrdersService.listOrdersForAdmin', () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          deliveredAt: null,
+          status: expect.objectContaining({
+            in: expect.arrayContaining(['REVISION_REQUESTED']),
+          }),
           OR: expect.arrayContaining([
             { brand: { brandName: { contains: 'acme', mode: 'insensitive' } } },
           ]),
         }),
       }),
     );
+  });
+
+  it('filters the list past the grace deadline when overdue is set', async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ overdue: true, page: 1, limit: 20 });
+
+    const expectedWhere = expect.objectContaining({
+      status: expect.objectContaining({
+        in: expect.arrayContaining(['REVISION_REQUESTED']),
+      }),
+      deliveryGraceDeadlineAt: expect.objectContaining({
+        lte: expect.any(Date),
+      }),
+    });
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+  });
+
+  it('bounds overdue by the grace deadline alone, not the due date', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ overdue: true });
+
+    const where = findMany.mock.calls[0][0].where;
+    expect(where).not.toHaveProperty('deliveryDueAt');
+    expect(where).not.toHaveProperty('deliveredAt');
+  });
+
+  it('prefers overdue over inGracePeriod when both are asked for', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ overdue: true, inGracePeriod: true });
+
+    expect(findMany.mock.calls[0][0].where.deliveryGraceDeadlineAt).toEqual({
+      lte: expect.any(Date),
+    });
+  });
+
+  it("filters to briefs awaiting the brand's shipment when asked", async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ awaitingProductShipment: true });
+
+    const expectedWhere = expect.objectContaining({
+      status: 'BRIEF_ACCEPTED',
+      requiresPhysicalProductShipment: true,
+    });
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+  });
+
+  it('prefers awaiting-shipment over the other windows when several are set', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({
+      awaitingProductShipment: true,
+      overdue: true,
+      inGracePeriod: true,
+    });
+
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.requiresPhysicalProductShipment).toBe(true);
+    expect(where).not.toHaveProperty('deliveryGraceDeadlineAt');
   });
 
   it('narrows the search to the brand scope rather than replacing it', async () => {

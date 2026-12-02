@@ -162,6 +162,12 @@ export class JobsService {
     // Sentry monitors take standard 5-field crontab, so the
     // equivalent is spelled out rather than inferred.
     schedule: { type: 'crontab', value: '0 3 1,15 * *' },
+    // These two sweeps are backfills, not quick checks: up to
+    // PREVIEW_RECONCILE_MAX_PER_RUN rows each, processed one at a time, and a
+    // single video that hits the ffmpeg timeout costs five minutes on its own.
+    // Without this, Sentry applies its 30-minute default and reports a healthy
+    // long run as a timeout.
+    maxRuntime: 360,
     timezone: CRON_TIMEZONE,
   })
   async processStuckPreviews(): Promise<void> {
@@ -240,6 +246,12 @@ export class JobsService {
     // Sentry monitors take standard 5-field crontab, so the
     // equivalent is spelled out rather than inferred.
     schedule: { type: 'crontab', value: '0 3 1,15 * *' },
+    // These two sweeps are backfills, not quick checks: up to
+    // PREVIEW_RECONCILE_MAX_PER_RUN rows each, processed one at a time, and a
+    // single video that hits the ffmpeg timeout costs five minutes on its own.
+    // Without this, Sentry applies its 30-minute default and reports a healthy
+    // long run as a timeout.
+    maxRuntime: 360,
     timezone: CRON_TIMEZONE,
   })
   async processStuckMediaNormalize(): Promise<void> {

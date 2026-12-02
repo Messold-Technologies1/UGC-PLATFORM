@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { type Prisma, OrderStatus } from '@prisma/client';
 
 export const DELIVERY_GRACE_DAYS = 2;
 
@@ -58,16 +58,54 @@ export function addCalendarDays(date: Date, days: number): Date {
 }
 
 /**
- * Orders whose first-delivery clock is past the promised due date but still
- * inside the grace window (content not yet delivered).
+ * The statuses in which the CREATOR owes the next delivery.
+ *
+ * Keyed on status rather than `deliveredAt: null`, which is what these filters
+ * used to test. `requestRevision` leaves `deliveredAt` set from the first
+ * delivery, so an order waiting on a revision still looks "delivered" by that
+ * measure — and every revision cycle was therefore invisible to the grace
+ * filter, however far past its deadline it ran.
+ *
+ * Statuses where the clock is on the BRAND (review, brief submission) are
+ * deliberately absent: a creator is never late for time the brand is spending.
+ */
+export const CREATOR_OWES_DELIVERY_STATUSES: OrderStatus[] = [
+  OrderStatus.BRIEF_ACCEPTED,
+  OrderStatus.PRODUCT_SHIPPED,
+  OrderStatus.PRODUCT_RECEIVED,
+  OrderStatus.REVISION_REQUESTED,
+];
+
+/**
+ * Orders past the promised due date but still inside the grace window, with
+ * the delivery still owed.
  */
 export function inGracePeriodWhere(
   now: Date = new Date(),
 ): Prisma.OrderWhereInput {
   return {
-    deliveredAt: null,
+    status: { in: CREATOR_OWES_DELIVERY_STATUSES },
     deliveryDueAt: { lte: now },
     deliveryGraceDeadlineAt: { gt: now },
+  };
+}
+
+/**
+ * Orders that have run out the grace period with the delivery still owed.
+ *
+ * The deadline alone is not enough to call an order late: an order that was
+ * delivered, accepted or cancelled keeps the deadline it had, so a bare
+ * `deliveryGraceDeadlineAt < now` would sweep up most of the finished table.
+ * The status set is what narrows it to work somebody is still waiting on.
+ *
+ * Orders predating the delivery-deadline fields have a null deadline and are
+ * excluded by the comparison, which is the right answer — nothing recorded
+ * what they were due.
+ */
+export function isOverdueWhere(now: Date = new Date()): Prisma.OrderWhereInput {
+  return {
+    status: { in: CREATOR_OWES_DELIVERY_STATUSES },
+    deliveryGraceDeadlineAt: { lte: now },
   };
 }
 
@@ -144,5 +182,27 @@ export function computeRevisionDeadlines(
   return {
     deliveryDueAt,
     deliveryGraceDeadlineAt: computeDeliveryGraceDeadlineAt(deliveryDueAt),
+  };
+}
+
+/**
+ * Briefs accepted on an order that needs a physical product, where the brand
+ * has not marked it shipped yet.
+ *
+ * Derived rather than a status of its own: `BRIEF_ACCEPTED` plus
+ * `requiresPhysicalProductShipment` already says it exactly, and the moment
+ * the brand marks the parcel sent the status moves to `PRODUCT_SHIPPED`. A new
+ * OrderStatus would mean a migration, a state-machine change and a backfill of
+ * every existing order to describe something the columns already record.
+ *
+ * This is the one delivery stage where the clock is on the BRAND, which is why
+ * brief acceptance deliberately leaves the delivery deadlines null here (see
+ * `acceptBrief`) and why the status is absent from
+ * {@link CREATOR_OWES_DELIVERY_STATUSES}.
+ */
+export function awaitingProductShipmentWhere(): Prisma.OrderWhereInput {
+  return {
+    status: OrderStatus.BRIEF_ACCEPTED,
+    requiresPhysicalProductShipment: true,
   };
 }

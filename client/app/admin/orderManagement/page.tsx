@@ -102,12 +102,16 @@ export default function OrderManagement() {
   const [search, setSearch] = useState("");
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [gracePeriodCount, setGracePeriodCount] = useState(0);
+  const [overdueCount, setOverdueCount] = useState(0);
+  const [awaitingShipmentCount, setAwaitingShipmentCount] = useState(0);
 
   // Filter and paginate the list on the server. Tab badges use statusCounts /
   // gracePeriodCount, which are aggregates over every order (not this page).
   const isGraceTab = activeTab === "grace";
+  const isOverdueTab = activeTab === "overdue";
+  const isAwaitingShippingTab = activeTab === "awaitingShipping";
   const activeStatuses =
-    isGraceTab || activeTab === "all"
+    isGraceTab || isOverdueTab || isAwaitingShippingTab || activeTab === "all"
       ? []
       : (ADMIN_ORDER_STAGE_GROUPS[activeTab] ?? []);
   const trimmedSearch = search.trim();
@@ -116,6 +120,8 @@ export default function OrderManagement() {
     limit,
     statuses: activeStatuses.length > 0 ? activeStatuses.join(",") : undefined,
     inGracePeriod: isGraceTab ? true : undefined,
+    overdue: isOverdueTab ? true : undefined,
+    awaitingProductShipment: isAwaitingShippingTab ? true : undefined,
     search: trimmedSearch || undefined,
   });
 
@@ -124,7 +130,18 @@ export default function OrderManagement() {
     if (typeof data?.gracePeriodCount === "number") {
       setGracePeriodCount(data.gracePeriodCount);
     }
-  }, [data?.statusCounts, data?.gracePeriodCount]);
+    if (typeof data?.overdueCount === "number") {
+      setOverdueCount(data.overdueCount);
+    }
+    if (typeof data?.awaitingProductShipmentCount === "number") {
+      setAwaitingShipmentCount(data.awaitingProductShipmentCount);
+    }
+  }, [
+    data?.statusCounts,
+    data?.gracePeriodCount,
+    data?.overdueCount,
+    data?.awaitingProductShipmentCount,
+  ]);
 
   const items = useMemo(() => data?.items ?? [], [data?.items]);
 
@@ -134,10 +151,13 @@ export default function OrderManagement() {
       ADMIN_ORDER_STAGE_TABS,
       ADMIN_ORDER_STAGE_GROUPS,
     );
-    // Grace is a date window, not a status group — override from the API field.
+    // These three cut across statuses rather than being one, so each badge
+    // comes from its own API aggregate instead of the per-status counts.
     counts.grace = gracePeriodCount;
+    counts.overdue = overdueCount;
+    counts.awaitingShipping = awaitingShipmentCount;
     return counts;
-  }, [statusCounts, gracePeriodCount]);
+  }, [statusCounts, gracePeriodCount, overdueCount, awaitingShipmentCount]);
 
   function handleTabChange(tab: string) {
     setActiveTab(tab);
@@ -245,7 +265,11 @@ export default function OrderManagement() {
                             }.`
                           : isGraceTab
                             ? "No orders are currently in their grace period."
-                            : "No orders are available yet."}
+                            : isOverdueTab
+                              ? "No orders are past their grace deadline."
+                              : isAwaitingShippingTab
+                                ? "No orders are waiting on a product shipment."
+                                : "No orders are available yet."}
                       </td>
                     </tr>
                   )}

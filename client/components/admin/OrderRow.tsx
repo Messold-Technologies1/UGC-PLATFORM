@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -51,6 +51,7 @@ export default function OrderRow({
   delay = 0,
 }: OrderRowProps) {
   const router = useRouter();
+  const listQuery = useSearchParams().toString();
   const statusClass =
     STATUS_COLORS[order.status] ??
     "bg-muted text-muted-foreground border-border";
@@ -122,7 +123,18 @@ export default function OrderRow({
     dueDateClass = "text-destructive";
   }
 
-  const href = `/admin/orderManagement/${order.id}`;
+  /**
+   * The detail URL carries where the list was, so the page can offer a way
+   * back to it.
+   *
+   * Browser back alone is not enough: the detail page has its own Back button
+   * and breadcrumb, and a link has to name a destination. Carrying the list's
+   * query here means that destination survives a refresh or a shared link,
+   * which reading history would not.
+   */
+  const href = listQuery
+    ? `/admin/orderManagement/${order.id}?back=${encodeURIComponent(listQuery)}`
+    : `/admin/orderManagement/${order.id}`;
 
   /**
    * The row is the link now, so it has to behave like one.

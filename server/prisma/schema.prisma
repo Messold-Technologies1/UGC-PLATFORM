@@ -114,6 +114,11 @@ enum OrderStatus {
   DISPUTED
   REJECTED
   REFUNDED
+  /// Checkout was created but never paid for, and the reclaim sweep closed it.
+  /// Any store credit reserved at checkout is returned in the same transaction
+  /// that sets this. Terminal: the brand starts a fresh checkout rather than
+  /// resuming this one, whose Razorpay charge was for the discounted amount.
+  PAYMENT_EXPIRED
   /// Paid order was cancelled (brand/creator termination or a dispute resolved
   /// in the brand's favour) and its full net amount was credited to the brand's
   /// store-credit wallet. Terminal state; the brand spends or withdraws the

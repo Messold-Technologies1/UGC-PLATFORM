@@ -5,6 +5,7 @@ import { AdminOrdersController } from './admin-orders.controller';
 import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
 import { OrderAutoAcceptService } from './order-auto-accept.service';
+import { CheckoutExpiryService } from './checkout-expiry.service';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { StorageModule } from '../storage/storage.module';
 import { OrderChatModule } from '../order-chat/order-chat.module';
@@ -28,7 +29,7 @@ import { WalletModule } from '../wallet/wallet.module';
     WalletModule,
   ],
   controllers: [OrdersController, AdminOrdersController],
-  providers: [OrdersService, OrderAutoAcceptService],
+  providers: [OrdersService, OrderAutoAcceptService, CheckoutExpiryService],
   exports: [OrdersService],
 })
 export class OrdersModule {}

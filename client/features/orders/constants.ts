@@ -16,6 +16,7 @@ export const STATUS_COLORS: Record<string, string> = {
   REJECTED: "bg-red-500/10 text-red-500 border-red-500/20",
   REFUNDED: "bg-slate-500/10 text-slate-500 border-slate-500/20",
   CANCELLED_CREDITED: "bg-slate-500/10 text-slate-500 border-slate-500/20",
+  PAYMENT_EXPIRED: "bg-slate-500/10 text-slate-500 border-slate-500/20",
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -34,6 +35,7 @@ export const STATUS_LABELS: Record<string, string> = {
   REJECTED: "Rejected",
   REFUNDED: "Refunded",
   CANCELLED_CREDITED: "Cancelled (Credited)",
+  PAYMENT_EXPIRED: "Payment Expired",
 };
 
 export const STATUS_TAB_GROUPS: Record<string, string[]> = {
@@ -49,7 +51,7 @@ export const STATUS_TAB_GROUPS: Record<string, string[]> = {
   review: ["DELIVERED", "REVISION_REQUESTED", "REVISION_SUBMITTED"],
   dispute: ["DISPUTED"],
   completed: ["ACCEPTED", "CREATOR_PAYMENT_DONE"],
-  cancelled: ["REJECTED", "REFUNDED", "CANCELLED_CREDITED"],
+  cancelled: ["REJECTED", "REFUNDED", "CANCELLED_CREDITED", "PAYMENT_EXPIRED"],
 };
 
 export const STATUS_TABS = [
@@ -151,6 +153,7 @@ export const ADMIN_ORDER_STAGE_SECTIONS: readonly OrderStageSectionDef[] = [
       stageItem("REJECTED"),
       stageItem("REFUNDED"),
       stageItem("CANCELLED_CREDITED"),
+      stageItem("PAYMENT_EXPIRED"),
     ],
   },
 ];
@@ -268,6 +271,11 @@ export const STATUS_PILL_STYLE: Record<
     text: "text-slate-500",
   },
   CANCELLED_CREDITED: {
+    dot: "bg-slate-400",
+    bg: "bg-slate-400/10",
+    text: "text-slate-500",
+  },
+  PAYMENT_EXPIRED: {
     dot: "bg-slate-400",
     bg: "bg-slate-400/10",
     text: "text-slate-500",

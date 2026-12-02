@@ -1,0 +1,16 @@
+-- A checkout that was never paid for.
+--
+-- Store credit is reserved (debited) the moment a credit checkout creates the
+-- order, because it reduces what Razorpay is asked to charge. The only path
+-- that returned it on failure was the `payment.failed` webhook, which Razorpay
+-- never sends when the brand simply abandons the payment — closes the modal,
+-- loses signal, or never taps pay. Nothing expired those orders, so the
+-- reservation sat there permanently.
+--
+-- The sweep that reclaims them needs a terminal state to move the order into.
+-- Reusing REJECTED would conflate "never paid" with "rejected" in every report
+-- and status filter, permanently, so this is its own value.
+--
+-- Adding a value to an existing enum does not rewrite the table and takes no
+-- lock on it, so this is safe to apply while the API is serving.
+ALTER TYPE "OrderStatus" ADD VALUE IF NOT EXISTS 'PAYMENT_EXPIRED';

@@ -63,6 +63,10 @@ export function getOrderStageDate(order: OrderListSummary): OrderStageDate {
       return { label: "Rejected", value: order.cancelledAt ?? null };
     case "CANCELLED_CREDITED":
       return { label: "Cancelled", value: order.cancelledAt ?? null };
+    case "PAYMENT_EXPIRED":
+      // No timestamp of its own: the sweep only flips the status, so the row
+      // is dated by when that happened.
+      return { label: "Expired", value: order.updatedAt };
     case "REFUNDED":
       return {
         label: "Refunded",

@@ -8,10 +8,7 @@ import {
   STATUS_LABELS,
   STATUS_TAB_GROUPS,
 } from "@/features/orders/constants";
-import {
-  getOrderWorkTimeline,
-  getPromisedDeliveryDueAt,
-} from "@/features/orders/lib/delivery-timeline";
+import { getOrderWorkTimeline } from "@/features/orders/lib/delivery-timeline";
 import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
 import type { OrderListSummary } from "@/features/orders/api/types";
 
@@ -43,20 +40,6 @@ function formatDate(value: string) {
     day: "numeric",
     year: "numeric",
   }).format(new Date(value));
-}
-
-/**
- * The promised due date for the row.
- *
- * `getPromisedDeliveryDueAt` already prefers the stored `deliveryDueAt`, which
- * the server rewrites on every revision request, so a revision needs no case
- * of its own here. It used to have one that added the package's full delivery
- * days to the revision request, printing a date three days past the real
- * deadline on a five-day package while the order detail page — reading the
- * stored value — showed the right one.
- */
-function resolveDueAt(order: OrderListSummary): Date | null {
-  return getPromisedDeliveryDueAt(order);
 }
 
 export default function OrderRow({
@@ -112,8 +95,19 @@ export default function OrderRow({
   // it has passed — see getOrderStageDate.
   const stageDate = getOrderStageDate(order);
 
-  const dueAt = resolveDueAt(order);
   const workTimeline = getOrderWorkTimeline(order);
+  // The date the label is talking about, not the promised due date.
+  //
+  // `displayDate` moves with the phase — the due date while the order is still
+  // promised, the grace deadline once it is past due — which is what the
+  // creator-facing display already renders. This column used to pair the
+  // label with the promised due date regardless, so an order that ran out of
+  // grace on 2 December read "30 November / OVERDUE": the right verdict
+  // against the wrong deadline, and it made the grace window look like it had
+  // never happened.
+  const dueAt = workTimeline.displayDate
+    ? new Date(workTimeline.displayDate)
+    : null;
   let dueDateLabel: string | null = "Due";
   if (workTimeline.phase === "delivered") dueDateLabel = "Delivered";
   else if (workTimeline.phase === "not_started") dueDateLabel = null;

@@ -590,6 +590,28 @@ export class WalletService {
     return existing != null;
   }
 
+  /**
+   * Has this order's checkout reservation already been returned?
+   *
+   * Keeps the reclaim sweep idempotent: a run that crashes between releasing
+   * the credit and committing, or an order whose reservation a re-price
+   * already returned, must not credit the wallet twice.
+   */
+  async hasCheckoutReversal(
+    orderId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const client = tx ?? this.prisma;
+    const existing = await client.walletTransaction.findFirst({
+      where: {
+        orderId,
+        type: WalletTransactionType.CHECKOUT_REVERSAL_CREDIT,
+      },
+      select: { id: true },
+    });
+    return existing != null;
+  }
+
   async reserveForCheckout(
     params: {
       brandId?: string | null;

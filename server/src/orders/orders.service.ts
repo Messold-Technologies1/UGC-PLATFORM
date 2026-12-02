@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/nestjs';
 import {
   BadRequestException,
   ForbiddenException,
@@ -2113,7 +2114,31 @@ export class OrdersService {
     if (!order) return null;
 
     // idempotent: if already paid, do nothing
-    if (order.status !== 'PENDING_PAYMENT') return null;
+    if (order.status !== 'PENDING_PAYMENT') {
+      // Razorpay has taken the money and this order will not be fulfilled.
+      //
+      // Razorpay Orders never expire, so the charge stays payable after the
+      // reclaim sweep closes an abandoned checkout — and the credit that made
+      // it cheaper has already gone back to the wallet. Refusing is right, but
+      // it used to be silent, which meant a brand could be out of pocket with
+      // nothing on our side saying so. This is an issue, not a log line: it
+      // needs a refund.
+      const message =
+        `payment.captured arrived for an order that is no longer payable ` +
+        `order=${order.id} status=${order.status} ` +
+        `paise=${params.amountPaise ?? 'unknown'} — refund required`;
+      this.logger.error(message);
+      Sentry.captureException(new Error(message), {
+        tags: { area: 'payments', reason: 'capture_after_expiry' },
+        extra: {
+          orderId: order.id,
+          orderStatus: order.status,
+          amountPaise: params.amountPaise ?? null,
+          razorpayOrderId: params.razorpayOrderId,
+        },
+      });
+      return null;
+    }
 
     // Razorpay only charged the portion NOT covered by store credit. The credit
     // was already reserved (debited) at checkout, so verify the captured amount

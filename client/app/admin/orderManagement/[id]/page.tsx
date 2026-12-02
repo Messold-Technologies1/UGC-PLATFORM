@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
@@ -97,10 +97,7 @@ function initials(value?: string | null) {
     .toUpperCase();
 }
 
-function cancelledByHeadline(
-  cancelledBy?: string | null,
-  wasPaid?: boolean,
-) {
+function cancelledByHeadline(cancelledBy?: string | null, wasPaid?: boolean) {
   if (cancelledBy === "BRAND") return "Cancelled by brand";
   if (cancelledBy === "CREATOR") return "Rejected by creator";
   // No actor and no payment: a checkout draft closed by the system — the brand
@@ -207,7 +204,33 @@ const itemVariants = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.35 } },
 };
 
+/** Query keys the list understands. Anything else in `back` is dropped. */
+const LIST_PARAM_KEYS = ["stage", "page", "limit", "q"] as const;
+
+/**
+ * Where "Back to orders" should go.
+ *
+ * The row that opened this page puts the list's query in `back`, so the three
+ * ways out of here return to the stage, page and search the admin was working
+ * through rather than resetting them to All Orders. Rebuilt key by key rather
+ * than pasted through: the value comes from the URL, so only keys the list
+ * actually reads are carried over.
+ */
+function resolveBackHref(back: string | null): string {
+  const list = "/admin/orderManagement";
+  if (!back) return list;
+  const source = new URLSearchParams(back);
+  const safe = new URLSearchParams();
+  for (const key of LIST_PARAM_KEYS) {
+    const value = source.get(key);
+    if (value) safe.set(key, value);
+  }
+  const query = safe.toString();
+  return query ? `${list}?${query}` : list;
+}
+
 export default function AdminOrderDetailsPage() {
+  const backHref = resolveBackHref(useSearchParams().get("back"));
   const params = useParams();
   const idParam = params.id;
   const orderId = Array.isArray(idParam) ? idParam[0] : idParam;
@@ -254,7 +277,7 @@ export default function AdminOrderDetailsPage() {
                   "The admin order details request did not return usable data."}
               </p>
               <Button asChild variant="outline" className="rounded-xl">
-                <Link href="/admin/orderManagement">
+                <Link href={backHref}>
                   <ArrowLeft className="h-4 w-4" />
                   Back to orders
                 </Link>
@@ -288,7 +311,9 @@ export default function AdminOrderDetailsPage() {
     Boolean(order.refundedAt) ||
     Boolean(order.razorpayRefundId);
   const isRejectedOrRefunded =
-    order.status === "REJECTED" || order.status === "REFUNDED" || order.status === "CANCELLED_CREDITED";
+    order.status === "REJECTED" ||
+    order.status === "REFUNDED" ||
+    order.status === "CANCELLED_CREDITED";
   const canResolveDispute = order.status === "DISPUTED";
   const isActionPending =
     markCreatorPaidMutation.isPending ||
@@ -463,7 +488,10 @@ export default function AdminOrderDetailsPage() {
     ...(isRejectedOrRefunded || order.cancelledAt
       ? [
           {
-            label: cancelledByHeadline(order.cancelledBy, Boolean(order.paidAt)),
+            label: cancelledByHeadline(
+              order.cancelledBy,
+              Boolean(order.paidAt),
+            ),
             date: order.cancelledAt ?? order.updatedAt,
             active: true,
             icon: Ban,
@@ -595,8 +623,13 @@ export default function AdminOrderDetailsPage() {
         className="mb-8"
       >
         <div className="flex flex-wrap items-center gap-3">
-          <Button asChild variant="outline" size="icon" className="size-9 shrink-0 rounded-full">
-            <Link href="/admin/orderManagement" aria-label="Back to orders">
+          <Button
+            asChild
+            variant="outline"
+            size="icon"
+            className="size-9 shrink-0 rounded-full"
+          >
+            <Link href={backHref} aria-label="Back to orders">
               <ArrowLeft className="h-4 w-4" />
             </Link>
           </Button>
@@ -605,7 +638,7 @@ export default function AdminOrderDetailsPage() {
             className="flex min-w-0 items-center gap-1.5 text-sm"
           >
             <Link
-              href="/admin/orderManagement"
+              href={backHref}
               className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
             >
               Orders
@@ -645,7 +678,9 @@ export default function AdminOrderDetailsPage() {
             {order.status === "CANCELLED_CREDITED"
               ? ` ₹${Math.round(
                   (order.expectedAmountPaise ?? 0) / 100,
-                ).toLocaleString("en-IN")} was added to the brand's GoCollab credits.`
+                ).toLocaleString(
+                  "en-IN",
+                )} was added to the brand's GoCollab credits.`
               : ""}
           </p>
         </div>
@@ -831,10 +866,10 @@ export default function AdminOrderDetailsPage() {
                           ) : null}
                           {!order.paidAt ? (
                             <p className="mt-2 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                              Never paid — “Brand paid” is ₹0. The package
-                              price above is the quote this order was created
-                              with, not money collected, so nothing is owed to
-                              the brand or the creator.
+                              Never paid — “Brand paid” is ₹0. The package price
+                              above is the quote this order was created with,
+                              not money collected, so nothing is owed to the
+                              brand or the creator.
                             </p>
                           ) : null}
                           <p className="pt-1 text-xs text-muted-foreground">
@@ -912,8 +947,8 @@ export default function AdminOrderDetailsPage() {
                             <p className="text-xs text-muted-foreground">
                               Reward for completing this order, added to the
                               brand&rsquo;s credits on{" "}
-                              {formatDate(order.completionCredit.creditedAt)}
-                              . Not refundable — it can only be spent on a new
+                              {formatDate(order.completionCredit.creditedAt)}.
+                              Not refundable — it can only be spent on a new
                               order, so it is never owed back as money.
                             </p>
                           ) : null}
@@ -949,7 +984,8 @@ export default function AdminOrderDetailsPage() {
             )}
           </motion.div>
 
-          {order.usageRightsPurchases && order.usageRightsPurchases.length > 0 ? (
+          {order.usageRightsPurchases &&
+          order.usageRightsPurchases.length > 0 ? (
             <motion.div variants={itemVariants}>
               <Card className="overflow-hidden rounded-3xl border-border/50 shadow-sm dark:border-border/10 dark:bg-black/60">
                 <CardHeader className="border-b border-border/50 bg-muted/30 px-8 py-6 dark:border-border/10 dark:bg-card/20">
@@ -1026,7 +1062,8 @@ export default function AdminOrderDetailsPage() {
                             </div>
                             <p className="pt-1 text-xs text-muted-foreground">
                               Usage-rights extensions are non-refundable — the
-                              full amount is settled (80% creator / 20% platform).
+                              full amount is settled (80% creator / 20%
+                              platform).
                             </p>
                           </div>
                         ) : null}
@@ -1078,7 +1115,10 @@ export default function AdminOrderDetailsPage() {
                     <div className="flex items-center gap-2">
                       <Ban className="h-4 w-4 text-rose-600 dark:text-rose-400" />
                       <p className="text-sm font-bold text-rose-800 dark:text-rose-300">
-                        {cancelledByHeadline(order.cancelledBy, Boolean(order.paidAt))}
+                        {cancelledByHeadline(
+                          order.cancelledBy,
+                          Boolean(order.paidAt),
+                        )}
                       </p>
                     </div>
                     {order.cancellationReason ||
@@ -1615,8 +1655,8 @@ export default function AdminOrderDetailsPage() {
             </DialogTitle>
             <DialogDescription>
               Ends the order before the creator accepts, exactly as if the brand
-              cancelled. Both parties are emailed that the support team ended the
-              order, with the reason below. This cannot be undone.
+              cancelled. Both parties are emailed that the support team ended
+              the order, with the reason below. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

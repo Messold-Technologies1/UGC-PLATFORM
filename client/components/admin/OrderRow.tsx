@@ -45,15 +45,17 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+/**
+ * The promised due date for the row.
+ *
+ * `getPromisedDeliveryDueAt` already prefers the stored `deliveryDueAt`, which
+ * the server rewrites on every revision request, so a revision needs no case
+ * of its own here. It used to have one that added the package's full delivery
+ * days to the revision request, printing a date three days past the real
+ * deadline on a five-day package while the order detail page — reading the
+ * stored value — showed the right one.
+ */
 function resolveDueAt(order: OrderListSummary): Date | null {
-  if (
-    order.status === "REVISION_REQUESTED" &&
-    order.currentRevision?.requestedAt
-  ) {
-    const start = new Date(order.currentRevision.requestedAt);
-    start.setDate(start.getDate() + order.deliveryDaysSnapshot);
-    return start;
-  }
   return getPromisedDeliveryDueAt(order);
 }
 

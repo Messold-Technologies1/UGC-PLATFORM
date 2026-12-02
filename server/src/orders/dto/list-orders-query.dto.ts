@@ -109,6 +109,18 @@ export class ListOrdersQueryDto {
   overdue?: boolean;
 
   @ApiPropertyOptional({
+    example: true,
+    description:
+      'When true, list only orders whose brief is accepted and which need a ' +
+      'physical product the brand has not marked shipped yet. Takes ' +
+      'precedence over overdue, inGracePeriod and statuses.',
+  })
+  @IsOptional()
+  @Transform(({ value }) => toOptionalBoolean(value))
+  @IsBoolean()
+  awaitingProductShipment?: boolean;
+
+  @ApiPropertyOptional({
     example: 'acme',
     maxLength: 120,
     description:

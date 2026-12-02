@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { AdminOrderListItemDto } from "@/features/admin/types";
@@ -11,6 +12,7 @@ import {
   getOrderWorkTimeline,
   getPromisedDeliveryDueAt,
 } from "@/features/orders/lib/delivery-timeline";
+import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
 import type { OrderListSummary } from "@/features/orders/api/types";
 
 interface OrderRowProps extends AdminOrderListItemDto {
@@ -102,8 +104,11 @@ export default function OrderRow({
       ? "Cancelled"
       : "Rejected"
     : "Accepted";
-  const onBehalf =
-    order.cancelledBy === "BRAND" ? "brand" : "creator";
+  const onBehalf = order.cancelledBy === "BRAND" ? "brand" : "creator";
+
+  // One date, naming the stage the order is on, rather than every milestone
+  // it has passed — see getOrderStageDate.
+  const stageDate = getOrderStageDate(order);
 
   const dueAt = resolveDueAt(order);
   const workTimeline = getOrderWorkTimeline(order);
@@ -125,7 +130,7 @@ export default function OrderRow({
       className="hover:bg-muted/50 hover:scale-[1.005] transition-all duration-300 ease-in-out group reveal-item"
       style={{ animationDelay: `${delay}ms` }}
     >
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-4">
             <div className="relative">
@@ -190,7 +195,7 @@ export default function OrderRow({
           </div>
         </div>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <p className="font-bold text-sm text-foreground">
           {order.packageNameSnapshot}
         </p>
@@ -198,7 +203,7 @@ export default function OrderRow({
           {formatDate(order.createdAt)}
         </p>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <div className="flex flex-col">
           <span className="text-sm font-bold text-foreground">
             {formatMoney(order.priceAmountSnapshot, order.currency)}
@@ -208,7 +213,22 @@ export default function OrderRow({
           </span>
         </div>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
+        <div className="flex flex-col gap-0.5">
+          <span
+            className={cn(
+              "text-sm font-bold whitespace-nowrap",
+              stageDate.value ? "text-foreground" : "text-muted-foreground/40",
+            )}
+          >
+            {stageDate.value ? formatDate(stageDate.value) : "—"}
+          </span>
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {stageDate.label}
+          </span>
+        </div>
+      </td>
+      <td className="px-6 py-6">
         {dueAt && dueDateLabel ? (
           <div className="flex flex-col gap-0.5">
             <span className={`text-sm font-bold ${dueDateClass}`}>
@@ -222,7 +242,7 @@ export default function OrderRow({
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <div className="flex flex-col items-start gap-1">
           <Badge
             variant="outline"
@@ -238,7 +258,7 @@ export default function OrderRow({
           ) : null}
         </div>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         {actor ? (
           <div className="flex flex-col gap-0.5">
             <span
@@ -264,7 +284,7 @@ export default function OrderRow({
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
       </td>
-      <td className="px-8 py-6 text-right">
+      <td className="px-6 py-6 text-right">
         <div className="flex items-center justify-end gap-2">
           <Link
             href={`/admin/orderManagement/${order.id}`}

@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -19,7 +20,11 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
-import { BroadcastAudience, NotificationChannel } from '@prisma/client';
+import {
+  BroadcastAudience,
+  NotificationChannel,
+  NotificationTemplateCategory,
+} from '@prisma/client';
 
 /** 90 days — long enough for a monthly win-back drip (the longest offset the drips use). */
 export const MAX_OFFSET_MINUTES = 129600;
@@ -33,6 +38,26 @@ export const MAX_OFFSET_MINUTES = 129600;
  */
 const blankToNull = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' && value.trim() === '' ? null : value;
+
+/** One dynamic WhatsApp URL button: which template button, filled by which link. */
+export class WhatsAppButtonDto {
+  @ApiProperty({
+    description: '0-based button position in the approved Meta template.',
+    example: 0,
+  })
+  @IsInt()
+  @Min(0)
+  @Max(9)
+  index!: number;
+
+  @ApiProperty({
+    enum: ['action', 'creator'],
+    description:
+      'Which link fills this button: "action" = the event’s action link; "creator" = the creator’s public profile link.',
+  })
+  @IsIn(['action', 'creator'])
+  source!: 'action' | 'creator';
+}
 
 export class UpdateEventDto {
   @ApiPropertyOptional({ description: 'Turn the whole event on or off.' })
@@ -61,6 +86,34 @@ export class UpdateEventDto {
   })
   @MaxLength(512)
   whatsappTemplateName?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Pass the recipient’s name as the WhatsApp {{1}} body variable. Turn off for a Meta template whose body has no {{1}}.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  whatsappSendRecipientName?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Fill a dynamic WhatsApp URL button with this event’s action link. Turn off for a template with no button or a static one.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  whatsappSendActionButton?: boolean;
+
+  @ApiPropertyOptional({
+    type: [WhatsAppButtonDto],
+    description:
+      'Explicit dynamic WhatsApp URL buttons, for templates with more than one button or a dynamic button that is not first. When non-empty it defines the buttons in full (the flag above is ignored); static buttons take no entry.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => WhatsAppButtonDto)
+  whatsappButtons?: WhatsAppButtonDto[];
 }
 
 export class ScheduleRowDto {
@@ -119,6 +172,15 @@ export class SaveTemplateDto {
   @MinLength(3)
   @MaxLength(200)
   name!: string;
+
+  @ApiPropertyOptional({
+    enum: NotificationTemplateCategory,
+    description:
+      'Audience this template is for. Decides the variable palette it is validated against. Settable on create and on update; omit to leave it unchanged.',
+  })
+  @IsOptional()
+  @IsEnum(NotificationTemplateCategory)
+  category?: NotificationTemplateCategory | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -213,6 +275,15 @@ export class PreviewTemplateDto {
   @IsOptional()
   @IsString()
   eventKey?: string;
+
+  @ApiPropertyOptional({
+    enum: NotificationTemplateCategory,
+    description:
+      'A not-yet-saved category pick, so the preview resolves its palette. Omit to use the stored one.',
+  })
+  @IsOptional()
+  @IsEnum(NotificationTemplateCategory)
+  category?: NotificationTemplateCategory | null;
 
   @ApiPropertyOptional({
     description:
@@ -313,6 +384,15 @@ export class PreviewDraftDto {
   @IsString()
   eventKey?: string;
 
+  @ApiPropertyOptional({
+    enum: NotificationTemplateCategory,
+    description:
+      'Category of the template being created, for its variable palette.',
+  })
+  @IsOptional()
+  @IsEnum(NotificationTemplateCategory)
+  category?: NotificationTemplateCategory | null;
+
   @ApiProperty()
   @IsString()
   subjectHbs!: string;
@@ -373,4 +453,57 @@ export class SendBroadcastDto {
   @IsString()
   @MaxLength(300)
   note?: string | null;
+}
+
+/**
+ * A reusable custom variable an admin defines in the UI. The `name` is the
+ * `{{token}}` usable in any template body; `value` is rendered in its place,
+ * the same for every recipient.
+ */
+export class CreateCustomVariableDto {
+  @ApiProperty({
+    description:
+      'The {{name}} token. Must start with a letter and use only letters, numbers and underscores.',
+    example: 'support_email',
+  })
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[a-zA-Z][a-zA-Z0-9_]*$/, {
+    message:
+      'name must start with a letter and use only letters, numbers and underscores.',
+  })
+  name!: string;
+
+  @ApiProperty({
+    description: 'The value rendered in the variable’s place.',
+    example: 'help@gocollab.io',
+  })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  value!: string;
+
+  @ApiPropertyOptional({ description: 'Shown to admins; never rendered.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  description?: string | null;
+}
+
+/** The name is immutable (it is already pasted into templates), so only the value and description change. */
+export class UpdateCustomVariableDto {
+  @ApiPropertyOptional({
+    description: 'The value rendered in the variable’s place.',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  value?: string;
+
+  @ApiPropertyOptional({ description: 'Shown to admins; never rendered.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  description?: string | null;
 }

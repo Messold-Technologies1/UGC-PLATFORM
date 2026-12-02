@@ -1,3 +1,4 @@
+import { agencyEvents } from './agency.events';
 import { agencyLinkEvents } from './agency-link.events';
 import { BROADCAST_EVENTS } from './broadcast.events';
 import type { EventDefinition } from './define-events';
@@ -20,6 +21,7 @@ export const NOTIFICATION_EVENTS = {
   ...orderEvents,
   ...orderChatEvents,
   ...profileEvents,
+  ...agencyEvents,
   ...agencyLinkEvents,
   // Nothing in the product emits these; an admin broadcast run does.
   ...BROADCAST_EVENTS,

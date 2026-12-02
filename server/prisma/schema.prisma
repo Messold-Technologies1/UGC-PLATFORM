@@ -2361,6 +2361,18 @@ enum NotificationRecipientRole {
   USER
 }
 
+/// The audience a standalone template is authored for. Picked when an admin
+/// creates a template, so the editor can show the right variable palette and
+/// the validator can allow those variables before the template is linked to
+/// an event. ORDER is the order-context group (the email is about an order,
+/// whoever receives it).
+enum NotificationTemplateCategory {
+  CREATOR
+  BRAND
+  AGENCY
+  ORDER
+}
+
 enum NotificationLogStatus {
   QUEUED
   SENT
@@ -2405,6 +2417,24 @@ model NotificationEvent {
   emailTemplateId      String? @db.Uuid
   /// Meta template name; defaults to the key with '-' replaced by '_'.
   whatsappTemplateName String?
+  /// Whether the WhatsApp send passes the recipient's name as the first body
+  /// variable ({{1}}). Default true (every bundled template expects it). Turn
+  /// off for a Meta template whose body has no {{1}} — otherwise Meta rejects
+  /// the send with "number of parameters does not match" (#132000).
+  whatsappSendRecipientName Boolean @default(true)
+  /// Whether the WhatsApp send fills a dynamic URL button with this event's
+  /// action link. Default true. Turn off for a Meta template with no button,
+  /// or a static-URL button, for the same reason. Ignored when
+  /// `whatsappButtons` is non-empty, which then defines the buttons in full.
+  whatsappSendActionButton  Boolean @default(true)
+  /// Explicit dynamic WhatsApp URL buttons, for templates with more than one
+  /// button or a dynamic button that is not first. A JSON array of
+  /// `{ index, source }`, where `index` is the 0-based button position in the
+  /// approved Meta template and `source` is which link fills it
+  /// ("action" = this event's action link, "creator" = the creator's public
+  /// profile link). Static buttons take no entry. Empty array = fall back to
+  /// the `whatsappSendActionButton` flag above.
+  whatsappButtons           Json    @default("[]")
 
   emailTemplate NotificationTemplate?  @relation("EventEmailTemplate", fields: [emailTemplateId], references: [id], onDelete: Restrict)
   schedule      NotificationSchedule[]
@@ -2464,6 +2494,12 @@ model NotificationTemplate {
   pushBodyHbs    String?  @db.Text
   /// Variable names found in the Handlebars AST when the template was saved.
   referencedVars String[] @default([])
+  /// Which audience this template was authored for, chosen when an admin
+  /// creates a standalone template. Drives the variable palette the editor
+  /// offers and what the validator allows, before the template is wired to an
+  /// event. Null for the bundled/seeded templates, which take their variables
+  /// from the event they are named after.
+  category       NotificationTemplateCategory?
   isActive       Boolean  @default(true)
   /// Bumped on every save; the renderer caches compiled templates by
   /// `${id}:${version}`, so an edit goes live without a restart.
@@ -2477,6 +2513,29 @@ model NotificationTemplate {
   events            NotificationEvent[]           @relation("EventEmailTemplate")
   scheduleOverrides NotificationSchedule[]        @relation("ScheduleTemplateOverride")
   broadcasts        NotificationBroadcast[]
+}
+
+/// Admin-defined reusable template variables with fixed values.
+///
+/// A `{{name}}` an admin creates in the UI and may use in the body of ANY
+/// mail template, with the same value for every recipient (a support address,
+/// a promo code, a social link, a seasonal line). Injected into every
+/// template's render context at the lowest precedence, so a real event
+/// variable of the same name always wins. Values are rendered verbatim
+/// (HTML-escaped like any other variable); they are not re-parsed as
+/// Handlebars, so a `{{...}}` inside a value appears literally.
+model NotificationCustomVariable {
+  id    String @id @default(uuid()) @db.Uuid
+  /// The `{{name}}` token. A Handlebars-safe identifier, unique across the set.
+  name  String @unique
+  /// The value rendered in the variable's place.
+  value String @db.Text
+  /// Shown to admins in the variable list; never rendered.
+  description String?
+
+  updatedByUserId String?  @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 /// Mirrors the LegalPage / LegalPageVersion pattern: every save snapshots the

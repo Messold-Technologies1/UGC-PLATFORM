@@ -81,6 +81,7 @@ describe('AgencyService → signup welcome credit', () => {
       {} as never, // storage
       wallet as never,
       { get: (key: string) => env[key] } as never, // config
+      { emit: jest.fn() } as never, // events
     );
 
     jest

@@ -225,6 +225,37 @@ describe('OrdersService.listOrdersForAdmin', () => {
     });
   });
 
+  it("filters to briefs awaiting the brand's shipment when asked", async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ awaitingProductShipment: true });
+
+    const expectedWhere = expect.objectContaining({
+      status: 'BRIEF_ACCEPTED',
+      requiresPhysicalProductShipment: true,
+    });
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+  });
+
+  it('prefers awaiting-shipment over the other windows when several are set', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({
+      awaitingProductShipment: true,
+      overdue: true,
+      inGracePeriod: true,
+    });
+
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.requiresPhysicalProductShipment).toBe(true);
+    expect(where).not.toHaveProperty('deliveryGraceDeadlineAt');
+  });
+
   it('narrows the search to the brand scope rather than replacing it', async () => {
     const { service, groupBy } = makeService();
 

@@ -34,6 +34,8 @@ function toDraft(rows: ScheduleRow[]): DraftRow[] {
   return rows.map((row, i) => ({ ...row, _key: `${row.offsetMinutes}-${i}` }));
 }
 
+const WA_NAME_RE = /^[a-z0-9_]+$/;
+
 export function ScheduleEditor({
   rows,
   supportsDelay,
@@ -53,6 +55,9 @@ export function ScheduleEditor({
   onSave: (rows: ScheduleRow[]) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<DraftRow[]>(() => toDraft(rows));
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">(
+    "idle",
+  );
 
   /** Rows mapped to the save payload: blank WhatsApp override → null. */
   const toPayload = (list: DraftRow[]): ScheduleRow[] =>
@@ -67,94 +72,131 @@ export function ScheduleEditor({
       };
     });
 
-  /** Stable signature of the saved state, so an unchanged draft is not re-sent. */
+  /** Stable signature of a row set, so an unchanged draft is not re-sent. */
   const serialize = (list: DraftRow[]): string =>
     JSON.stringify(
       toPayload(list).map((r) => ({ ...r, channels: [...r.channels].sort() })),
     );
 
-  // The last state we have persisted (or are persisting). Starts at the rows we
-  // mounted with, so auto-save never fires on load — only on a real edit.
-  const [savedSnapshot, setSavedSnapshot] = useState<string>(() =>
-    serialize(toDraft(rows)),
-  );
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">(
-    "idle",
-  );
+  const duplicateOffsetsOf = (list: DraftRow[]) =>
+    list
+      .map((r) => r.offsetMinutes)
+      .filter((o, i, all) => all.indexOf(o) !== i);
+  // Meta only accepts ^[a-z0-9_]+$ for a template name.
+  const hasInvalidWaIn = (list: DraftRow[]) =>
+    list.some((r) => {
+      const name = (r.whatsappTemplateOverride ?? "").trim();
+      return name !== "" && !WA_NAME_RE.test(name);
+    });
+  const isValidList = (list: DraftRow[]) =>
+    duplicateOffsetsOf(list).length === 0 && !hasInvalidWaIn(list);
 
-  // onSave is redefined by the parent on every render; keep it in a ref so it
-  // is not an effect dependency (which would reset the debounce each render and
-  // the save would never fire).
+  // The last row set we have actually PERSISTED. Advanced only after a save
+  // succeeds, so a failed save is never mistaken for a saved one and the next
+  // edit retries it rather than the change being silently lost.
+  const savedRef = useRef<string>(serialize(toDraft(rows)));
+  // onSave is redefined by the parent each render; read it from a ref kept
+  // current by an effect (updating a ref during render is a lint no-no).
   const onSaveRef = useRef(onSave);
-  onSaveRef.current = onSave;
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  });
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One save at a time; the latest set waits its turn so saves cannot race and
+  // land out of order (the replace-all endpoint makes "last write wins" right).
+  const inFlightRef = useRef(false);
+  const pendingRef = useRef<DraftRow[] | null>(null);
+  // Monotonic source of unique keys for added rows (no impure Date.now in a
+  // handler the linter cannot prove runs off-render).
+  const newKeySeq = useRef(0);
 
-  const update = (key: string, patch: Partial<DraftRow>) =>
-    setDraft((prev) =>
-      prev.map((row) => (row._key === key ? { ...row, ...patch } : row)),
+  const runSave = (list: DraftRow[]) => {
+    const current = serialize(list);
+    if (current === savedRef.current) return; // nothing new to persist
+    if (!isValidList(list)) return; // invalid sets never go to the API
+    if (inFlightRef.current) {
+      // A save is already running — remember the latest and send it after.
+      pendingRef.current = list;
+      return;
+    }
+    inFlightRef.current = true;
+    setStatus("saving");
+    void onSaveRef.current(toPayload(list)).then(
+      () => {
+        savedRef.current = current;
+        inFlightRef.current = false;
+        const queued = pendingRef.current;
+        pendingRef.current = null;
+        if (queued) runSave(queued);
+        else setStatus("saved");
+      },
+      () => {
+        inFlightRef.current = false;
+        const queued = pendingRef.current;
+        pendingRef.current = null;
+        if (queued) runSave(queued);
+        else setStatus("error");
+      },
+    );
+  };
+
+  const clearTimer = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+  };
+  useEffect(() => clearTimer, []);
+
+  /**
+   * Apply a change and persist it. Discrete edits (a template pick, a channel,
+   * the active switch, add/remove) save immediately — a 0.8s debounce was long
+   * enough that a quick refresh lost the pick. Typing (the offset, the WhatsApp
+   * name) is debounced so each keystroke is not its own save.
+   */
+  const commit = (next: DraftRow[], immediate: boolean) => {
+    setDraft(next);
+    clearTimer();
+    if (immediate) runSave(next);
+    else timerRef.current = setTimeout(() => runSave(next), 600);
+  };
+
+  const update = (key: string, patch: Partial<DraftRow>, immediate = false) =>
+    commit(
+      draft.map((row) => (row._key === key ? { ...row, ...patch } : row)),
+      immediate,
     );
 
   const addRow = () =>
-    setDraft((prev) => [
-      ...prev,
-      {
-        _key: `new-${Date.now()}`,
-        offsetMinutes: prev.some((r) => r.offsetMinutes === 0) ? 1440 : 0,
-        channels: ["EMAIL"],
-        isActive: true,
-        templateOverrideId: null,
-        whatsappTemplateOverride: null,
-      },
-    ]);
-
-  const duplicateOffsets = draft
-    .map((r) => r.offsetMinutes)
-    .filter((o, i, all) => all.indexOf(o) !== i);
-
-  // Meta only accepts ^[a-z0-9_]+$ for a template name. Block the save on a
-  // malformed override rather than letting the API reject the whole schedule.
-  const WA_NAME_RE = /^[a-z0-9_]+$/;
-  const hasInvalidWa = draft.some((r) => {
-    const name = (r.whatsappTemplateOverride ?? "").trim();
-    return name !== "" && !WA_NAME_RE.test(name);
-  });
-
-  const isValid = duplicateOffsets.length === 0 && !hasInvalidWa;
-
-  // Debounced auto-save: ~0.8s after a valid edit, persist the whole schedule.
-  // Invalid states (duplicate offsets, a malformed WhatsApp name) pause it until
-  // fixed, and `saving` serialises overlapping saves. The replace is idempotent,
-  // so coalescing rapid edits into one save is safe.
-  useEffect(() => {
-    if (!isValid || saving) return;
-    const current = serialize(draft);
-    if (current === savedSnapshot) return;
-    const timer = setTimeout(() => {
-      setSavedSnapshot(current);
-      setStatus("saving");
-      void onSaveRef.current(toPayload(draft)).then(
-        () => setStatus("saved"),
-        () => setStatus("error"),
-      );
-    }, 800);
-    return () => clearTimeout(timer);
-    // serialize/toPayload are pure; onSave is read from a ref on purpose.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, isValid, saving, savedSnapshot]);
-
-  const retry = () => {
-    setStatus("saving");
-    void onSaveRef.current(toPayload(draft)).then(
-      () => setStatus("saved"),
-      () => setStatus("error"),
+    commit(
+      [
+        ...draft,
+        {
+          _key: `new-${(newKeySeq.current += 1)}`,
+          offsetMinutes: draft.some((r) => r.offsetMinutes === 0) ? 1440 : 0,
+          channels: ["EMAIL"] as NotificationChannel[],
+          isActive: true,
+          templateOverrideId: null,
+          whatsappTemplateOverride: null,
+        },
+      ],
+      true,
     );
-  };
+
+  const removeRow = (key: string) =>
+    commit(
+      draft.filter((r) => r._key !== key),
+      true,
+    );
 
   const toggleChannel = (row: DraftRow, channel: NotificationChannel) => {
     const next = row.channels.includes(channel)
       ? row.channels.filter((c) => c !== channel)
       : [...row.channels, channel];
-    update(row._key, { channels: next });
+    update(row._key, { channels: next }, true);
   };
+
+  const duplicateOffsets = duplicateOffsetsOf(draft);
+  const isValid = isValidList(draft);
+  const retry = () => runSave(draft);
 
   return (
     <div className="space-y-4">
@@ -206,9 +248,11 @@ export function ScheduleEditor({
                     value={unit}
                     disabled={!supportsDelay}
                     onValueChange={(next) =>
-                      update(row._key, {
-                        offsetMinutes: toMinutes(value, next as OffsetUnit),
-                      })
+                      update(
+                        row._key,
+                        { offsetMinutes: toMinutes(value, next as OffsetUnit) },
+                        true,
+                      )
                     }
                   >
                     <SelectTrigger className="w-28">
@@ -256,9 +300,14 @@ export function ScheduleEditor({
                   <Select
                     value={row.templateOverrideId ?? "__default"}
                     onValueChange={(next) =>
-                      update(row._key, {
-                        templateOverrideId: next === "__default" ? null : next,
-                      })
+                      update(
+                        row._key,
+                        {
+                          templateOverrideId:
+                            next === "__default" ? null : next,
+                        },
+                        true,
+                      )
                     }
                   >
                     <SelectTrigger className="w-56">
@@ -299,7 +348,7 @@ export function ScheduleEditor({
                     <Switch
                       checked={row.isActive}
                       onCheckedChange={(checked) =>
-                        update(row._key, { isActive: checked })
+                        update(row._key, { isActive: checked }, true)
                       }
                     />
                     Active
@@ -308,9 +357,7 @@ export function ScheduleEditor({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    onClick={() =>
-                      setDraft((prev) => prev.filter((r) => r._key !== row._key))
-                    }
+                    onClick={() => removeRow(row._key)}
                     aria-label="Remove row"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -369,14 +416,15 @@ export function ScheduleEditor({
         )}
         {!isValid && (
           <span className="text-xs text-amber-600">
-            Fix the errors above — auto-save is paused.
+            Fix the errors above — those rows are not saved yet.
           </span>
         )}
 
         <p className="text-muted-foreground w-full text-xs">
-          Changes save automatically. Pick an Email or WhatsApp template per row
-          to override the event&rsquo;s default; leave either blank to use it.
-          Applies to events from now on — use Backfill to reach recent entities.
+          Each change saves on its own. Pick an Email or WhatsApp template per
+          row to override the event&rsquo;s default; leave either blank to use
+          it. Applies to events from now on — use Backfill to reach recent
+          entities.
         </p>
       </div>
     </div>

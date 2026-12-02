@@ -28,9 +28,17 @@ export type SendWhatsAppParams = {
    * Value for a dynamic URL button (button index 0), appended to the template's
    * approved base URL. Pass a frontend relative path (see `frontendRelativePath`)
    * when the template button base is `${FRONTEND_URL}/{{1}}`. Omit for templates
-   * with no button or only static buttons.
+   * with no button or only static buttons. A convenience for the single-button
+   * case; `buttons` takes precedence when both are set.
    */
   buttonUrlVar?: string;
+  /**
+   * Dynamic URL buttons by position, for templates with more than one button or
+   * a dynamic button that is not first. Each `index` is the 0-based button
+   * position in the approved template; `text` is the value appended to that
+   * button's base URL. Static buttons take no entry.
+   */
+  buttons?: Array<{ index: number; text: string }>;
   /** Opt-in gate; required for notification templates. */
   notificationGate?: WhatsAppNotificationGate;
 };

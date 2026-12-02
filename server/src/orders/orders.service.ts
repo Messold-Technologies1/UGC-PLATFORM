@@ -62,6 +62,7 @@ import {
   computeRevisionDeadlines,
   inGracePeriodWhere,
   isOverdueWhere,
+  awaitingProductShipmentWhere,
   resolveAutoAcceptDays,
 } from './delivery-deadline.util';
 import { buildAdminOrdersSearchWhere } from './admin-orders-search.util';
@@ -2069,6 +2070,26 @@ export class OrdersService {
     });
   }
 
+  /**
+   * Start the "no order in 30 days" win-back drip off a paid order the AGENCY
+   * owns (a pure-agency purchase: `agencyId` set, `brandId` null). Same shape as
+   * {@link scheduleBrandWinBack} but keyed to the agency. On an agency-on-behalf
+   * order the brand owns it and `agencyId` is null, so this correctly no-ops —
+   * the brand win-back fires instead. A null agency id is a no-op.
+   */
+  private scheduleAgencyWinBack(
+    agencyId: string | null,
+    orderId: string,
+    paidAt: Date,
+  ): void {
+    if (!agencyId) return;
+    void this.events.emit('agency-no-recent-order', {
+      entityId: agencyId,
+      occurrenceKey: orderId,
+      occurredAt: paidAt,
+    });
+  }
+
   async markPaidFromWebhook(params: {
     razorpayOrderId: string;
     razorpayPaymentId: string;
@@ -2119,8 +2140,10 @@ export class OrdersService {
       },
     });
 
-    // Win-back: schedule the 30-day "haven't ordered lately" drip off this order.
+    // Win-back: schedule the 30-day "haven't ordered lately" drip off this
+    // order — for the brand, or the agency on a pure-agency order.
     this.scheduleBrandWinBack(order.brandId, order.id, params.paidAt);
+    this.scheduleAgencyWinBack(order.agencyId, order.id, params.paidAt);
 
     // Consume the coupon now that payment succeeded (one use per brand).
     if (order.couponId && (order.brandId || order.agencyId)) {
@@ -2230,8 +2253,10 @@ export class OrdersService {
 
     for (const o of orders) {
       void this.firePurchaseMetaEvent(o.id);
-      // Win-back: one 30-day check per order, all carrying the batch's brand.
+      // Win-back: one 30-day check per order, carrying the batch's brand or
+      // agency owner (exactly one is set).
       this.scheduleBrandWinBack(batch.brandId, o.id, params.paidAt);
+      this.scheduleAgencyWinBack(batch.agencyId, o.id, params.paidAt);
     }
 
     this.logger.log(
@@ -4531,6 +4556,11 @@ export class OrdersService {
     revisionCount: number;
     createdAt: Date;
     updatedAt: Date;
+    // Optional: only the admin list selects these, and it is the only list
+    // that dates a row by the stage the order is actually sitting on.
+    dispatchedAt?: Date | null;
+    acceptedAt?: Date | null;
+    creatorPaidAt?: Date | null;
     refundedAt?: Date | null;
     cancellationReason?: string | null;
     cancelledAt?: Date | null;
@@ -4578,6 +4608,9 @@ export class OrdersService {
       deliveryDueAt: order.deliveryDueAt,
       deliveryGraceDeadlineAt: order.deliveryGraceDeadlineAt,
       deliveredAt: order.deliveredAt,
+      dispatchedAt: order.dispatchedAt ?? null,
+      acceptedAt: order.acceptedAt ?? null,
+      creatorPaidAt: order.creatorPaidAt ?? null,
       autoAcceptAt: order.autoAcceptAt,
       revisionCount: order.revisionCount,
       ...(currentRevision
@@ -5893,6 +5926,7 @@ export class OrdersService {
     statuses?: OrderStatus[];
     inGracePeriod?: boolean;
     overdue?: boolean;
+    awaitingProductShipment?: boolean;
     /** Free-text over creator/brand/agency names and the order id. */
     search?: string;
   }): Promise<AdminOrdersListResponseDto> {
@@ -5902,6 +5936,7 @@ export class OrdersService {
     const now = new Date();
     const graceWhere = inGracePeriodWhere(now);
     const overdueWhere = isOverdueWhere(now);
+    const awaitingShipmentWhere = awaitingProductShipmentWhere();
 
     // Base scope: the whole table, a single brand, or a single agency.
     let baseWhere: Prisma.OrderWhereInput | undefined;
@@ -5919,7 +5954,9 @@ export class OrdersService {
     // Grace Period tab is a date-window filter, not a lifecycle status — it
     // takes precedence over statuses. Other tabs still narrow by status group.
     let listWhere: Prisma.OrderWhereInput | undefined = baseWhere;
-    if (params.overdue) {
+    if (params.awaitingProductShipment) {
+      listWhere = { ...baseWhere, ...awaitingShipmentWhere };
+    } else if (params.overdue) {
       // Ahead of inGracePeriod: the two windows cannot overlap, but asking for
       // both should answer the narrower question rather than silently pick one.
       listWhere = { ...baseWhere, ...overdueWhere };
@@ -5955,78 +5992,95 @@ export class OrdersService {
       ...overdueWhere,
     };
 
-    const [total, rows, grouped, gracePeriodCount, overdueCount] =
-      await this.prisma.$transaction([
-        this.prisma.order.count({ where: listWhere }),
-        this.prisma.order.findMany({
-          where: listWhere,
-          skip,
-          take: limit,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            status: true,
-            packageNameSnapshot: true,
-            priceAmountSnapshot: true,
-            expectedAmountPaise: true,
-            currency: true,
-            deliveryDaysSnapshot: true,
-            paidAt: true,
-            briefId: true,
-            briefSubmittedAt: true,
-            briefAcceptedAt: true,
-            requiresPhysicalProductShipment: true,
-            productReceivedAt: true,
-            deliveryDueAt: true,
-            deliveryGraceDeadlineAt: true,
-            deliveredAt: true,
-            autoAcceptAt: true,
-            revisionCount: true,
-            createdAt: true,
-            updatedAt: true,
-            refundedAt: true,
-            cancellationReason: true,
-            cancelledAt: true,
-            cancelledByUserId: true,
-            cancelledOnBehalfOf: true,
-            cancelledByUser: { select: orderActionActorSelect },
-            briefAcceptedByUser: { select: orderActionActorSelect },
-            disputes: {
-              orderBy: { openedAt: 'desc' },
-              take: 1,
-              select: { openedAt: true, resolvedAt: true, openedBy: true },
-            },
-            // Highest-numbered revision == the in-flight one (revisionCount).
-            // One batched relation load for the page, not a query per row.
-            revisions: {
-              orderBy: { revisionNumber: 'desc' },
-              take: 1,
-              select: { revisionNumber: true, note: true, createdAt: true },
-            },
-            creator: {
-              select: {
-                id: true,
-                displayName: true,
-                introVideoUrl: true,
-                profileImageUrl: true,
-                city: true,
-              },
-            },
-            brand: {
-              select: adminOrderBrandSnapshotSelect,
-            },
-            agency: {
-              select: { id: true, name: true, logoUrl: true },
-            },
-            briefRef: {
-              select: { brandName: true },
+    const awaitingProductShipmentCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...awaitingShipmentWhere,
+    };
+
+    const [
+      total,
+      rows,
+      grouped,
+      gracePeriodCount,
+      overdueCount,
+      awaitingProductShipmentCount,
+    ] = await this.prisma.$transaction([
+      this.prisma.order.count({ where: listWhere }),
+      this.prisma.order.findMany({
+        where: listWhere,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          packageNameSnapshot: true,
+          priceAmountSnapshot: true,
+          expectedAmountPaise: true,
+          currency: true,
+          deliveryDaysSnapshot: true,
+          paidAt: true,
+          briefId: true,
+          briefSubmittedAt: true,
+          briefAcceptedAt: true,
+          requiresPhysicalProductShipment: true,
+          productReceivedAt: true,
+          deliveryDueAt: true,
+          deliveryGraceDeadlineAt: true,
+          deliveredAt: true,
+          dispatchedAt: true,
+          acceptedAt: true,
+          creatorPaidAt: true,
+          autoAcceptAt: true,
+          revisionCount: true,
+          createdAt: true,
+          updatedAt: true,
+          refundedAt: true,
+          cancellationReason: true,
+          cancelledAt: true,
+          cancelledByUserId: true,
+          cancelledOnBehalfOf: true,
+          cancelledByUser: { select: orderActionActorSelect },
+          briefAcceptedByUser: { select: orderActionActorSelect },
+          disputes: {
+            orderBy: { openedAt: 'desc' },
+            take: 1,
+            select: { openedAt: true, resolvedAt: true, openedBy: true },
+          },
+          // Highest-numbered revision == the in-flight one (revisionCount).
+          // One batched relation load for the page, not a query per row.
+          revisions: {
+            orderBy: { revisionNumber: 'desc' },
+            take: 1,
+            select: { revisionNumber: true, note: true, createdAt: true },
+          },
+          creator: {
+            select: {
+              id: true,
+              displayName: true,
+              introVideoUrl: true,
+              profileImageUrl: true,
+              city: true,
             },
           },
-        }),
-        statusCountsQuery,
-        this.prisma.order.count({ where: gracePeriodCountWhere }),
-        this.prisma.order.count({ where: overdueCountWhere }),
-      ]);
+          brand: {
+            select: adminOrderBrandSnapshotSelect,
+          },
+          agency: {
+            select: { id: true, name: true, logoUrl: true },
+          },
+          briefRef: {
+            select: { brandName: true },
+          },
+        },
+      }),
+      statusCountsQuery,
+      this.prisma.order.count({ where: gracePeriodCountWhere }),
+      this.prisma.order.count({ where: overdueCountWhere }),
+      this.prisma.order.count({
+        where: awaitingProductShipmentCountWhere,
+      }),
+    ]);
 
     const statusCounts: Record<string, number> = {};
     for (const g of grouped) {
@@ -6073,6 +6127,7 @@ export class OrdersService {
       statusCounts,
       gracePeriodCount,
       overdueCount,
+      awaitingProductShipmentCount,
     };
   }
 

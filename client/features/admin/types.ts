@@ -230,8 +230,7 @@ export interface AdminCreatorListFilters {
 }
 
 export interface AdminCreatorsListQueryDto
-  extends PendingApprovalsQueryDto,
-    AdminCreatorListFilters {
+  extends PendingApprovalsQueryDto, AdminCreatorListFilters {
   segment: AdminCreatorListSegment;
 }
 
@@ -497,10 +496,14 @@ export interface AdminOrdersQueryDto {
   inGracePeriod?: boolean;
   /**
    * When true, list only orders whose grace deadline has passed with the
-   * delivery still owed by the creator. Takes precedence over
-   * inGracePeriod and statuses.
+   * delivery still owed by the creator.
    */
   overdue?: boolean;
+  /**
+   * When true, list only orders whose brief is accepted and which need a
+   * physical product the brand has not marked shipped yet.
+   */
+  awaitingProductShipment?: boolean;
   /**
    * Free-text over the parties on the order and its id: creator display name,
    * brand name, agency name, the client brand on the brief, the agency
@@ -589,12 +592,10 @@ export interface AdminOrdersListResponseDto {
    * status tab so the Grace Period badge stays accurate.
    */
   gracePeriodCount: number;
-  /**
-   * Orders past their grace deadline with the delivery still owed.
-   * Independent of the active status tab so the Overdue badge stays
-   * accurate.
-   */
+  /** Orders past their grace deadline with the delivery still owed. */
   overdueCount: number;
+  /** Orders waiting on the brand to ship the physical product. */
+  awaitingProductShipmentCount: number;
 }
 
 export interface AdminCreatorPayoutDetailsDto {

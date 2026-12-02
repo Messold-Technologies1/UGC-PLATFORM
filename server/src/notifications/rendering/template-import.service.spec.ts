@@ -44,9 +44,9 @@ describe('NotificationTemplateImportService', () => {
 
     const result = await service.run();
 
-    // 52 keys with the eight drips split into 4 and seven × 3 stages.
-    expect(result.templates).toBe(69);
-    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(69);
+    // 57 keys with the twelve drips split into 4 and eleven × 3 stages.
+    expect(result.templates).toBe(82);
+    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(82);
     expect(result.schedules).toBeGreaterThan(0);
   });
 
@@ -89,7 +89,7 @@ describe('NotificationTemplateImportService', () => {
 
     await service.run();
 
-    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(69);
+    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(82);
   });
 
   it('leaves an event that already points somewhere alone', async () => {

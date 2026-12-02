@@ -327,7 +327,7 @@ export const orderChatEvents = defineEvents({
       // there is nothing left to announce.
       if (digest.unreadCount === 0) return null;
 
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         orderId: order.id,
         packageName: order.packageNameSnapshot,
         actionUrl: messagesUrl(ctx, order, 'creator'),

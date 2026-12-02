@@ -385,6 +385,10 @@ export const ENDPOINTS = {
       BROADCASTS: "/api/admin/notifications/broadcasts",
       BROADCAST_AUDIENCES: "/api/admin/notifications/broadcasts/audiences",
       LOGS: "/api/admin/notifications/logs",
+      CUSTOM_VARIABLES: "/api/admin/notifications/custom-variables",
+      CUSTOM_VARIABLE: (id: string) =>
+        `/api/admin/notifications/custom-variables/${encodeURIComponent(id)}`,
+      TEMPLATE_CATEGORIES: "/api/admin/notifications/template-categories",
     },
     COUPONS: {
       LIST: "/api/admin/coupons",

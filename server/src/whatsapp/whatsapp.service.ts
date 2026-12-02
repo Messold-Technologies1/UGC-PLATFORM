@@ -102,6 +102,7 @@ export class WhatsAppService implements OnModuleInit {
           language: this.defaultLanguage,
           bodyVars: params.bodyVars ?? [],
           buttonUrlVar: params.buttonUrlVar,
+          buttons: params.buttons,
         }),
         this.sendTimeoutMs,
         `WhatsApp send template=${params.template}`,

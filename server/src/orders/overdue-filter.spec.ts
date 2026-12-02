@@ -1,6 +1,7 @@
 import { OrderStatus } from '@prisma/client';
 import {
   CREATOR_OWES_DELIVERY_STATUSES,
+  awaitingProductShipmentWhere,
   inGracePeriodWhere,
   isOverdueWhere,
 } from './delivery-deadline.util';
@@ -69,6 +70,25 @@ describe('late-delivery filters', () => {
     expect(inGracePeriodWhere(now).status).toEqual({
       in: CREATOR_OWES_DELIVERY_STATUSES,
     });
+    expect(isOverdueWhere(now).status).toEqual({
+      in: CREATOR_OWES_DELIVERY_STATUSES,
+    });
+  });
+
+  it('identifies awaiting-shipment by the brief state plus the shipment flag', () => {
+    expect(awaitingProductShipmentWhere()).toEqual({
+      status: OrderStatus.BRIEF_ACCEPTED,
+      requiresPhysicalProductShipment: true,
+    });
+  });
+
+  it('leaves BRIEF_ACCEPTED out of the creator-owes set, since the brand ships', () => {
+    // An order can sit in BRIEF_ACCEPTED waiting on the brand's parcel, and
+    // acceptBrief leaves the deadlines null in that case, so it can never be
+    // reported as late against the creator.
+    expect(awaitingProductShipmentWhere().status).toBe(
+      OrderStatus.BRIEF_ACCEPTED,
+    );
     expect(isOverdueWhere(now).status).toEqual({
       in: CREATOR_OWES_DELIVERY_STATUSES,
     });

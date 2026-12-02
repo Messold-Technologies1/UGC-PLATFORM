@@ -65,6 +65,7 @@ export class AdminOrdersController {
       statuses: query.statuses,
       inGracePeriod: query.inGracePeriod,
       overdue: query.overdue,
+      awaitingProductShipment: query.awaitingProductShipment,
       search: query.search,
     });
   }

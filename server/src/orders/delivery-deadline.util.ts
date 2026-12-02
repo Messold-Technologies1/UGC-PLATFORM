@@ -184,3 +184,25 @@ export function computeRevisionDeadlines(
     deliveryGraceDeadlineAt: computeDeliveryGraceDeadlineAt(deliveryDueAt),
   };
 }
+
+/**
+ * Briefs accepted on an order that needs a physical product, where the brand
+ * has not marked it shipped yet.
+ *
+ * Derived rather than a status of its own: `BRIEF_ACCEPTED` plus
+ * `requiresPhysicalProductShipment` already says it exactly, and the moment
+ * the brand marks the parcel sent the status moves to `PRODUCT_SHIPPED`. A new
+ * OrderStatus would mean a migration, a state-machine change and a backfill of
+ * every existing order to describe something the columns already record.
+ *
+ * This is the one delivery stage where the clock is on the BRAND, which is why
+ * brief acceptance deliberately leaves the delivery deadlines null here (see
+ * `acceptBrief`) and why the status is absent from
+ * {@link CREATOR_OWES_DELIVERY_STATUSES}.
+ */
+export function awaitingProductShipmentWhere(): Prisma.OrderWhereInput {
+  return {
+    status: OrderStatus.BRIEF_ACCEPTED,
+    requiresPhysicalProductShipment: true,
+  };
+}

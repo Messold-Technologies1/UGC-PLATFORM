@@ -6,7 +6,11 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { NotificationChannel, Prisma } from '@prisma/client';
+import {
+  NotificationChannel,
+  type NotificationTemplateCategory,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   NOTIFICATION_EVENTS_BY_KEY,
@@ -14,6 +18,7 @@ import {
   getEventDefinition,
 } from '../catalog/event-catalog';
 import type { NotificationVarSpec } from '../catalog/define-events';
+import { categoryVars } from '../catalog/template-categories';
 import { notificationLogRowSelect } from '../log/notification-log-feed';
 import { TemplateValidatorService } from '../rendering/template-validator.service';
 import { NotificationTemplateRenderer } from '../rendering/notification-template-renderer.service';
@@ -28,6 +33,8 @@ import {
 } from '../rendering/email-body-import';
 import { NotificationQueueService } from '../queues/notification-queue.service';
 import { NotificationSweepService } from '../dispatch/notification-sweep.service';
+import { NotificationCustomVariablesService } from '../custom-variables/notification-custom-variables.service';
+import { parseWhatsAppButtons } from '../dispatch/whatsapp-buttons';
 import type {
   BackfillDto,
   ReplaceScheduleDto,
@@ -45,6 +52,7 @@ export class NotificationsAdminService {
     private readonly renderer: NotificationTemplateRenderer,
     private readonly queues: NotificationQueueService,
     private readonly sweeps: NotificationSweepService,
+    private readonly customVars: NotificationCustomVariablesService,
   ) {}
 
   // ---------------------------------------------------------------- events
@@ -93,6 +101,9 @@ export class NotificationsAdminService {
         alwaysSend: true,
         emailTemplateId: true,
         whatsappTemplateName: true,
+        whatsappSendRecipientName: true,
+        whatsappSendActionButton: true,
+        whatsappButtons: true,
         emailTemplate: { select: { id: true, name: true } },
         schedule: {
           orderBy: { offsetMinutes: 'asc' },
@@ -114,6 +125,8 @@ export class NotificationsAdminService {
       ...row,
       whatsappTemplateName:
         row.whatsappTemplateName ?? defaultWhatsAppTemplateName(row.key),
+      // Normalise the JSON to a clean, typed array for the admin UI.
+      whatsappButtons: parseWhatsAppButtons(row.whatsappButtons),
       // Events with no moment to emit from can be enrolled instead; the UI
       // shows the backfill control only for those.
       canSweep: Boolean(getEventDefinition(key)?.population),
@@ -140,6 +153,20 @@ export class NotificationsAdminService {
           : {}),
         ...(dto.whatsappTemplateName !== undefined
           ? { whatsappTemplateName: dto.whatsappTemplateName }
+          : {}),
+        ...(dto.whatsappSendRecipientName !== undefined
+          ? { whatsappSendRecipientName: dto.whatsappSendRecipientName }
+          : {}),
+        ...(dto.whatsappSendActionButton !== undefined
+          ? { whatsappSendActionButton: dto.whatsappSendActionButton }
+          : {}),
+        ...(dto.whatsappButtons !== undefined
+          ? {
+              whatsappButtons: dto.whatsappButtons.map((b) => ({
+                index: b.index,
+                source: b.source,
+              })),
+            }
           : {}),
       },
     });
@@ -300,6 +327,7 @@ export class NotificationsAdminService {
         id: true,
         name: true,
         description: true,
+        category: true,
         isActive: true,
         version: true,
         updatedAt: true,
@@ -329,6 +357,7 @@ export class NotificationsAdminService {
         name: true,
         description: true,
         isActive: true,
+        category: true,
         pushTitleHbs: true,
         pushBodyHbs: true,
         subjectHbs: true,
@@ -339,7 +368,7 @@ export class NotificationsAdminService {
 
     return Promise.all(
       rows.map(async (row) => {
-        const vars = await this.varsForTemplate(row.id, row.name);
+        const vars = await this.varsForTemplate(row.id, row.name, row.category);
         const context: Record<string, string> = {};
         for (const [name, spec] of Object.entries(vars)) {
           context[name] = spec.example;
@@ -409,6 +438,7 @@ export class NotificationsAdminService {
         pushBodyHbs,
       },
       vars,
+      this.customVars.snapshot(),
     );
     if (!result.ok) {
       throw new UnprocessableEntityException({
@@ -462,6 +492,7 @@ export class NotificationsAdminService {
         pushTitleHbs: true,
         pushBodyHbs: true,
         referencedVars: true,
+        category: true,
         isActive: true,
         version: true,
         updatedAt: true,
@@ -473,9 +504,20 @@ export class NotificationsAdminService {
   }
 
   /** The union of declared vars across every event that uses this template. */
+  /**
+   * The variables a template may use: its category's canonical palette, plus
+   * the vars of every event it is linked to (or named after). Event vars are
+   * layered last, so a linked event's spec wins over the category default.
+   *
+   * `category === undefined` means "look it up from the row" (the id is known);
+   * pass it explicitly — including `null` — to skip the query, which is how the
+   * template list avoids one lookup per row and the create path supplies the
+   * category the admin just picked, before any row exists.
+   */
   private async varsForTemplate(
     templateId: string | null,
     templateName: string,
+    category?: NotificationTemplateCategory | null,
   ): Promise<Record<string, NotificationVarSpec>> {
     const usingEvents = await this.prisma.notificationEvent.findMany({
       where: {
@@ -492,10 +534,25 @@ export class NotificationsAdminService {
       select: { key: true },
     });
 
+    const resolvedCategory =
+      category === undefined && templateId
+        ? ((
+            await this.prisma.notificationTemplate.findUnique({
+              where: { id: templateId },
+              select: { category: true },
+            })
+          )?.category ?? null)
+        : (category ?? null);
+
+    // The category's canonical palette is the base; a template not linked to
+    // anything (a fresh standalone one) is validated against it alone.
+    const merged: Record<string, NotificationVarSpec> = {
+      ...categoryVars(resolvedCategory),
+    };
+
     // A template not yet attached to anything is validated against the event
     // it is named after, which is how the seeded ones line up.
     const keys = usingEvents.map((e) => e.key);
-    const merged: Record<string, NotificationVarSpec> = {};
     for (const key of keys.length > 0 ? keys : [templateName]) {
       const def = getEventDefinition(key);
       if (!def) continue;
@@ -581,8 +638,20 @@ export class NotificationsAdminService {
       htmlHbs: dto.htmlHbs,
     });
 
-    const vars = await this.varsForTemplate(id ?? null, dto.name);
-    const result = this.validator.validate({ ...dto, htmlHbs }, vars);
+    // The category decides the variable palette. It is set on create and can be
+    // changed on edit; `undefined` means the field was not sent, so keep what is
+    // stored, while an explicit value (including null) replaces it.
+    const category =
+      dto.category !== undefined
+        ? dto.category
+        : (existing?.category ?? null);
+
+    const vars = await this.varsForTemplate(id ?? null, dto.name, category);
+    const result = this.validator.validate(
+      { ...dto, htmlHbs },
+      vars,
+      this.customVars.snapshot(),
+    );
     if (!result.ok) {
       // A bad template fails silently at send time, so it never gets saved.
       throw new UnprocessableEntityException({
@@ -607,6 +676,8 @@ export class NotificationsAdminService {
       pushTitleHbs: dto.pushTitleHbs?.trim() || null,
       pushBodyHbs: dto.pushBodyHbs?.trim() || null,
       referencedVars: result.referencedVars,
+      // Set from the DTO on create; on update this is the unchanged existing one.
+      category,
       updatedByUserId: userId,
     };
 
@@ -714,10 +785,17 @@ export class NotificationsAdminService {
       textHbs?: string | null;
       pushTitleHbs?: string | null;
       pushBodyHbs?: string | null;
+      /** A not-yet-saved category pick, so the preview shows its palette. */
+      category?: NotificationTemplateCategory | null;
     },
   ) {
     const template = await this.getTemplate(id);
-    const vars = await this.varsForTemplate(id, eventKey ?? template.name);
+    // `undefined` (the field was not sent) falls back to the stored category.
+    const vars = await this.varsForTemplate(
+      id,
+      eventKey ?? template.name,
+      draft?.category,
+    );
 
     const context: Record<string, string> = {};
     for (const [name, spec] of Object.entries(vars)) {
@@ -797,8 +875,13 @@ export class NotificationsAdminService {
       textHbs?: string | null;
     },
     eventKey?: string,
+    category?: NotificationTemplateCategory | null,
   ) {
-    const vars = await this.varsForTemplate(null, eventKey ?? name);
+    const vars = await this.varsForTemplate(
+      null,
+      eventKey ?? name,
+      category ?? null,
+    );
     const context: Record<string, string> = {};
     for (const [varName, spec] of Object.entries(vars)) {
       context[varName] = spec.example;

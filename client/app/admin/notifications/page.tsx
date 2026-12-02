@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, BellRing, FileText, Megaphone, ScrollText } from "lucide-react";
+import {
+  Bell,
+  BellRing,
+  FileText,
+  Megaphone,
+  ScrollText,
+  Variable,
+} from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useNotificationEventsQuery } from "@/features/notifications/hooks/use-notifications";
@@ -52,6 +59,16 @@ export default function NotificationsHomePage() {
           <h2 className="font-medium">Browser notifications</h2>
           <p className="text-muted-foreground mt-1 text-sm">
             What each event looks like on a lock screen
+          </p>
+        </Link>
+        <Link
+          href="/admin/notifications/variables"
+          className="hover:border-primary rounded-lg border p-5 transition-colors"
+        >
+          <Variable className="text-muted-foreground mb-2 h-5 w-5" />
+          <h2 className="font-medium">Custom variables</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Reusable values for any template body
           </p>
         </Link>
         <Link

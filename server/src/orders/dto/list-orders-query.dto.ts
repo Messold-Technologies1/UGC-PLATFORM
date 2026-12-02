@@ -97,6 +97,18 @@ export class ListOrdersQueryDto {
   inGracePeriod?: boolean;
 
   @ApiPropertyOptional({
+    example: true,
+    description:
+      'When true, list only orders whose grace deadline has passed with the ' +
+      'delivery still owed by the creator. Takes precedence over ' +
+      'inGracePeriod and statuses.',
+  })
+  @IsOptional()
+  @Transform(({ value }) => toOptionalBoolean(value))
+  @IsBoolean()
+  overdue?: boolean;
+
+  @ApiPropertyOptional({
     example: 'acme',
     maxLength: 120,
     description:

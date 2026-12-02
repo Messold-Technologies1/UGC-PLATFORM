@@ -496,6 +496,12 @@ export interface AdminOrdersQueryDto {
    */
   inGracePeriod?: boolean;
   /**
+   * When true, list only orders whose grace deadline has passed with the
+   * delivery still owed by the creator. Takes precedence over
+   * inGracePeriod and statuses.
+   */
+  overdue?: boolean;
+  /**
    * Free-text over the parties on the order and its id: creator display name,
    * brand name, agency name, the client brand on the brief, the agency
    * credited with placing it, or an order id (whole uuid or the leading
@@ -583,6 +589,12 @@ export interface AdminOrdersListResponseDto {
    * status tab so the Grace Period badge stays accurate.
    */
   gracePeriodCount: number;
+  /**
+   * Orders past their grace deadline with the delivery still owed.
+   * Independent of the active status tab so the Overdue badge stays
+   * accurate.
+   */
+  overdueCount: number;
 }
 
 export interface AdminCreatorPayoutDetailsDto {

@@ -92,12 +92,14 @@ export default function OrderManagement() {
   const [search, setSearch] = useState("");
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [gracePeriodCount, setGracePeriodCount] = useState(0);
+  const [overdueCount, setOverdueCount] = useState(0);
 
   // Filter and paginate the list on the server. Tab badges use statusCounts /
   // gracePeriodCount, which are aggregates over every order (not this page).
   const isGraceTab = activeTab === "grace";
+  const isOverdueTab = activeTab === "overdue";
   const activeStatuses =
-    isGraceTab || activeTab === "all"
+    isGraceTab || isOverdueTab || activeTab === "all"
       ? []
       : (ADMIN_STATUS_TAB_GROUPS[activeTab] ?? []);
   const trimmedSearch = search.trim();
@@ -106,6 +108,7 @@ export default function OrderManagement() {
     limit,
     statuses: activeStatuses.length > 0 ? activeStatuses.join(",") : undefined,
     inGracePeriod: isGraceTab ? true : undefined,
+    overdue: isOverdueTab ? true : undefined,
     search: trimmedSearch || undefined,
   });
 
@@ -114,7 +117,10 @@ export default function OrderManagement() {
     if (typeof data?.gracePeriodCount === "number") {
       setGracePeriodCount(data.gracePeriodCount);
     }
-  }, [data?.statusCounts, data?.gracePeriodCount]);
+    if (typeof data?.overdueCount === "number") {
+      setOverdueCount(data.overdueCount);
+    }
+  }, [data?.statusCounts, data?.gracePeriodCount, data?.overdueCount]);
 
   const items = useMemo(() => data?.items ?? [], [data?.items]);
 
@@ -124,10 +130,12 @@ export default function OrderManagement() {
       ADMIN_STATUS_TABS,
       ADMIN_STATUS_TAB_GROUPS,
     );
-    // Grace is a date window, not a status group — override from the API field.
+    // Grace and Overdue are date windows, not status groups — both cut across
+    // several statuses, so they come from their own API fields instead.
     counts.grace = gracePeriodCount;
+    counts.overdue = overdueCount;
     return counts;
-  }, [statusCounts, gracePeriodCount]);
+  }, [statusCounts, gracePeriodCount, overdueCount]);
 
   function handleTabChange(tab: string) {
     setActiveTab(tab);
@@ -231,7 +239,9 @@ export default function OrderManagement() {
                         }.`
                       : isGraceTab
                         ? "No orders are currently in their grace period."
-                        : "No orders are available yet."}
+                        : isOverdueTab
+                          ? "No orders are past their grace deadline."
+                          : "No orders are available yet."}
                   </td>
                 </tr>
               )}

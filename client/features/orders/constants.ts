@@ -86,6 +86,7 @@ export const ADMIN_STATUS_TABS = [
   { key: "payment", label: "Awaiting Payment" },
   { key: "progress", label: "In Progress" },
   { key: "grace", label: "Grace Period" },
+  { key: "overdue", label: "Overdue" },
   { key: "review", label: "In Review" },
   { key: "dispute", label: "Dispute" },
   { key: "completed", label: "Completed" },

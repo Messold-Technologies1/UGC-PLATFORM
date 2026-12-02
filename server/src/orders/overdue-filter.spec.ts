@@ -1,0 +1,76 @@
+import { OrderStatus } from '@prisma/client';
+import {
+  CREATOR_OWES_DELIVERY_STATUSES,
+  inGracePeriodWhere,
+  isOverdueWhere,
+} from './delivery-deadline.util';
+
+/**
+ * Late work is identified by who owes the next delivery, not by `deliveredAt`.
+ *
+ * `requestRevision` leaves `deliveredAt` set from the first delivery, so the
+ * earlier `deliveredAt: null` test made every revision cycle invisible to the
+ * grace filter no matter how far past its deadline it ran.
+ */
+describe('late-delivery filters', () => {
+  const now = new Date('2026-12-02T10:00:00.000Z');
+
+  it('counts an order awaiting a revision as owed by the creator', () => {
+    expect(CREATOR_OWES_DELIVERY_STATUSES).toContain(
+      OrderStatus.REVISION_REQUESTED,
+    );
+  });
+
+  it('leaves statuses where the brand holds the clock out of the set', () => {
+    for (const status of [
+      OrderStatus.PENDING_PAYMENT,
+      OrderStatus.BRIEF_SUBMISSION_PENDING,
+      OrderStatus.BRIEF_SUBMITTED,
+      OrderStatus.DELIVERED,
+      OrderStatus.REVISION_SUBMITTED,
+      OrderStatus.ACCEPTED,
+      OrderStatus.CREATOR_PAYMENT_DONE,
+      OrderStatus.DISPUTED,
+      OrderStatus.REJECTED,
+      OrderStatus.REFUNDED,
+      OrderStatus.CANCELLED_CREDITED,
+    ]) {
+      expect(CREATOR_OWES_DELIVERY_STATUSES).not.toContain(status);
+    }
+  });
+
+  it('neither filter keys on deliveredAt any more', () => {
+    expect(inGracePeriodWhere(now)).not.toHaveProperty('deliveredAt');
+    expect(isOverdueWhere(now)).not.toHaveProperty('deliveredAt');
+  });
+
+  it('puts the grace window strictly before the deadline', () => {
+    const where = inGracePeriodWhere(now);
+    expect(where.deliveryDueAt).toEqual({ lte: now });
+    expect(where.deliveryGraceDeadlineAt).toEqual({ gt: now });
+  });
+
+  it('puts overdue strictly after the deadline', () => {
+    const where = isOverdueWhere(now);
+    expect(where.deliveryGraceDeadlineAt).toEqual({ lte: now });
+    // No due-date clause: past the grace deadline implies past the due date,
+    // and a second bound would only be a chance to disagree with the first.
+    expect(where).not.toHaveProperty('deliveryDueAt');
+  });
+
+  it('cannot report the same order as both in-grace and overdue', () => {
+    const grace = inGracePeriodWhere(now).deliveryGraceDeadlineAt;
+    const overdue = isOverdueWhere(now).deliveryGraceDeadlineAt;
+    expect(grace).toEqual({ gt: now });
+    expect(overdue).toEqual({ lte: now });
+  });
+
+  it('restricts both filters to the same status set', () => {
+    expect(inGracePeriodWhere(now).status).toEqual({
+      in: CREATOR_OWES_DELIVERY_STATUSES,
+    });
+    expect(isOverdueWhere(now).status).toEqual({
+      in: CREATOR_OWES_DELIVERY_STATUSES,
+    });
+  });
+});

@@ -61,6 +61,7 @@ import {
   computeDeliveryDeadlines,
   computeRevisionDeadlines,
   inGracePeriodWhere,
+  isOverdueWhere,
   resolveAutoAcceptDays,
 } from './delivery-deadline.util';
 import { buildAdminOrdersSearchWhere } from './admin-orders-search.util';
@@ -5891,6 +5892,7 @@ export class OrdersService {
     agencyId?: string;
     statuses?: OrderStatus[];
     inGracePeriod?: boolean;
+    overdue?: boolean;
     /** Free-text over creator/brand/agency names and the order id. */
     search?: string;
   }): Promise<AdminOrdersListResponseDto> {
@@ -5899,6 +5901,7 @@ export class OrdersService {
     const skip = (page - 1) * limit;
     const now = new Date();
     const graceWhere = inGracePeriodWhere(now);
+    const overdueWhere = isOverdueWhere(now);
 
     // Base scope: the whole table, a single brand, or a single agency.
     let baseWhere: Prisma.OrderWhereInput | undefined;
@@ -5916,7 +5919,11 @@ export class OrdersService {
     // Grace Period tab is a date-window filter, not a lifecycle status — it
     // takes precedence over statuses. Other tabs still narrow by status group.
     let listWhere: Prisma.OrderWhereInput | undefined = baseWhere;
-    if (params.inGracePeriod) {
+    if (params.overdue) {
+      // Ahead of inGracePeriod: the two windows cannot overlap, but asking for
+      // both should answer the narrower question rather than silently pick one.
+      listWhere = { ...baseWhere, ...overdueWhere };
+    } else if (params.inGracePeriod) {
       listWhere = { ...baseWhere, ...graceWhere };
     } else if (params.statuses && params.statuses.length > 0) {
       listWhere = { ...baseWhere, status: { in: params.statuses } };
@@ -5941,7 +5948,14 @@ export class OrdersService {
       ...graceWhere,
     };
 
-    const [total, rows, grouped, gracePeriodCount] =
+    // Counted over the base scope like the status badges, so the tab total
+    // stays right whichever tab is open.
+    const overdueCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...overdueWhere,
+    };
+
+    const [total, rows, grouped, gracePeriodCount, overdueCount] =
       await this.prisma.$transaction([
         this.prisma.order.count({ where: listWhere }),
         this.prisma.order.findMany({
@@ -6011,6 +6025,7 @@ export class OrdersService {
         }),
         statusCountsQuery,
         this.prisma.order.count({ where: gracePeriodCountWhere }),
+        this.prisma.order.count({ where: overdueCountWhere }),
       ]);
 
     const statusCounts: Record<string, number> = {};
@@ -6050,7 +6065,15 @@ export class OrdersService {
       };
     });
 
-    return { items, total, page, limit, statusCounts, gracePeriodCount };
+    return {
+      items,
+      total,
+      page,
+      limit,
+      statusCounts,
+      gracePeriodCount,
+      overdueCount,
+    };
   }
 
   async getOrderBrief(params: {

@@ -64,6 +64,7 @@ export class AdminOrdersController {
       agencyId: query.agencyId,
       statuses: query.statuses,
       inGracePeriod: query.inGracePeriod,
+      overdue: query.overdue,
       search: query.search,
     });
   }

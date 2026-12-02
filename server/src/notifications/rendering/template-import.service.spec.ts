@@ -19,6 +19,8 @@ function makeTx(overrides: Partial<Tx> = {}): Tx {
       findUnique: jest.fn().mockResolvedValue({ emailTemplateId: null }),
       update: jest.fn().mockResolvedValue({}),
     },
+    // Present so an accidental reintroduction of schedule seeding is caught by
+    // the "seeds no schedule rows" test rather than throwing on an absent mock.
     notificationSchedule: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({}),
@@ -38,7 +40,7 @@ function makeService(tx: Tx) {
 }
 
 describe('NotificationTemplateImportService', () => {
-  it('imports every bundled template and seeds the event rows', async () => {
+  it('imports every bundled template', async () => {
     const tx = makeTx();
     const { service } = makeService(tx);
 
@@ -47,7 +49,18 @@ describe('NotificationTemplateImportService', () => {
     // 57 keys with the twelve drips split into 4 and eleven × 3 stages.
     expect(result.templates).toBe(82);
     expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(82);
-    expect(result.schedules).toBeGreaterThan(0);
+  });
+
+  it('seeds no schedule rows — the schedule is the admin to build', async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+
+    await service.run();
+
+    // The importer must never create a schedule row: a stage an admin deleted
+    // would otherwise be resurrected on the next boot.
+    expect(tx.notificationSchedule.create).not.toHaveBeenCalled();
+    expect(tx.notificationSchedule.findUnique).not.toHaveBeenCalled();
   });
 
   it('takes an advisory lock before writing anything', async () => {
@@ -113,18 +126,7 @@ describe('NotificationTemplateImportService', () => {
     const result = await service.run();
 
     expect(result.linked).toBe(0);
-    expect(tx.notificationSchedule.create).not.toHaveBeenCalled();
-  });
-
-  it('does not duplicate a schedule row that already exists', async () => {
-    const tx = makeTx();
-    tx.notificationSchedule.findUnique.mockResolvedValue({ id: 'sched_1' });
-    const { service } = makeService(tx);
-
-    const result = await service.run();
-
-    expect(tx.notificationSchedule.create).not.toHaveBeenCalled();
-    expect(result.schedules).toBe(0);
+    expect(tx.notificationEvent.update).not.toHaveBeenCalled();
   });
 
   it('raises the transaction timeout above the 5s interactive default', async () => {

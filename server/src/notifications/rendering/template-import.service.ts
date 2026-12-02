@@ -1,33 +1,24 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { NotificationChannel } from '@prisma/client';
-
-/** What a schedule row seeds with when its event states no preference. */
-const ALL_CHANNELS = [
-  NotificationChannel.EMAIL,
-  NotificationChannel.WHATSAPP,
-  NotificationChannel.PUSH,
-] as const;
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveMailTemplatesDir } from '../../mail/templates-dir';
-import {
-  NOTIFICATION_EVENT_KEYS,
-  getEventDefinition,
-} from '../catalog/event-catalog';
-import {
-  STAGE_OFFSETS,
-  offsetSuffix,
-  readBundledTemplates,
-} from './bundled-templates';
+import { NOTIFICATION_EVENT_KEYS } from '../catalog/event-catalog';
+import { STAGE_OFFSETS, readBundledTemplates } from './bundled-templates';
 
 /**
  * Copies the bundled `.hbs` files into `NotificationTemplate` so the admin UI
- * has something to list, links each event to its template, and seeds one
- * schedule row per event.
+ * has something to list, and links each (non-drip) event to its template.
  *
  * This runs on boot rather than living only in a seeder script. The seeder was
  * a manual step nobody ran, so every deployed environment showed an empty
  * template list while the renderer quietly fell back to disk — working, but
  * uneditable, which is the opposite of the point.
+ *
+ * It deliberately seeds NO schedule rows. The schedule — which channels fire
+ * and at what offsets — is admin-owned in full: an event ships with an empty
+ * schedule and an admin builds the rows in the UI. Seeding default stages here
+ * was both a surprise (rows nobody created) and unfixable by the admin: a row
+ * they deleted reappeared on the next boot, because the importer could not tell
+ * a deliberately deleted stage from one that never existed.
  *
  * What it will and will not overwrite:
  *
@@ -35,8 +26,8 @@ import {
  *   touched. The bundled copy is a starting point, not an authority.
  * - **An untouched template** is refreshed from disk, so shipping a new `.hbs`
  *   updates the database on deploy.
- * - **Event links and schedule rows** are only ever created, never rewritten:
- *   once an admin points an event somewhere, it stays there.
+ * - **Event links** are only ever created, never rewritten: once an admin
+ *   points an event somewhere, it stays there.
  *
  * Both the API and the worker boot this module, so the whole import runs under
  * a transaction-scoped advisory lock. Whichever process gets there first does
@@ -55,7 +46,6 @@ export class NotificationTemplateImportService {
   async run(): Promise<{
     templates: number;
     linked: number;
-    schedules: number;
   }> {
     const dir = resolveMailTemplatesDir();
     const bundled = readBundledTemplates(dir);
@@ -96,7 +86,6 @@ export class NotificationTemplateImportService {
         }
 
         let linked = 0;
-        let schedules = 0;
 
         for (const key of NOTIFICATION_EVENT_KEYS) {
           const event = await tx.notificationEvent.findUnique({
@@ -107,12 +96,11 @@ export class NotificationTemplateImportService {
           // means the catalog changed under us, so leave it for the next boot.
           if (!event) continue;
 
-          const definition = getEventDefinition(key);
-          const offsets = STAGE_OFFSETS[key] ?? [0];
+          // A drip event points each schedule row at its own per-stage template,
+          // so the event-level template stays null for them; the single-template
+          // events get linked here. The schedule rows themselves are the admin's
+          // to create — the importer seeds none.
           const isDrip = Boolean(STAGE_OFFSETS[key]);
-
-          // The drips point their schedule rows at per-stage templates, so the
-          // event-level template stays null for them.
           if (!isDrip && !event.emailTemplateId) {
             const templateId = idsByName.get(key);
             if (templateId) {
@@ -123,47 +111,14 @@ export class NotificationTemplateImportService {
               linked += 1;
             }
           }
-
-          for (const [i, offsetMinutes] of offsets.entries()) {
-            const existing = await tx.notificationSchedule.findUnique({
-              where: {
-                eventKey_offsetMinutes: { eventKey: key, offsetMinutes },
-              },
-              select: { id: true },
-            });
-            if (existing) continue;
-
-            await tx.notificationSchedule.create({
-              data: {
-                eventKey: key,
-                offsetMinutes,
-                // Every channel unless the event says otherwise. Email and
-                // WhatsApp reproduce the old lockstep, where each email fired
-                // its WhatsApp twin via whatsapp-bridge.util; push joins them
-                // because an event worth an email is worth a notification.
-                //
-                // An event opts out through `defaultChannels` — order chat
-                // does, because a mail per chat message is a mistake rather
-                // than a preference. Only ever applied on create: an admin's
-                // choices are never rewritten from here.
-                channels: [...(definition?.defaultChannels ?? ALL_CHANNELS)],
-                templateOverrideId: isDrip
-                  ? (idsByName.get(`${key}-${offsetSuffix(offsetMinutes)}`) ??
-                    null)
-                  : null,
-                sortOrder: i,
-              },
-            });
-            schedules += 1;
-          }
         }
 
         this.logger.log(
           `notification templates imported from ${dir}: ` +
             `${written}/${bundled.length} template(s) written, ` +
-            `${linked} event link(s), ${schedules} schedule row(s)`,
+            `${linked} event link(s)`,
         );
-        return { templates: written, linked, schedules };
+        return { templates: written, linked };
       },
       // The import is ~100 upserts plus the event pass; the 5s interactive
       // default is not enough against a hosted database on a cold pool.

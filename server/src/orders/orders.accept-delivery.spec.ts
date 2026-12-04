@@ -172,7 +172,7 @@ describe('OrdersService.autoAcceptDueOrder', () => {
     lastChatMessageId: null,
   };
 
-  it('accepts as AUTO and runs the same side effects as a brand click', async () => {
+  it('accepts as AUTO and notifies the creator and brand of the auto-approval', async () => {
     const { service, orderUpdateMany, orderPortfolioSync, events } =
       makeService(dueOrder);
 
@@ -194,7 +194,12 @@ describe('OrdersService.autoAcceptDueOrder', () => {
       'order-content-accepted-for-creator',
       { entityId: 'order-7' },
     );
-    expect(events.emit).toHaveBeenCalledWith('order-completed-for-brand', {
+    // An auto-approval sends the auto-specific brand notice, not the plain
+    // "order completed" one a brand's own click would send.
+    expect(events.emit).toHaveBeenCalledWith('order-auto-accepted-for-brand', {
+      entityId: 'order-7',
+    });
+    expect(events.emit).not.toHaveBeenCalledWith('order-completed-for-brand', {
       entityId: 'order-7',
     });
   });

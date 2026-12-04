@@ -6368,7 +6368,7 @@ export class OrdersService {
     // error; what must not happen is a second round of credit and mail.
     if (!accepted) return;
 
-    this.announceAcceptance(order.id);
+    this.announceAcceptance(order.id, 'BRAND');
   }
 
   /**
@@ -6394,7 +6394,7 @@ export class OrdersService {
     this.logger.log(
       `[auto-accept] order=${order.id} accepted automatically (deadline ${order.autoAcceptAt?.toISOString() ?? 'unknown'})`,
     );
-    this.announceAcceptance(order.id);
+    this.announceAcceptance(order.id, 'AUTO');
     return true;
   }
 
@@ -6451,16 +6451,26 @@ export class OrdersService {
     });
   }
 
-  /** The after-effects of an acceptance, identical however it was triggered. */
-  private announceAcceptance(orderId: string): void {
+  /** The after-effects of an acceptance; the brand's notice depends on how. */
+  private announceAcceptance(
+    orderId: string,
+    acceptedBy: 'BRAND' | 'AUTO',
+  ): void {
     // One legacy call mailed both sides; as events they are separate so an
     // admin can turn either off.
     void this.events.emit('order-content-accepted-for-creator', {
       entityId: orderId,
     });
-    void this.events.emit('order-completed-for-brand', {
-      entityId: orderId,
-    });
+    // The brand hears a different thing depending on how the order closed: an
+    // auto-approval is its own message — "you did not review in time, so we
+    // approved it for you and completed the order" — distinct from the brand
+    // having accepted it themselves. One notice either way, never both.
+    void this.events.emit(
+      acceptedBy === 'AUTO'
+        ? 'order-auto-accepted-for-brand'
+        : 'order-completed-for-brand',
+      { entityId: orderId },
+    );
 
     // Publish the approved final into the creator's portfolio as a Brand Collab.
     // Fire-and-forget and non-fatal, like the mail above: the copy is idempotent

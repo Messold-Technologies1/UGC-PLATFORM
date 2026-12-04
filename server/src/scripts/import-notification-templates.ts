@@ -52,9 +52,9 @@ async function main(): Promise<void> {
     const result = await app.get(NotificationTemplateImportService).run();
     logger.log(
       `done: ${result.templates} template(s) written, ` +
-        `${result.linked} event link(s), ${result.schedules} schedule row(s)`,
+        `${result.linked} event link(s)`,
     );
-    if (result.linked === 0 && result.schedules === 0) {
+    if (result.linked === 0) {
       logger.warn(
         'no events were linked. If NotificationEvent is empty, boot the app ' +
           'once so the registry sync creates the rows, then run this again.',

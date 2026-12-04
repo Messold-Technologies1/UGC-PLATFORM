@@ -1,0 +1,17 @@
+{{!-- context: recipientName, platformName, brandName, orderId, packageName (optional), graceDeadline (optional), actionUrl --}}
+<p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#6b7280;">Hi {{recipientName}}, 👋</p>
+<p style="margin:0 0 16px;font-size:24px;font-weight:800;line-height:1.2;color:#111827;letter-spacing:-0.02em;">Deadline passed — grace period on ⚠️</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#374151;">
+  The delivery deadline for order <span style="font-family:monospace;font-size:14px;">{{orderId}}</span> with {{brandName}} has passed. You're now in a short grace period — submit your content before it ends to avoid the order being cancelled.
+</p>
+{{#if graceDeadline}}
+<div style="margin:0 0 20px;padding:14px 16px;background:#fef2f2;border:2px solid #181313;border-radius:12px;">
+  <p style="margin:0;font-size:14px;line-height:1.55;color:#111827;">
+    <strong>Grace period ends ⏳</strong><br />{{graceDeadline}}
+  </p>
+</div>
+{{/if}}
+<div style="margin:0 0 24px;">
+  {{> actionButton url=actionUrl label="Submit your content →"}}
+</div>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#6b7280;">— The {{platformName}} team 🚀</p>

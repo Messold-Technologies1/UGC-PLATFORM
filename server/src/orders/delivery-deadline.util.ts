@@ -77,6 +77,51 @@ export const CREATOR_OWES_DELIVERY_STATUSES: OrderStatus[] = [
 ];
 
 /**
+ * The creator-facing delivery reminder for a given number of whole calendar
+ * days left before the deadline, or null when no reminder is due that day.
+ *
+ * Calendar days, not hours, so the three reminders are disjoint and read the
+ * way a creator thinks about a deadline ("2 days left", "tomorrow", "today")
+ * rather than firing twice in the final 24 hours. Past the deadline the answer
+ * is null — that window belongs to the grace notice, not a reminder.
+ */
+export type DeliveryReminderEventKey =
+  | 'order-delivery-reminder-2d-for-creator'
+  | 'order-delivery-reminder-1d-for-creator'
+  | 'order-delivery-due-today-for-creator';
+
+export function deliveryReminderKeyForDaysUntil(
+  daysUntil: number,
+): DeliveryReminderEventKey | null {
+  if (daysUntil === 2) return 'order-delivery-reminder-2d-for-creator';
+  if (daysUntil === 1) return 'order-delivery-reminder-1d-for-creator';
+  if (daysUntil === 0) return 'order-delivery-due-today-for-creator';
+  return null;
+}
+
+/**
+ * Whole calendar days from `now` to `deadline`, counted in IST — the timezone
+ * every rendered deadline already uses. 0 means the deadline falls today, 1
+ * tomorrow, and a negative number means it is already past.
+ *
+ * Both instants are floored to their IST calendar date before subtracting, so
+ * the result is a day count, not an hours-remaining division: a deadline at
+ * 9am and one at 9pm on the same date are both "today".
+ */
+export function kolkataCalendarDaysUntil(deadline: Date, now: Date): number {
+  const isoDate = (d: Date): string =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  const today = Date.parse(`${isoDate(now)}T00:00:00Z`);
+  const due = Date.parse(`${isoDate(deadline)}T00:00:00Z`);
+  return Math.round((due - today) / 86_400_000);
+}
+
+/**
  * Orders past the promised due date but still inside the grace window, with
  * the delivery still owed.
  */

@@ -34,6 +34,7 @@ export const orderSelect = {
   trackingId: true,
   dispatchedAt: true,
   deliveryDueAt: true,
+  deliveryGraceDeadlineAt: true,
   deliveredAt: true,
   autoAcceptAt: true,
   briefSubmittedAt: true,

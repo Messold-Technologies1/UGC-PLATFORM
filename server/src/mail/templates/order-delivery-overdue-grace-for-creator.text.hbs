@@ -1,0 +1,10 @@
+Hi {{recipientName}},
+
+The delivery deadline for order {{orderId}} with {{brandName}} has passed. You're now in a short grace period — submit your content before it ends to avoid the order being cancelled.
+{{#if graceDeadline}}
+Grace period ends: {{graceDeadline}}
+{{/if}}
+
+Submit your content: {{actionUrl}}
+
+— The {{platformName}} team

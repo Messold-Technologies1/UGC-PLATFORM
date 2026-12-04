@@ -748,6 +748,31 @@ export const orderEvents = defineEvents({
     stillRelevant: ALWAYS_RELEVANT,
   },
 
+  'order-auto-accepted-for-brand': {
+    label: 'Order auto-approved and completed — to brand',
+    description:
+      'The brand did not review the delivered content within the review ' +
+      'window, so it was approved automatically and the order completed. Sent ' +
+      'in place of the plain "order completed" notice for this case.',
+    recipient: BRAND,
+    vars: {
+      ...commonVars,
+      deliveredAt: { type: 'date', example: '02 Oct 2026, 1:15 pm' },
+    },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toBrand(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        deliveredAt: formatDate(order.deliveredAt),
+        actionUrl: brandOrderUrl(ctx, order),
+      });
+    },
+    // A record of something that happened, so a delayed copy is still true.
+    stillRelevant: ALWAYS_RELEVANT,
+  },
+
   // ---- agency acting for a brand ----
 
   'order-placed-by-agency-for-brand': {

@@ -251,7 +251,7 @@ describe('order-context buyer resolution', () => {
     );
 
     it('covers all of them', () => {
-      expect(buyerEvents).toHaveLength(15);
+      expect(buyerEvents).toHaveLength(16);
     });
 
     it.each(buyerEvents)(

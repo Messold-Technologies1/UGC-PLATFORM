@@ -2485,6 +2485,13 @@ export class OrdersService {
       entityId: order.id,
       occurredAt: now,
     });
+
+    // Confirmation to whoever placed the order — the brand, or the agency that
+    // submitted the brief on its behalf. Routed by the event's toBrand resolver.
+    void this.events.emit('order-placed-for-brand', {
+      entityId: order.id,
+      occurredAt: now,
+    });
   }
 
   /**

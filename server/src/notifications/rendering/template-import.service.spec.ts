@@ -46,9 +46,9 @@ describe('NotificationTemplateImportService', () => {
 
     const result = await service.run();
 
-    // 58 keys with the twelve drips split into 4 and eleven × 3 stages.
-    expect(result.templates).toBe(83);
-    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(83);
+    // 63 keys with the twelve drips split into 4 and eleven × 3 stages.
+    expect(result.templates).toBe(88);
+    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(88);
   });
 
   it('seeds no schedule rows — the schedule is the admin to build', async () => {
@@ -102,7 +102,7 @@ describe('NotificationTemplateImportService', () => {
 
     await service.run();
 
-    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(83);
+    expect(tx.notificationTemplate.upsert).toHaveBeenCalledTimes(88);
   });
 
   it('leaves an event that already points somewhere alone', async () => {

@@ -1,4 +1,5 @@
 import { NotificationRecipientRole, OrderStatus } from '@prisma/client';
+import { CREATOR_OWES_DELIVERY_STATUSES } from '../../orders/delivery-deadline.util';
 import { ALWAYS_RELEVANT, defineEvents } from './define-events';
 import {
   brandDisplayName,
@@ -69,6 +70,33 @@ const brandNameVar = {
   brandName: { type: 'string', example: 'Acme Beauty' },
 } as const;
 
+/** The end of the grace window, for the "deadline missed" notice. */
+const graceDeadlineVar = {
+  graceDeadline: { type: 'date', example: '07 Oct 2026, 6:00 pm' },
+} as const;
+
+/**
+ * A delivery reminder is still warranted only while the creator still owes the
+ * delivery and the deadline is still ahead — so a copy delayed by an admin row
+ * never nudges someone who already delivered, or arrives after the deadline it
+ * was warning about (that moment is the grace notice's, not a reminder's).
+ */
+const creatorStillOwesBeforeDeadline = async (
+  ctx: Parameters<typeof loadOrder>[0],
+  id: string,
+): Promise<boolean | null> => {
+  const order = await ctx.prisma.order.findUnique({
+    where: { id },
+    select: { status: true, deliveryDueAt: true },
+  });
+  if (!order) return null;
+  return (
+    CREATOR_OWES_DELIVERY_STATUSES.includes(order.status) &&
+    order.deliveryDueAt != null &&
+    order.deliveryDueAt > new Date()
+  );
+};
+
 /**
  * Order lifecycle events.
  *
@@ -85,6 +113,29 @@ const brandNameVar = {
  */
 export const orderEvents = defineEvents({
   // ---- brief ----
+
+  'order-placed-for-brand': {
+    label: 'Order placed — to buyer',
+    description:
+      'Confirms to whoever placed the order — the brand, or the agency that ' +
+      'submitted the brief on its behalf — that the order and brief are in and ' +
+      'the creator has been notified.',
+    recipient: BRAND,
+    vars: { ...commonVars },
+    // Addresses the buyer via toBrand: the agency owner for an agency order,
+    // the brand otherwise — i.e. whoever actually submitted the brief.
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toBrand(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: brandOrderUrl(ctx, order),
+      });
+    },
+    // A record of something that happened, so a delayed copy is still true.
+    stillRelevant: ALWAYS_RELEVANT,
+  },
 
   'order-brief-submitted-for-creator': {
     label: 'Brief submitted — to creator',
@@ -449,6 +500,112 @@ export const orderEvents = defineEvents({
     },
     // A record of something that happened, so a delayed copy is still true.
     stillRelevant: ALWAYS_RELEVANT,
+  },
+
+  // ---- delivery deadline reminders ----
+  //
+  // Emitted by OrderDeliveryReminderService, an hourly sweep that walks
+  // deliveryDueAt, NOT by a population spec — a reminder nobody triggers is not
+  // a reminder. The sweep keys each emit on the deadline it is warning about,
+  // so the creator hears about it once and a deadline restarted by a revision
+  // earns a fresh warning.
+
+  'order-delivery-reminder-2d-for-creator': {
+    label: 'Delivery due in 2 days — to creator',
+    description:
+      'Reminds the creator their content is due in two days, while they can ' +
+      'still act on it.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...brandNameVar },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    stillRelevant: (ctx, id) => creatorStillOwesBeforeDeadline(ctx, id),
+  },
+
+  'order-delivery-reminder-1d-for-creator': {
+    label: 'Delivery due tomorrow — to creator',
+    description: 'Reminds the creator their content is due in one day.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...brandNameVar },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    stillRelevant: (ctx, id) => creatorStillOwesBeforeDeadline(ctx, id),
+  },
+
+  'order-delivery-due-today-for-creator': {
+    label: 'Delivery due today — to creator',
+    description:
+      'Reminds the creator the content is due today, before the deadline falls.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...brandNameVar },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    stillRelevant: (ctx, id) => creatorStillOwesBeforeDeadline(ctx, id),
+  },
+
+  'order-delivery-overdue-grace-for-creator': {
+    label: 'Delivery deadline missed, grace period started — to creator',
+    description:
+      'Tells the creator the delivery deadline has passed and a short grace ' +
+      'period has begun, with the date it ends.',
+    recipient: CREATOR,
+    vars: {
+      ...commonVars,
+      ...brandNameVar,
+      ...graceDeadlineVar,
+    },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        graceDeadline: formatDate(order.deliveryGraceDeadlineAt),
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    // Stops once the creator delivers (status leaves the owes-delivery set) or
+    // the grace window itself runs out.
+    stillRelevant: async (ctx, id) => {
+      const order = await ctx.prisma.order.findUnique({
+        where: { id },
+        select: {
+          status: true,
+          deliveryDueAt: true,
+          deliveryGraceDeadlineAt: true,
+        },
+      });
+      if (!order) return null;
+      const now = new Date();
+      return (
+        CREATOR_OWES_DELIVERY_STATUSES.includes(order.status) &&
+        order.deliveryDueAt != null &&
+        order.deliveryDueAt <= now &&
+        order.deliveryGraceDeadlineAt != null &&
+        order.deliveryGraceDeadlineAt > now
+      );
+    },
   },
 
   // ---- delivery and completion ----

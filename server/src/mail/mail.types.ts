@@ -7,6 +7,7 @@ export enum EmailTemplateKey {
   CREATOR_NO_PROFILE_EVENTS = 'creator-no-profile-events',
   CREATOR_PROFILE_RESUBMIT_REMINDER = 'creator-profile-resubmit-reminder',
   SOCIAL_CONNECTION_EXPIRED = 'social-connection-expired',
+  ORDER_PLACED_FOR_BRAND = 'order-placed-for-brand',
   ORDER_BRIEF_SUBMITTED_FOR_CREATOR = 'order-brief-submitted-for-creator',
   ORDER_BRIEF_ACCEPTED_FOR_BRAND = 'order-brief-accepted-for-brand',
   ORDER_PRODUCT_SHIPPED_FOR_CREATOR = 'order-product-shipped-for-creator',

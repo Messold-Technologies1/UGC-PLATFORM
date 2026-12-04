@@ -114,6 +114,29 @@ const creatorStillOwesBeforeDeadline = async (
 export const orderEvents = defineEvents({
   // ---- brief ----
 
+  'order-placed-for-brand': {
+    label: 'Order placed — to buyer',
+    description:
+      'Confirms to whoever placed the order — the brand, or the agency that ' +
+      'submitted the brief on its behalf — that the order and brief are in and ' +
+      'the creator has been notified.',
+    recipient: BRAND,
+    vars: { ...commonVars },
+    // Addresses the buyer via toBrand: the agency owner for an agency order,
+    // the brand otherwise — i.e. whoever actually submitted the brief.
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toBrand(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: brandOrderUrl(ctx, order),
+      });
+    },
+    // A record of something that happened, so a delayed copy is still true.
+    stillRelevant: ALWAYS_RELEVANT,
+  },
+
   'order-brief-submitted-for-creator': {
     label: 'Brief submitted — to creator',
     description:

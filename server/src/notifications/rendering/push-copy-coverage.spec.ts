@@ -57,7 +57,7 @@ describe('push copy, across the whole catalog', () => {
   }
 
   it('covers every row the import writes', () => {
-    expect(templates).toHaveLength(86);
+    expect(templates).toHaveLength(87);
   });
 
   it.each(templates.map((t) => [t.name, t] as const))(

@@ -2,24 +2,95 @@
 
 import Image from "next/image";
 import { useMemo, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Film,
   Play,
+  RotateCcw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
-import { useAdminOrderDeliveriesQuery } from "../api/get-admin-order-deliveries";
+import {
+  adminOrderDeliveriesQueryKey,
+  useAdminOrderDeliveriesQuery,
+} from "../api/get-admin-order-deliveries";
+import { retryAdminDeliveryPreview } from "../api/admin-order-actions";
+import { adminOrderDetailsQueryKey } from "../hooks/use-admin-order-details-query";
 import type { OrderDeliveryItem } from "@/features/orders/api/get-brand-order-deliveries";
+
+/**
+ * A delivery only moves its order to DELIVERED once the watermarked,
+ * brand-facing preview copies exist. Until then the brand sees nothing — but
+ * this card lists the ORIGINAL files with no watermark gating, so it happily
+ * renders a finished-looking video for an order still sitting in
+ * BRIEF_ACCEPTED, drifting past its due date while the creator is marked late
+ * for work she actually submitted.
+ *
+ * So every reel carries the preview state it was built from, and anything that
+ * is not "ready" is shown as what it is: submitted, not delivered.
+ */
+type PreviewStatus = NonNullable<OrderDeliveryItem["previewStatus"]>;
+
+function isDelivered(status: PreviewStatus | undefined): boolean {
+  // Historical rows predate the column and default to "ready" server-side;
+  // treat a missing value the same way rather than flagging every old order.
+  return status === undefined || status === "ready";
+}
+
+/** Retryable here means "no automatic path will pick this up again". */
+function isRetryable(status: PreviewStatus | undefined): boolean {
+  return status === "dead" || status === "failed";
+}
+
+function previewStateCopy(status: PreviewStatus): {
+  badge: string;
+  headline: string;
+  detail: string;
+  tone: "warn" | "danger";
+} {
+  switch (status) {
+    case "pending":
+    case "processing":
+      return {
+        badge: "Processing",
+        headline: "Preview still being generated",
+        detail:
+          "The creator has submitted this file. The order moves to Content Delivered on its own once the watermarked copy is ready.",
+        tone: "warn",
+      };
+    case "failed":
+      return {
+        badge: "Not delivered",
+        headline: "Preview generation failed",
+        detail:
+          "An automatic retry is still owed, so this may clear on its own. Retry now to re-drive it immediately.",
+        tone: "warn",
+      };
+    case "dead":
+    default:
+      return {
+        badge: "Not delivered",
+        headline: "Preview generation gave up",
+        detail:
+          "Every retry was spent, and nothing will pick this up again on its own. The brand cannot see this video and the order has not reached Content Delivered.",
+        tone: "danger",
+      };
+  }
+}
 
 interface ReelItem {
   key: string;
+  deliveryId: string;
   url: string;
   kind: "video" | "image";
   label: string;
   approved: boolean;
+  previewStatus?: PreviewStatus;
 }
 
 function deliveryLabel(item: OrderDeliveryItem, isLatest: boolean): string {
@@ -39,6 +110,8 @@ function ReelCard({ item }: { item: ReelItem }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState<number | null>(null);
+  const delivered = isDelivered(item.previewStatus);
+  const state = delivered ? null : previewStateCopy(item.previewStatus!);
 
   const toggle = () => {
     const v = videoRef.current;
@@ -48,14 +121,30 @@ function ReelCard({ item }: { item: ReelItem }) {
   };
 
   return (
-    <div className="relative aspect-[9/16] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border border-border bg-black sm:w-[220px]">
+    <div
+      className={cn(
+        "relative aspect-[9/16] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border bg-black sm:w-[220px]",
+        state?.tone === "danger"
+          ? "border-destructive/60"
+          : state
+            ? "border-amber-500/60"
+            : "border-border",
+      )}
+    >
       {item.kind === "video" ? (
         <video
           ref={videoRef}
           // Load just the first frame so the card shows a still, not a blank
           // box; playback starts on click.
           src={`${item.url}#t=0.1`}
-          className="size-full object-cover"
+          className={cn(
+            "size-full object-cover",
+            // Desaturated so an undelivered file never reads, at a glance, as
+            // finished work sitting alongside the delivered ones. Still fully
+            // playable — this is the only surface that can review the file and
+            // decide whether it is worth another run.
+            !delivered && "opacity-60 grayscale",
+          )}
           playsInline
           preload="metadata"
           onPlay={() => setPlaying(true)}
@@ -71,7 +160,10 @@ function ReelCard({ item }: { item: ReelItem }) {
           alt={item.label}
           fill
           sizes="220px"
-          className="object-cover"
+          className={cn(
+            "object-cover",
+            !delivered && "opacity-60 grayscale",
+          )}
           unoptimized
         />
       )}
@@ -102,8 +194,18 @@ function ReelCard({ item }: { item: ReelItem }) {
         </span>
       ) : null}
 
-      {/* Approved badge (top-right) */}
-      {item.approved ? (
+      {/* Delivery state badge (top-right) */}
+      {state ? (
+        <span
+          className={cn(
+            "absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow",
+            state.tone === "danger" ? "bg-destructive" : "bg-amber-500",
+          )}
+        >
+          <AlertTriangle className="size-3" />
+          {state.badge}
+        </span>
+      ) : item.approved ? (
         <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white shadow">
           <CheckCircle2 className="size-3" />
           Approved
@@ -113,7 +215,118 @@ function ReelCard({ item }: { item: ReelItem }) {
       {/* Delivery label (bottom) */}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-6 text-[11px] font-semibold text-white">
         {item.label}
+        {state ? (
+          <span className="block text-[10px] font-medium text-white/80">
+            Submitted, not delivered
+          </span>
+        ) : null}
       </span>
+    </div>
+  );
+}
+
+/**
+ * The operator panel for a delivery the brand cannot see. Carries the reason
+ * the pipeline recorded, because the decision it supports — retry, or ask the
+ * creator to re-upload — turns entirely on whether the file was at fault.
+ */
+function StuckDeliveryNotice({
+  orderId,
+  delivery,
+}: {
+  orderId: string;
+  delivery: OrderDeliveryItem;
+}) {
+  const status = delivery.previewStatus as PreviewStatus;
+  const state = previewStateCopy(status);
+  const queryClient = useQueryClient();
+
+  const retry = useMutation({
+    mutationFn: () =>
+      retryAdminDeliveryPreview({ orderId, deliveryId: delivery.id }),
+    onSuccess: async () => {
+      toast.success(
+        "Queued for another attempt. The order moves to Content Delivered on its own if it succeeds.",
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: adminOrderDeliveriesQueryKey(orderId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: adminOrderDetailsQueryKey(orderId),
+        }),
+      ]);
+    },
+    onError: (err: unknown) => {
+      const message =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message ?? "Could not queue this delivery for another attempt.";
+      toast.error(message);
+    },
+  });
+
+  return (
+    <div
+      className={cn(
+        "mb-5 rounded-xl border p-4",
+        state.tone === "danger"
+          ? "border-destructive/40 bg-destructive/5"
+          : "border-amber-500/40 bg-amber-500/5",
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <AlertTriangle
+              className={cn(
+                "size-4 shrink-0",
+                state.tone === "danger"
+                  ? "text-destructive"
+                  : "text-amber-600",
+              )}
+            />
+            {state.headline}
+            {delivery.revisionsUsed > 0
+              ? ` — revision ${delivery.revisionsUsed}`
+              : ""}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{state.detail}</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Submitted {new Date(delivery.createdAt).toLocaleString()}
+            {typeof delivery.previewAttempts === "number"
+              ? ` · ${delivery.previewAttempts} attempt${
+                  delivery.previewAttempts === 1 ? "" : "s"
+                }`
+              : ""}
+            {delivery.previewUpdatedAt
+              ? ` · last tried ${new Date(
+                  delivery.previewUpdatedAt,
+                ).toLocaleString()}`
+              : ""}
+          </p>
+          {delivery.previewError ? (
+            <p className="mt-2 break-words rounded-md bg-background/60 p-2 font-mono text-[11px] text-muted-foreground">
+              {delivery.previewError}
+            </p>
+          ) : null}
+        </div>
+
+        {isRetryable(status) ? (
+          <button
+            type="button"
+            onClick={() => retry.mutate()}
+            disabled={retry.isPending}
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold transition hover:bg-muted disabled:opacity-60"
+          >
+            {retry.isPending ? (
+              <Spinner className="size-4" />
+            ) : (
+              <RotateCcw className="size-4" />
+            )}
+            Retry preview
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -122,7 +335,8 @@ function ReelCard({ item }: { item: ReelItem }) {
  * Admin-only reel gallery of every video/asset delivered for an order (initial
  * + revisions), shown as a horizontal carousel of portrait cards. Videos from
  * the accepted delivery (the latest one, once `acceptedAt` is set) carry an
- * "Approved" badge.
+ * "Approved" badge; anything whose watermark preview never completed is
+ * greyed, badged and called out above the carousel.
  */
 export function AdminOrderVideosCard({
   orderId,
@@ -133,6 +347,11 @@ export function AdminOrderVideosCard({
 }) {
   const { data, isLoading, isError } = useAdminOrderDeliveriesQuery(orderId);
   const scrollerRef = useRef<HTMLDivElement>(null);
+
+  const stuck = useMemo(
+    () => (data?.items ?? []).filter((d) => !isDelivered(d.previewStatus)),
+    [data],
+  );
 
   const reels = useMemo<ReelItem[]>(() => {
     const items = [...(data?.items ?? [])].reverse(); // newest first
@@ -146,10 +365,12 @@ export function AdminOrderVideosCard({
         .filter((a) => a.url && (a.kind === "video" || a.kind === "image"))
         .map((a) => ({
           key: a.key,
+          deliveryId: delivery.id,
           url: a.url,
           kind: a.kind,
           label,
           approved,
+          previewStatus: delivery.previewStatus,
         }));
     });
   }, [data, acceptedAt]);
@@ -171,6 +392,14 @@ export function AdminOrderVideosCard({
           <span className="text-sm text-muted-foreground">({reels.length})</span>
         ) : null}
       </div>
+
+      {stuck.map((delivery) => (
+        <StuckDeliveryNotice
+          key={delivery.id}
+          orderId={orderId}
+          delivery={delivery}
+        />
+      ))}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-12">

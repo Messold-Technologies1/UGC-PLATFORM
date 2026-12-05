@@ -25,6 +25,18 @@ export interface OrderDeliveryItem {
    */
   brandRevisionNote?: string | null;
   createdAt: string;
+  /**
+   * Watermark-preview state. Only a "ready" delivery promotes its order to
+   * DELIVERED, so anything else means the brand is not seeing this video yet.
+   * "dead" is terminal and needs an admin retry.
+   */
+  previewStatus?: "pending" | "processing" | "ready" | "failed" | "dead";
+  /** ADMIN ONLY — omitted from brand and creator responses. */
+  previewAttempts?: number;
+  /** ADMIN ONLY — operator copy of the last failure. */
+  previewError?: string | null;
+  /** ADMIN ONLY — when previewStatus last changed. */
+  previewUpdatedAt?: string | null;
 }
 
 export interface BrandOrderDeliveriesResponse {

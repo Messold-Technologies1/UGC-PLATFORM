@@ -306,6 +306,10 @@ export const ENDPOINTS = {
       DETAIL: (id: string) => `/api/admin/orders/${encodeURIComponent(id)}`,
       DELIVERIES: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/deliveries`,
+      RETRY_DELIVERY_PREVIEW: (id: string, deliveryId: string) =>
+        `/api/admin/orders/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(
+          deliveryId,
+        )}/retry-preview`,
       CHAT_MESSAGES: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/chat/messages`,
       CHAT_STATE: (id: string) =>

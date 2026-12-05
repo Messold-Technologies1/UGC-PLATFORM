@@ -10,6 +10,18 @@ import type {
   SendAdminOrderChatMessagePayload,
 } from "../types";
 
+export async function retryAdminDeliveryPreview({
+  orderId,
+  deliveryId,
+}: {
+  orderId: string;
+  deliveryId: string;
+}): Promise<void> {
+  await api.post(
+    ENDPOINTS.ADMIN.ORDERS.RETRY_DELIVERY_PREVIEW(orderId, deliveryId),
+  );
+}
+
 export async function markAdminOrderCreatorPaid({
   orderId,
 }: AdminOrderActionPayload): Promise<void> {

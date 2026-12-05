@@ -5334,7 +5334,7 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Order not found');
 
-    const rows: any[] = await (this.prisma as any).orderDelivery.findMany({
+    const rows = await this.prisma.orderDelivery.findMany({
       where: { orderId: order.id },
       orderBy: [{ revisionNumber: 'asc' }, { createdAt: 'asc' }],
       select: {
@@ -5346,9 +5346,19 @@ export class OrdersService {
         note: true,
         createdAt: true,
         previewStatus: true,
+        previewAttempts: true,
+        previewError: true,
+        previewUpdatedAt: true,
       },
     });
 
+    // Admins get the preview pipeline's state alongside the files, because
+    // this is the ONE view where the two can disagree: the raw assets are
+    // listed unconditionally (no watermark gating), so a delivery whose
+    // preview died still renders a playable video here while the order sits
+    // short of DELIVERED and the brand sees nothing at all. Without these
+    // columns the page shows a delivered-looking video on an undelivered
+    // order, and the only way to tell the two apart is a hand-written query.
     const items: OrderDeliveryItemDto[] = rows.map((r) => ({
       id: r.id,
       orderId: r.orderId,
@@ -5357,9 +5367,39 @@ export class OrdersService {
       assets: mapDeliveryAssets(r.assets),
       note: r.note ?? null,
       createdAt: r.createdAt,
+      previewStatus: r.previewStatus ?? undefined,
+      previewAttempts: r.previewAttempts ?? undefined,
+      previewError: r.previewError ?? null,
+      previewUpdatedAt: r.previewUpdatedAt ?? null,
     }));
 
     return { items };
+  }
+
+  /**
+   * Admin: re-arm a delivery whose brand-facing preview is parked `dead`.
+   *
+   * Scoped to the order in the URL, so an admin cannot reach another order's
+   * delivery by guessing an id.
+   */
+  async adminRetryDeliveryPreview(params: {
+    orderId: string;
+    deliveryId: string;
+  }): Promise<{ retried: boolean }> {
+    const delivery = await this.prisma.orderDelivery.findFirst({
+      where: { id: params.deliveryId, orderId: params.orderId },
+      select: { id: true, previewStatus: true },
+    });
+    if (!delivery) throw new NotFoundException('Delivery not found');
+
+    const retried = await this.watermarkQueue.retryPreview(delivery.id);
+    if (!retried) {
+      throw new BadRequestException(
+        `Delivery preview is "${delivery.previewStatus}" — only a failed or ` +
+          'dead preview can be retried',
+      );
+    }
+    return { retried };
   }
 
   async listDeliveriesForCreator(params: {

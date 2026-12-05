@@ -285,8 +285,10 @@ function getStepPresentation(
     case "Completed":
       return {
         title: "Completed",
-        description:
-          "All done — your payout has been released for the approved content.",
+        // The payout line only holds once admin has marked the creator paid.
+        description: order.creatorPaidAt
+          ? "All done — your payout has been released for the approved content."
+          : "All done — your content was approved.",
       };
     case "Disputed":
       return {

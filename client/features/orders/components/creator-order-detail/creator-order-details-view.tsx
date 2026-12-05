@@ -313,8 +313,11 @@ function CreatorStatusBanner({
       icon = Star;
       variant = "success";
       title = "Order completed";
-      description =
-        "This order is complete. Your payout has been released for the approved content. Great work!";
+      // Only claim the payout has gone out once admin has actually marked the
+      // creator paid — otherwise the order is simply complete.
+      description = order.creatorPaidAt
+        ? "This order is complete. Your payout has been released for the approved content. Great work!"
+        : "This order is complete. Your content was approved. Great work!";
       break;
     case "cancelled":
       icon = XCircle;

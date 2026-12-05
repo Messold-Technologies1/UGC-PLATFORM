@@ -7,7 +7,11 @@
 import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { resolveFfmpegBudgets } from './watermark.service';
+import {
+  describePreviewError,
+  ffmpegStderrTail,
+  resolveFfmpegBudgets,
+} from './watermark.service';
 
 /**
  * runFfmpeg's two watchdogs, and the budgets they run under.
@@ -152,5 +156,46 @@ describe('resolveFfmpegBudgets', () => {
       WATERMARK_FFMPEG_TIMEOUT_MS: '60000',
     });
     expect(hardMs).toBe(idleMs);
+  });
+});
+
+describe('ffmpegStderrTail', () => {
+  it('keeps the end of the output, where the progress line lives', () => {
+    const noise = 'configuration: --enable-gpl --enable-libx264\n'.repeat(200);
+    const full = `${noise}frame= 1830 fps= 24 q=28.0 size= 2944kB time=00:01:01.00`;
+    const tail = ffmpegStderrTail(full);
+
+    expect(tail).toContain('frame= 1830');
+    expect(tail.length).toBeLessThanOrEqual(400);
+    expect(full.length).toBeGreaterThan(5_000);
+  });
+
+  it('starts at a line boundary rather than mid-word', () => {
+    const tail = ffmpegStderrTail(`${'x'.repeat(500)}\nframe= 7 fps=1`, 40);
+    expect(tail).toBe('frame= 7 fps=1');
+  });
+
+  it('passes short output through untouched', () => {
+    expect(ffmpegStderrTail('  frame= 0  ')).toBe('frame= 0');
+  });
+
+  it('survives the stored-reason cap with the diagnosis intact', () => {
+    // The two truncators cut opposite ends, and this is the join between them:
+    // describePreviewError keeps the first 1000 chars of the message, so the
+    // tail attached by runFfmpeg has to be short enough to still be in there.
+    // Get this wrong and previewError is 1000 characters of ffmpeg build flags
+    // with the one useful line cut off — which is what it used to be.
+    const noise = 'Stream mapping: video:0 -> #0:0 (h264 (native))\n'.repeat(
+      200,
+    );
+    const stored = describePreviewError(
+      new Error(
+        `ffmpeg stalled — no output for 120000ms after 143s: ${ffmpegStderrTail(
+          `${noise}frame=    0 fps=0.0 q=0.0 size=       0kB`,
+        )}`,
+      ),
+    );
+    expect(stored).toContain('stalled');
+    expect(stored).toContain('frame=    0');
   });
 });

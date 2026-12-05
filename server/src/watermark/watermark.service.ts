@@ -103,6 +103,33 @@ const PREVIEW_ERROR_MAX_CHARS = 1000;
  * column exists to be read at a glance in a query result. Keep the head, where
  * the actual error is, and cap the rest.
  */
+/**
+ * The last `maxChars` of ffmpeg's stderr, cut back to a line boundary.
+ *
+ * Which END of the output you keep is the whole question, and the two
+ * truncators here answer it differently on purpose. {@link
+ * describePreviewError} keeps the HEAD, because an Error's message leads with
+ * the diagnosis. The stderr fed INTO that message is the other way round: the
+ * head is ffmpeg's banner and input metadata, and the part worth reading — the
+ * last `frame= ... fps=` progress line — is at the very end.
+ *
+ * So a timeout that attached a 4 KB tail would have had exactly that line cut
+ * off first by the 1000-char cap, leaving a stored reason made entirely of
+ * build flags. Trim here, to something that survives intact.
+ */
+export function ffmpegStderrTail(stderr: string, maxChars = 400): string {
+  const trimmed = stderr.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  const tail = trimmed.slice(-maxChars);
+  // The cut almost always lands mid-line. Drop that partial first line so the
+  // stored reason starts somewhere readable — unless it is the only line
+  // there, in which case a truncated line beats no line at all.
+  const firstBreak = tail.search(/[\r\n]/);
+  if (firstBreak < 0) return tail.trim();
+  const whole = tail.slice(firstBreak).trim();
+  return whole || tail.trim();
+}
+
 export function describePreviewError(error: unknown): string {
   const raw: string | undefined =
     error instanceof Error
@@ -624,7 +651,7 @@ export class WatermarkService {
             new Error(
               `ffmpeg ${reason} after ${Math.round(
                 (Date.now() - startedAt) / 1000,
-              )}s: ${stderr.trim() || '(no output)'}`,
+              )}s: ${ffmpegStderrTail(stderr) || '(no output)'}`,
             ),
           ),
         );
@@ -664,7 +691,7 @@ export class WatermarkService {
               ? `was killed by ${signal} (no exit code — the OS terminated it; ` +
                 'SIGKILL here is typically the OOM killer)'
               : `exited with code ${code}`;
-          reject(new Error(`ffmpeg ${how}: ${stderr}`));
+          reject(new Error(`ffmpeg ${how}: ${ffmpegStderrTail(stderr)}`));
         });
       });
     });

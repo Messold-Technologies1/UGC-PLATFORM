@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 import {
   adminOrderDeliveriesQueryKey,
+  hasPreviewInFlight,
   useAdminOrderDeliveriesQuery,
 } from "../api/get-admin-order-deliveries";
 import { retryAdminDeliveryPreview } from "../api/admin-order-actions";
@@ -160,10 +161,7 @@ function ReelCard({ item }: { item: ReelItem }) {
           alt={item.label}
           fill
           sizes="220px"
-          className={cn(
-            "object-cover",
-            !delivered && "opacity-60 grayscale",
-          )}
+          className={cn("object-cover", !delivered && "opacity-60 grayscale")}
           unoptimized
         />
       )}
@@ -246,16 +244,13 @@ function StuckDeliveryNotice({
       retryAdminDeliveryPreview({ orderId, deliveryId: delivery.id }),
     onSuccess: async () => {
       toast.success(
-        "Queued for another attempt. The order moves to Content Delivered on its own if it succeeds.",
+        "Queued. This card tracks it from here — you do not need to reload.",
       );
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: adminOrderDeliveriesQueryKey(orderId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: adminOrderDetailsQueryKey(orderId),
-        }),
-      ]);
+      // Pick the new `pending` up straight away, which is also what starts the
+      // query polling; it reports the outcome when the encode settles.
+      await queryClient.invalidateQueries({
+        queryKey: adminOrderDeliveriesQueryKey(orderId),
+      });
     },
     onError: (err: unknown) => {
       const message =
@@ -280,9 +275,7 @@ function StuckDeliveryNotice({
             <AlertTriangle
               className={cn(
                 "size-4 shrink-0",
-                state.tone === "danger"
-                  ? "text-destructive"
-                  : "text-amber-600",
+                state.tone === "danger" ? "text-destructive" : "text-amber-600",
               )}
             />
             {state.headline}
@@ -347,11 +340,43 @@ export function AdminOrderVideosCard({
 }) {
   const { data, isLoading, isError } = useAdminOrderDeliveriesQuery(orderId);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
 
   const stuck = useMemo(
     () => (data?.items ?? []).filter((d) => !isDelivered(d.previewStatus)),
     [data],
   );
+
+  // Announce the end of a wait this page is the only place to see.
+  //
+  // While an encode is in flight the query above polls; the moment it settles
+  // the polling stops and the card quietly changes shape. That is easy to miss
+  // and says nothing about WHICH way it went, so say it out loud — and refresh
+  // the order details, because a successful encode is exactly what moves the
+  // order to DELIVERED and the Order Journey beside this card is still showing
+  // the stage it had before.
+  const wasInFlight = useRef(false);
+  useEffect(() => {
+    const inFlight = hasPreviewInFlight(data?.items);
+    if (wasInFlight.current && !inFlight) {
+      const stillStuck = (data?.items ?? []).some(
+        (d) => !isDelivered(d.previewStatus),
+      );
+      if (stillStuck) {
+        toast.error(
+          "Preview generation failed again. The reason below is from the latest attempt.",
+        );
+      } else {
+        toast.success(
+          "Preview ready — this order has moved to Content Delivered.",
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: adminOrderDetailsQueryKey(orderId),
+      });
+    }
+    wasInFlight.current = inFlight;
+  }, [data, orderId, queryClient]);
 
   const reels = useMemo<ReelItem[]>(() => {
     const items = [...(data?.items ?? [])].reverse(); // newest first
@@ -379,7 +404,9 @@ export function AdminOrderVideosCard({
     const el = scrollerRef.current;
     if (!el) return;
     const firstCard = el.firstElementChild as HTMLElement | null;
-    const amount = firstCard ? firstCard.offsetWidth + 16 : el.clientWidth * 0.9;
+    const amount = firstCard
+      ? firstCard.offsetWidth + 16
+      : el.clientWidth * 0.9;
     el.scrollBy({ left: direction * amount, behavior: "smooth" });
   };
 
@@ -389,7 +416,9 @@ export function AdminOrderVideosCard({
         <Film className="size-5 text-primary" />
         <h2 className="font-headline text-xl font-bold">Order Videos</h2>
         {data ? (
-          <span className="text-sm text-muted-foreground">({reels.length})</span>
+          <span className="text-sm text-muted-foreground">
+            ({reels.length})
+          </span>
         ) : null}
       </div>
 

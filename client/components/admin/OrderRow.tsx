@@ -47,14 +47,17 @@ function formatDate(value: string) {
 }
 
 /**
- * The time of day a deadline falls at.
+ * A deadline, with the time of day it falls at.
  *
- * Shown because the stage an order sits in turns at that moment, not at
- * midnight: an order dated today can already be in grace, and without the hour
- * the row looks like it is contradicting itself.
+ * The hour is shown because the stage an order sits in turns at that moment,
+ * not at midnight: an order dated today can already be in grace, and without
+ * the hour the row looks like it is contradicting itself.
  */
-function formatTime(value: string) {
+function formatDeadline(value: string) {
   return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(value));
@@ -311,11 +314,10 @@ export default function OrderRow({
       <td className="px-6 py-6">
         {dueAt && dueDateLabel ? (
           <div className="flex flex-col gap-0.5">
-            <span className={`text-sm font-bold ${dueDateClass}`}>
-              {formatDate(dueAt.toISOString())}
-            </span>
-            <span className="text-[10px] text-muted-foreground tabular-nums">
-              {formatTime(dueAt.toISOString())}
+            <span
+              className={`text-sm font-bold whitespace-nowrap ${dueDateClass}`}
+            >
+              {formatDeadline(dueAt.toISOString())}
             </span>
             <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
               {dueDateLabel}

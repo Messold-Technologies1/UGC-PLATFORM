@@ -1,6 +1,7 @@
 import {
   pathAfterWorkspaceSelection,
   postAuthContinuePath,
+  resolveLandingWorkspacePath,
   resolvePostAuthRedirectPath,
   stripOnboardingFromHref,
 } from '../../../client/features/auth/lib/post-auth-destination';
@@ -92,9 +93,10 @@ describe('Client workspace routing helpers', () => {
       hasBrandProfile: true,
     });
 
-    // CREATOR_FALLBACK is the account page, not orders.
+    // CREATOR_FALLBACK is the orders page: a callback into another
+    // workspace's namespace is not honoured, so the creator lands home.
     expect(pathAfterWorkspaceSelection(user, 'CREATOR', '/brand/orders/42')).toBe(
-      '/creator/account',
+      '/creator/orders',
     );
     expect(pathAfterWorkspaceSelection(user, 'BRAND', '/creator/jobs/42')).toBe(
       '/brand/creators',
@@ -189,7 +191,7 @@ describe('Client workspace routing helpers', () => {
         });
 
         expect(resolveCreatorOnboardingPath(user)).toBeNull();
-        expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/account');
+        expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/orders');
       });
     });
 
@@ -228,6 +230,107 @@ describe('Client workspace routing helpers', () => {
           resolveImmediatePostAuthPath(user, '/creator/settings/profile'),
         ).toBe('/creator/settings/profile');
       });
+    });
+  });
+
+  /**
+   * `resolveLandingWorkspacePath` answers a different question from the ones
+   * above: not "where did this sign-in want to go" but "this tab was closed
+   * and reopened at `/` — where does this person work?". It is called from the
+   * server, by app/(main)/page.tsx and the session-restore route, and it gets
+   * only the fields `/auth/me` returns, never a full AuthUser.
+   *
+   * That is why it has to repeat the onboarding gate rather than lean on the
+   * client-side CreatorOnboardingGuard: the guard would bounce an unfinished
+   * creator off the orders page, but only after the browser had rendered it.
+   */
+  describe('landing path for a reopened tab', () => {
+    it('sends an approved creator to their orders', () => {
+      withOnboardingMode('profile_first', () => {
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'APPROVED',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/orders');
+      });
+    });
+
+    it('keeps an unfinished creator on the step they are on', () => {
+      withOnboardingMode('profile_first', () => {
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'PENDING',
+            creatorProfileComplete: false,
+          }),
+        ).toBe('/creator/settings/profile');
+
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'PENDING',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/under-review');
+
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'WITHDRAWN',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/settings/profile');
+      });
+    });
+
+    /**
+     * The landing path and the post-login path have to agree for a creator,
+     * because they are now the same page. If one of the two constants is
+     * changed alone this fails.
+     */
+    it('agrees with the post-login destination for an approved creator', () => {
+      withOnboardingMode('profile_first', () => {
+        const user = createUser({
+          creatorApprovalStatus: 'APPROVED',
+          creatorProfileComplete: true,
+        });
+
+        expect(resolveLandingWorkspacePath(user)).toBe(
+          resolveImmediatePostAuthPath(user, null),
+        );
+      });
+    });
+
+    it('leaves the other workspaces where they were', () => {
+      expect(
+        resolveLandingWorkspacePath({
+          primaryRole: 'BRAND',
+          roles: ['BRAND'],
+        }),
+      ).toBe('/brand/creators');
+      expect(
+        resolveLandingWorkspacePath({
+          primaryRole: 'AGENCY',
+          roles: ['AGENCY'],
+        }),
+      ).toBe('/agency/creators');
+      expect(
+        resolveLandingWorkspacePath({
+          primaryRole: 'ADMIN',
+          roles: ['ADMIN'],
+        }),
+      ).toBe('/admin/creators');
+    });
+
+    it('leaves a visitor with no workspace on the public page', () => {
+      expect(resolveLandingWorkspacePath(null)).toBeNull();
+      expect(resolveLandingWorkspacePath({ primaryRole: null, roles: [] })).toBeNull();
     });
   });
 });

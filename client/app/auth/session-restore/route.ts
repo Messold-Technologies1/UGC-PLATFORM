@@ -120,6 +120,10 @@ async function resolveHomeWorkspacePath(cookieHeader: string): Promise<string | 
       user?: {
         primaryRole?: string | null;
         roles?: string[] | null;
+        // Onboarding state: a creator who has not finished it is sent to the
+        // step they are on rather than to the orders page.
+        creatorApprovalStatus?: string | null;
+        creatorProfileComplete?: boolean | null;
       } | null;
     };
     return resolveLandingWorkspacePath(data.user ?? null);

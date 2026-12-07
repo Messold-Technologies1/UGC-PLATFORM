@@ -1,9 +1,10 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { AlertTriangle, Clock3 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  creatorOwesDelivery,
   getOrderWorkTimeline,
   type DeliveryTimelineInput,
 } from "../lib/delivery-timeline";
@@ -16,9 +17,25 @@ import {
  * keeps hydration honest — the server cannot know the browser's clock, so it
  * renders no digits and React swaps them in on the client without a mismatch.
  */
+const tickListeners = new Set<() => void>();
+let tickTimer: number | null = null;
+
 function subscribeToSeconds(onTick: () => void) {
-  const id = window.setInterval(onTick, 1000);
-  return () => window.clearInterval(id);
+  tickListeners.add(onTick);
+  // One interval for the page, not one per countdown: a list of orders mounts
+  // a countdown per row, and each keeping its own timer would wake the tab a
+  // dozen times a second to do the same thing.
+  tickTimer ??= window.setInterval(() => {
+    for (const listener of tickListeners) listener();
+  }, 1000);
+
+  return () => {
+    tickListeners.delete(onTick);
+    if (tickListeners.size === 0 && tickTimer !== null) {
+      window.clearInterval(tickTimer);
+      tickTimer = null;
+    }
+  };
 }
 
 /** Whole seconds since the epoch: a primitive, so React can compare it. */
@@ -59,7 +76,7 @@ function partsUntil(target: Date, now: Date) {
 
 function Unit({ value, label }: Readonly<{ value: string; label: string }>) {
   return (
-    <div className="flex min-w-[2.75rem] flex-col items-center rounded-lg bg-background/80 px-2 py-1.5">
+    <div className="flex min-w-[2.75rem] flex-1 flex-col items-center rounded-lg bg-background/80 px-2 py-1.5 sm:flex-none">
       <span className="text-base font-extrabold leading-none tabular-nums text-foreground">
         {value}
       </span>
@@ -98,6 +115,12 @@ export function DeliveryCountdown({
 
   const timeline = getOrderWorkTimeline(order, now ?? undefined);
   const { phase, displayDate, isInGrace } = timeline;
+
+  // Only while the creator still owes the delivery. This sits in the page
+  // header now rather than inside the upload card, so it is rendered for every
+  // phase — and a cancelled or disputed order keeps the deadlines it had, which
+  // would otherwise be counted down as if someone were still waiting on it.
+  if (order.status && !creatorOwesDelivery(order.status)) return null;
 
   if (phase === "not_started" || phase === "delivered" || !displayDate) {
     return null;
@@ -156,7 +179,10 @@ export function DeliveryCountdown({
               : isInGrace
                 ? "Grace ends"
                 : "Due"}{" "}
-            {formatDeadline(displayDate)}
+            {/* Like the digits, only once mounted: this is formatted in the
+                reader's timezone, which the server cannot know, and rendering
+                it server-side made the two disagree and fail hydration. */}
+            {now ? formatDeadline(displayDate) : "—"}
           </p>
         </div>
       </div>
@@ -166,7 +192,7 @@ export function DeliveryCountdown({
           Overdue
         </span>
       ) : now ? (
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
           {(() => {
             const p = partsUntil(new Date(displayDate), now);
             return (
@@ -181,13 +207,78 @@ export function DeliveryCountdown({
         </div>
       ) : (
         // Pre-mount placeholder, so the box does not resize on hydration.
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
           <Unit value="--" label="days" />
           <Unit value="--" label="hrs" />
           <Unit value="--" label="min" />
           <Unit value="--" label="sec" />
         </div>
       )}
+    </div>
+  );
+}
+
+/** The two most useful units, largest first — short enough for a list row. */
+function compactRemaining(target: Date, now: Date): string {
+  const { days, hours, minutes, seconds } = partsUntil(target, now);
+  if (days > 0) return `${days}d ${pad(hours)}h ${pad(minutes)}m`;
+  if (hours > 0) return `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
+  return `${pad(minutes)}m ${pad(seconds)}s`;
+}
+
+/**
+ * The same clock as {@link DeliveryCountdown}, sized for an order list row.
+ *
+ * Renders `fallback` — whatever the row showed before — until it is mounted
+ * and only while a deadline is actually running. Deciding that on the server
+ * would be guesswork: the phase depends on the current time, so the row would
+ * be built one way in the HTML and another in the browser, and React would
+ * throw the list away and rebuild it.
+ */
+export function DeliveryCountdownInline({
+  order,
+  fallback,
+  align = "end",
+}: Readonly<{
+  order: DeliveryTimelineInput;
+  fallback: ReactNode;
+  align?: "start" | "end";
+}>) {
+  const second = useSyncExternalStore(
+    subscribeToSeconds,
+    currentSecond,
+    noSecond,
+  );
+  const now = second === 0 ? null : new Date(second * 1000);
+
+  const { phase, displayDate, isInGrace } = getOrderWorkTimeline(
+    order,
+    now ?? undefined,
+  );
+
+  const running = phase === "promised" || phase === "grace";
+  if (!now || !displayDate || !running) return <>{fallback}</>;
+  if (order.status && !creatorOwesDelivery(order.status))
+    return <>{fallback}</>;
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-col",
+        align === "end" ? "items-end text-right" : "items-start",
+      )}
+    >
+      <span
+        className={cn(
+          "text-sm font-bold leading-snug tabular-nums",
+          isInGrace ? "text-amber-600 dark:text-amber-400" : "text-foreground",
+        )}
+      >
+        {compactRemaining(new Date(displayDate), now)}
+      </span>
+      <span className="text-[11px] font-medium text-muted-foreground">
+        {isInGrace ? "Grace ends in" : "Left to deliver"}
+      </span>
     </div>
   );
 }

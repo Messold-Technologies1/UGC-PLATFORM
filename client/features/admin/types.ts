@@ -490,8 +490,15 @@ export interface AdminOrdersQueryDto {
    */
   statuses?: string;
   /**
-   * When true, list only orders currently in the delivery grace period
-   * (due date passed, grace deadline not yet reached, still undelivered).
+   * When true, list only orders whose promised due date falls on today (IST)
+   * with the delivery still owed. A date, not a countdown: an order due at
+   * 1:19pm is due today for the whole of today.
+   */
+  dueToday?: boolean;
+  /**
+   * When true, list only orders currently in the delivery grace period: today
+   * (IST) is after the promised due date and on or before the grace deadline,
+   * with the delivery still owed.
    */
   inGracePeriod?: boolean;
   /**
@@ -587,12 +594,14 @@ export interface AdminOrdersListResponseDto {
    * status filter and pagination), so tab badges are always accurate.
    */
   statusCounts: Record<string, number>;
+  /** Orders due today (IST) with the delivery still owed. */
+  dueTodayCount: number;
   /**
    * Orders currently in the delivery grace window. Independent of the active
    * status tab so the Grace Period badge stays accurate.
    */
   gracePeriodCount: number;
-  /** Orders past their grace deadline with the delivery still owed. */
+  /** Orders whose grace deadline date is already past, delivery still owed. */
   overdueCount: number;
   /** Orders waiting on the brand to ship the physical product. */
   awaitingProductShipmentCount: number;

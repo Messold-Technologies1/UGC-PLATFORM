@@ -95,9 +95,10 @@ describe('OrdersService.listOrdersForAdmin', () => {
           status: expect.objectContaining({
             in: expect.arrayContaining(['REVISION_REQUESTED']),
           }),
-          deliveryDueAt: expect.objectContaining({ lte: expect.any(Date) }),
+          // Day-bounded: strictly before today (IST), grace not yet expired.
+          deliveryDueAt: expect.objectContaining({ lt: expect.any(Date) }),
           deliveryGraceDeadlineAt: expect.objectContaining({
-            gt: expect.any(Date),
+            gte: expect.any(Date),
           }),
         }),
       }),
@@ -108,9 +109,10 @@ describe('OrdersService.listOrdersForAdmin', () => {
           status: expect.objectContaining({
             in: expect.arrayContaining(['REVISION_REQUESTED']),
           }),
-          deliveryDueAt: expect.objectContaining({ lte: expect.any(Date) }),
+          // Day-bounded: strictly before today (IST), grace not yet expired.
+          deliveryDueAt: expect.objectContaining({ lt: expect.any(Date) }),
           deliveryGraceDeadlineAt: expect.objectContaining({
-            gt: expect.any(Date),
+            gte: expect.any(Date),
           }),
         }),
       }),
@@ -194,7 +196,7 @@ describe('OrdersService.listOrdersForAdmin', () => {
         in: expect.arrayContaining(['REVISION_REQUESTED']),
       }),
       deliveryGraceDeadlineAt: expect.objectContaining({
-        lte: expect.any(Date),
+        lt: expect.any(Date),
       }),
     });
     expect(count).toHaveBeenCalledWith(
@@ -221,8 +223,57 @@ describe('OrdersService.listOrdersForAdmin', () => {
     await service.listOrdersForAdmin({ overdue: true, inGracePeriod: true });
 
     expect(findMany.mock.calls[0][0].where.deliveryGraceDeadlineAt).toEqual({
-      lte: expect.any(Date),
+      lt: expect.any(Date),
     });
+  });
+
+  it("filters the list to today's due date when dueToday is set", async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ dueToday: true, page: 1, limit: 20 });
+
+    const expectedWhere = expect.objectContaining({
+      status: expect.objectContaining({
+        in: expect.arrayContaining(['REVISION_REQUESTED']),
+      }),
+      // A whole IST day, half-open: no grace clause, because an order due
+      // today cannot also be past a grace deadline two days later.
+      deliveryDueAt: expect.objectContaining({
+        gte: expect.any(Date),
+        lt: expect.any(Date),
+      }),
+    });
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany.mock.calls[0][0].where).not.toHaveProperty(
+      'deliveryGraceDeadlineAt',
+    );
+  });
+
+  it('spans exactly 24h of due dates for the Due Today window', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ dueToday: true });
+
+    const { gte, lt } = findMany.mock.calls[0][0].where.deliveryDueAt as {
+      gte: Date;
+      lt: Date;
+    };
+    expect(lt.getTime() - gte.getTime()).toBe(86_400_000);
+  });
+
+  it('answers the narrower question when dueToday and inGracePeriod collide', async () => {
+    // They cannot both match one order, but a caller asking for both should
+    // get the later stage rather than whichever branch happens to come first.
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ dueToday: true, inGracePeriod: true });
+
+    expect(findMany.mock.calls[0][0].where).toHaveProperty('deliveryDueAt.gte');
   });
 
   it("filters to briefs awaiting the brand's shipment when asked", async () => {

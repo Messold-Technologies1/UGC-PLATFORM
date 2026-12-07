@@ -32,6 +32,12 @@ export interface DeliveryTimeline {
   targetAt: string | null;
   label: string;
   daysRemaining: number | null;
+  /**
+   * Ready-made phrasing for `daysRemaining`, so the three places that render
+   * it cannot drift apart — and so "0 days left" can never reach a screen.
+   * Null when there is nothing to count down to.
+   */
+  remainingLabel: string | null;
   displayDate: string | null;
   displayDateLabel: string;
   isInGrace: boolean;
@@ -43,37 +49,87 @@ function addCalendarDays(date: Date, days: number): Date {
   return result;
 }
 
-function daysBetween(from: Date, to: Date): number {
-  const ms = to.getTime() - from.getTime();
-  if (Number.isNaN(ms)) return 0;
-  return Math.max(0, Math.ceil(ms / 86_400_000));
+/** The IST calendar date an instant falls on, as YYYY-MM-DD. */
+function kolkataIsoDate(at: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
 }
 
+/**
+ * Midnight IST at the start of the calendar day an instant falls on.
+ *
+ * Mirrors `kolkataDayStart` in the server's delivery-deadline.util, because
+ * these two have to agree: the server decides which stage an order is counted
+ * under, this decides what the row says about it. IST has no daylight saving,
+ * so the fixed offset is exact for every date.
+ */
+export function kolkataDayStart(at: Date): Date {
+  return new Date(`${kolkataIsoDate(at)}T00:00:00+05:30`);
+}
+
+/** Whole IST calendar days from `from` to `to`, never negative. */
+function calendarDaysBetween(from: Date, to: Date): number {
+  const ms = kolkataDayStart(to).getTime() - kolkataDayStart(from).getTime();
+  if (Number.isNaN(ms)) return 0;
+  return Math.max(0, Math.round(ms / 86_400_000));
+}
+
+function remainingLabelFor(days: number, inGrace: boolean): string {
+  if (inGrace) {
+    return days === 0
+      ? "Grace ends today"
+      : `Grace: ${days} day${days === 1 ? "" : "s"} left`;
+  }
+  return days === 0 ? "Due today" : `${days} day${days === 1 ? "" : "s"} left`;
+}
+
+/**
+ * Which phase an order's delivery clock is in, cut at IST calendar days.
+ *
+ * Days, not instants, and that distinction is the whole function. Compared
+ * against `now`, an order due at 03:27 was "promised" until 03:27 and "in
+ * grace" for the rest of the SAME date — the date every surface around it
+ * (this row's own Due Date column, the order timeline, the creator's
+ * countdown) was still calling its due date. An admin filtering the list by
+ * "Due Today" got rows back stamped "IN GRACE", because the server picked the
+ * stage by date while this picked the label by clock time.
+ *
+ * A creator keeps the whole of the due date, and the whole of the grace
+ * deadline's date after it. The phase changes overnight, never mid-afternoon.
+ */
 function timelineFromDueAndGrace(
   dueAt: Date,
   graceEnd: Date,
   now: Date,
 ): DeliveryTimeline {
-  const nowMs = now.getTime();
+  const today = kolkataDayStart(now).getTime();
 
-  if (nowMs < dueAt.getTime()) {
+  if (today <= kolkataDayStart(dueAt).getTime()) {
+    const days = calendarDaysBetween(now, dueAt);
     return {
       phase: "promised",
       targetAt: dueAt.toISOString(),
       label: "Due date",
-      daysRemaining: daysBetween(now, dueAt),
+      daysRemaining: days,
+      remainingLabel: remainingLabelFor(days, false),
       displayDate: dueAt.toISOString(),
       displayDateLabel: "Due date",
       isInGrace: false,
     };
   }
 
-  if (nowMs < graceEnd.getTime()) {
+  if (today <= kolkataDayStart(graceEnd).getTime()) {
+    const days = calendarDaysBetween(now, graceEnd);
     return {
       phase: "grace",
       targetAt: graceEnd.toISOString(),
       label: "Grace period ends",
-      daysRemaining: daysBetween(now, graceEnd),
+      daysRemaining: days,
+      remainingLabel: remainingLabelFor(days, true),
       displayDate: graceEnd.toISOString(),
       displayDateLabel: "Grace period ends",
       isInGrace: true,
@@ -85,6 +141,7 @@ function timelineFromDueAndGrace(
     targetAt: graceEnd.toISOString(),
     label: "Overdue",
     daysRemaining: 0,
+    remainingLabel: null,
     displayDate: graceEnd.toISOString(),
     displayDateLabel: "Overdue",
     isInGrace: false,
@@ -118,6 +175,7 @@ export function getDeliveryTimeline(
       targetAt: null,
       label: "Delivered",
       daysRemaining: null,
+      remainingLabel: null,
       displayDate: order.deliveredAt,
       displayDateLabel: "Delivered",
       isInGrace: false,
@@ -135,6 +193,7 @@ export function getDeliveryTimeline(
       targetAt: null,
       label: "Not started",
       daysRemaining: null,
+      remainingLabel: null,
       displayDate: null,
       displayDateLabel: `Delivery in ${days} day${days === 1 ? "" : "s"}`,
       isInGrace: false,
@@ -190,6 +249,7 @@ export function getOrderWorkTimeline(
         targetAt: null,
         label: "Not started",
         daysRemaining: null,
+        remainingLabel: null,
         displayDate: null,
         displayDateLabel: `Revision in ${REVISION_DELIVERY_DAYS} days`,
         isInGrace: false,

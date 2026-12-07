@@ -185,10 +185,14 @@ function CreatorOrdersListInner() {
                   STATUS_COLORS[order.status as string] ||
                   "bg-muted text-muted-foreground";
 
+                // Only BRIEF_ACCEPTED: at PRODUCT_SHIPPED the brand has
+                // dispatched, so "Awaiting Shipment" is no longer true — and
+                // with a Product Shipped tab it would put a row under a tab
+                // that contradicts its own badge. The status label is right
+                // from there on.
                 if (
                   order.requiresPhysicalProductShipment &&
-                  (order.status === "BRIEF_ACCEPTED" ||
-                    order.status === "PRODUCT_SHIPPED")
+                  order.status === "BRIEF_ACCEPTED"
                 ) {
                   badgeLabel = "Awaiting Shipment";
                   badgeColor =

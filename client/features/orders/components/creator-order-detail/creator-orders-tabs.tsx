@@ -19,9 +19,22 @@ import type { CreatorOrderListItem } from "../../api/get-creator-orders";
  * can only be asked for on something already delivered, so reading the tabs
  * left to right now follows the order rather than jumping back a step.
  *
- * The `id`s are deliberately unchanged. They are the `?tab=` value in the URL
- * and the `data-tour` hook the onboarding tour targets, so renaming them would
- * break shared links and silently detach the tour.
+ * Shipping is two stages, not one, because two different people act: the brand
+ * marks the product shipped, and then the creator confirms they have it. The
+ * server enforces that order — PRODUCT_SHIPPED is only reachable from
+ * BRIEF_ACCEPTED, PRODUCT_RECEIVED only from PRODUCT_SHIPPED — and confirming
+ * receipt is what starts the delivery clock, so an order sitting in Product
+ * Shipped is waiting on the creator in a way one in Brief Accepted is not.
+ * Folding all three into one tab hid that.
+ *
+ * The labels are the ones STATUS_LABELS already uses for these statuses, so
+ * the tab and the badge on the row inside it say the same words.
+ *
+ * Existing `id`s are deliberately unchanged. They are the `?tab=` value in the
+ * URL and the `data-tour` hook the onboarding tour targets, so renaming them
+ * would break shared links and silently detach the tour. Note that `active`
+ * now holds only BRIEF_ACCEPTED: an old `?tab=active` link still opens, and
+ * shows the first of the three stages it used to show.
  */
 export const TAB_DEFINITIONS = [
   { id: "all", label: "All Orders", statuses: [] },
@@ -33,7 +46,17 @@ export const TAB_DEFINITIONS = [
   {
     id: "active",
     label: "Brief Accepted",
-    statuses: ["BRIEF_ACCEPTED", "PRODUCT_SHIPPED", "PRODUCT_RECEIVED"],
+    statuses: ["BRIEF_ACCEPTED"],
+  },
+  {
+    id: "shipped",
+    label: "Product Shipped",
+    statuses: ["PRODUCT_SHIPPED"],
+  },
+  {
+    id: "received",
+    label: "Product Received",
+    statuses: ["PRODUCT_RECEIVED"],
   },
   {
     id: "delivered",

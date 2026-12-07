@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { AlertTriangle, Clock3 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  creatorOwesDelivery,
   getOrderWorkTimeline,
   type DeliveryTimelineInput,
 } from "../lib/delivery-timeline";
@@ -59,7 +60,7 @@ function partsUntil(target: Date, now: Date) {
 
 function Unit({ value, label }: Readonly<{ value: string; label: string }>) {
   return (
-    <div className="flex min-w-[2.75rem] flex-col items-center rounded-lg bg-background/80 px-2 py-1.5">
+    <div className="flex min-w-[2.75rem] flex-1 flex-col items-center rounded-lg bg-background/80 px-2 py-1.5 sm:flex-none">
       <span className="text-base font-extrabold leading-none tabular-nums text-foreground">
         {value}
       </span>
@@ -98,6 +99,12 @@ export function DeliveryCountdown({
 
   const timeline = getOrderWorkTimeline(order, now ?? undefined);
   const { phase, displayDate, isInGrace } = timeline;
+
+  // Only while the creator still owes the delivery. This sits in the page
+  // header now rather than inside the upload card, so it is rendered for every
+  // phase — and a cancelled or disputed order keeps the deadlines it had, which
+  // would otherwise be counted down as if someone were still waiting on it.
+  if (order.status && !creatorOwesDelivery(order.status)) return null;
 
   if (phase === "not_started" || phase === "delivered" || !displayDate) {
     return null;
@@ -156,7 +163,10 @@ export function DeliveryCountdown({
               : isInGrace
                 ? "Grace ends"
                 : "Due"}{" "}
-            {formatDeadline(displayDate)}
+            {/* Like the digits, only once mounted: this is formatted in the
+                reader's timezone, which the server cannot know, and rendering
+                it server-side made the two disagree and fail hydration. */}
+            {now ? formatDeadline(displayDate) : "—"}
           </p>
         </div>
       </div>
@@ -166,7 +176,7 @@ export function DeliveryCountdown({
           Overdue
         </span>
       ) : now ? (
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
           {(() => {
             const p = partsUntil(new Date(displayDate), now);
             return (
@@ -181,7 +191,7 @@ export function DeliveryCountdown({
         </div>
       ) : (
         // Pre-mount placeholder, so the box does not resize on hydration.
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
           <Unit value="--" label="days" />
           <Unit value="--" label="hrs" />
           <Unit value="--" label="min" />

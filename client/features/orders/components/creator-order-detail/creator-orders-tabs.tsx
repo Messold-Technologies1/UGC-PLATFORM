@@ -5,32 +5,50 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CreatorOrderListItem } from "../../api/get-creator-orders";
 
+/**
+ * The creator's order tabs, in the order an order passes through them.
+ *
+ * Labels name the stage an order is AT, matching the journey on the order
+ * page itself — "Brief Received" is the same step that page calls Brief
+ * Received, and "Brief Accepted" the same one it calls Create Content via the
+ * acceptance that starts it. "New Requests" and "Active" described how the
+ * work felt rather than where it had got to, and neither word appeared
+ * anywhere else in the product.
+ *
+ * Revisions sits after Delivered because that is when it happens: a revision
+ * can only be asked for on something already delivered, so reading the tabs
+ * left to right now follows the order rather than jumping back a step.
+ *
+ * The `id`s are deliberately unchanged. They are the `?tab=` value in the URL
+ * and the `data-tour` hook the onboarding tour targets, so renaming them would
+ * break shared links and silently detach the tour.
+ */
 export const TAB_DEFINITIONS = [
   { id: "all", label: "All Orders", statuses: [] },
-  { 
-    id: "new", 
-    label: "New Requests", 
-    statuses: ["BRIEF_SUBMISSION_PENDING", "BRIEF_SUBMITTED"] 
+  {
+    id: "new",
+    label: "Brief Received",
+    statuses: ["BRIEF_SUBMISSION_PENDING", "BRIEF_SUBMITTED"],
   },
   {
     id: "active",
-    label: "Active",
+    label: "Brief Accepted",
     statuses: ["BRIEF_ACCEPTED", "PRODUCT_SHIPPED", "PRODUCT_RECEIVED"],
   },
-  { 
-    id: "revisions", 
-    label: "Revisions", 
-    statuses: ["REVISION_REQUESTED"] 
+  {
+    id: "delivered",
+    label: "Delivered",
+    statuses: ["DELIVERED", "REVISION_SUBMITTED"],
   },
-  { 
-    id: "delivered", 
-    label: "Delivered", 
-    statuses: ["DELIVERED", "REVISION_SUBMITTED"] 
+  {
+    id: "revisions",
+    label: "Revisions",
+    statuses: ["REVISION_REQUESTED"],
   },
   {
     id: "completed",
     label: "Completed",
-    statuses: ["ACCEPTED", "CREATOR_PAYMENT_DONE"]
+    statuses: ["ACCEPTED", "CREATOR_PAYMENT_DONE"],
   },
   {
     id: "dispute",
@@ -40,7 +58,7 @@ export const TAB_DEFINITIONS = [
   {
     id: "cancelled",
     label: "Cancelled",
-    statuses: ["REJECTED", "REFUNDED", "CANCELLED_CREDITED"]
+    statuses: ["REJECTED", "REFUNDED", "CANCELLED_CREDITED"],
   },
 ];
 
@@ -122,14 +140,26 @@ export function CreatorOrdersTabs({
     };
   }, [updateNavArrows]);
 
+  // Keep the selected tab on screen. The strip scrolls sideways on a phone and
+  // these labels name a stage rather than abbreviating it, so landing on
+  // ?tab=revisions could otherwise leave the only highlighted tab off the
+  // right-hand edge, with nothing to say which list was being shown.
+  useEffect(() => {
+    scrollRef.current
+      ?.querySelector(`[data-tour="creator-orders-tab-${activeTab}"]`)
+      ?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [activeTab]);
+
   const dynamicTabs = useMemo(() => {
     return TAB_DEFINITIONS.map((tab) => {
       let count = 0;
       if (tab.id === "all") {
         count = totalCount ?? allItems.length;
       } else if (tab.id === "new") {
-        count = allItems.filter((item) =>
-          Boolean(item.order.hasBrief) && tab.statuses.includes(item.order.status as string)
+        count = allItems.filter(
+          (item) =>
+            Boolean(item.order.hasBrief) &&
+            tab.statuses.includes(item.order.status as string),
         ).length;
       } else {
         count = allItems.filter((item) =>
@@ -151,7 +181,7 @@ export function CreatorOrdersTabs({
         <div
           className={cn(
             "absolute left-0 top-0 bottom-0 w-16 bg-gradient-to-r from-background via-background/95 to-transparent z-10 flex items-center pl-1 pb-3 transition-opacity duration-200 pointer-events-none",
-            navArrows.left ? "opacity-100" : "opacity-0"
+            navArrows.left ? "opacity-100" : "opacity-0",
           )}
         >
           <button
@@ -200,7 +230,7 @@ export function CreatorOrdersTabs({
         <div
           className={cn(
             "absolute right-0 top-0 bottom-0 w-16 bg-gradient-to-l from-background via-background/95 to-transparent z-10 flex items-center justify-end pr-1 pb-3 transition-opacity duration-200 pointer-events-none",
-            navArrows.right ? "opacity-100" : "opacity-0"
+            navArrows.right ? "opacity-100" : "opacity-0",
           )}
         >
           <button

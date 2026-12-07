@@ -261,7 +261,7 @@ function CreatorOrdersListInner() {
                                   variant="secondary"
                                   className="bg-[#4318FF]/10 text-[#4318FF] hover:bg-[#4318FF]/10 text-[11px] px-2.5 py-0.5 rounded-full font-semibold border-0 shrink-0"
                                 >
-                                  New Request
+                                  Brief Received
                                 </Badge>
                               )}
                             </div>
@@ -326,7 +326,7 @@ function CreatorOrdersListInner() {
                                 variant="secondary"
                                 className="bg-[#4318FF]/10 text-[#4318FF] hover:bg-[#4318FF]/10 text-[11px] px-2.5 py-0.5 rounded-full font-semibold border-0 shrink-0"
                               >
-                                New Request
+                                Brief Received
                               </Badge>
                             )}
                           </div>

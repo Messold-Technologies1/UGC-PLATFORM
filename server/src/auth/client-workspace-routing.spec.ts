@@ -1,6 +1,7 @@
 import {
   pathAfterWorkspaceSelection,
   postAuthContinuePath,
+  resolveLandingWorkspacePath,
   resolvePostAuthRedirectPath,
   stripOnboardingFromHref,
 } from '../../../client/features/auth/lib/post-auth-destination';
@@ -92,9 +93,10 @@ describe('Client workspace routing helpers', () => {
       hasBrandProfile: true,
     });
 
-    // CREATOR_FALLBACK is the account page, not orders.
+    // CREATOR_FALLBACK is the orders page: a callback into another
+    // workspace's namespace is not honoured, so the creator lands home.
     expect(pathAfterWorkspaceSelection(user, 'CREATOR', '/brand/orders/42')).toBe(
-      '/creator/account',
+      '/creator/orders',
     );
     expect(pathAfterWorkspaceSelection(user, 'BRAND', '/creator/jobs/42')).toBe(
       '/brand/creators',
@@ -142,14 +144,14 @@ describe('Client workspace routing helpers', () => {
       });
     });
 
-    it('sends approved but incomplete creators to profile settings', () => {
+    it('lets approved creators through even with an incomplete profile', () => {
       withOnboardingMode(undefined, () => {
         const user = createUser({
           creatorApprovalStatus: 'APPROVED',
           creatorProfileComplete: false,
         });
 
-        expect(resolveCreatorOnboardingPath(user)).toBe('/creator/settings/profile');
+        expect(resolveCreatorOnboardingPath(user)).toBeNull();
       });
     });
   });
@@ -181,6 +183,48 @@ describe('Client workspace routing helpers', () => {
       });
     });
 
+    /**
+     * SELF_COMPLETED is the creator's side of "sent for admin approval": they
+     * have finished the profile, and it sits until an admin sends it to the
+     * review queue. Approval is blocked while the status is SELF_COMPLETED, so
+     * from the creator's chair it is indistinguishable from awaiting review —
+     * and it must not open the workspace, which is what it would do if it fell
+     * through the ladder.
+     */
+    it('sends creators awaiting admin approval to under-review', () => {
+      withOnboardingMode('profile_first', () => {
+        const user = createUser({
+          creatorApprovalStatus: 'SELF_COMPLETED',
+          creatorProfileComplete: true,
+        });
+
+        expect(resolveCreatorOnboardingPath(user)).toBe('/creator/under-review');
+        expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/under-review');
+        expect(resolvePostAuthRedirectPath(user, null)).toBe('/creator/under-review');
+      });
+    });
+
+    /**
+     * Approval is the end of the ladder: an approved creator goes to their
+     * orders whether or not every profile field is filled in. The gaps are
+     * caught where they matter, by the per-order completion gate, not by
+     * keeping the creator out of the list of orders they were approved for.
+     */
+    it('sends every approved creator to orders, complete profile or not', () => {
+      withOnboardingMode('profile_first', () => {
+        for (const complete of [true, false]) {
+          const user = createUser({
+            creatorApprovalStatus: 'APPROVED',
+            creatorProfileComplete: complete,
+          });
+
+          expect(resolveCreatorOnboardingPath(user)).toBeNull();
+          expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/orders');
+          expect(resolvePostAuthRedirectPath(user, null)).toBe('/creator/orders');
+        }
+      });
+    });
+
     it('lets approved complete creators into the workspace', () => {
       withOnboardingMode('profile_first', () => {
         const user = createUser({
@@ -189,7 +233,7 @@ describe('Client workspace routing helpers', () => {
         });
 
         expect(resolveCreatorOnboardingPath(user)).toBeNull();
-        expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/account');
+        expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/orders');
       });
     });
 
@@ -217,7 +261,9 @@ describe('Client workspace routing helpers', () => {
           primaryRole: 'BRAND',
           hasBrandProfile: true,
           hasCreatorProfile: true,
-          creatorApprovalStatus: 'APPROVED',
+          // A state that still redirects, so this stays a test of the
+          // callback namespace rule rather than of the approval ladder.
+          creatorApprovalStatus: 'PENDING',
           creatorProfileComplete: false,
         });
 
@@ -228,6 +274,135 @@ describe('Client workspace routing helpers', () => {
           resolveImmediatePostAuthPath(user, '/creator/settings/profile'),
         ).toBe('/creator/settings/profile');
       });
+    });
+  });
+
+  /**
+   * `resolveLandingWorkspacePath` answers a different question from the ones
+   * above: not "where did this sign-in want to go" but "this tab was closed
+   * and reopened at `/` — where does this person work?". It is called from the
+   * server, by app/(main)/page.tsx and the session-restore route, and it gets
+   * only the fields `/auth/me` returns, never a full AuthUser.
+   *
+   * That is why it has to repeat the onboarding gate rather than lean on the
+   * client-side CreatorOnboardingGuard: the guard would bounce an unfinished
+   * creator off the orders page, but only after the browser had rendered it.
+   */
+  describe('landing path for a reopened tab', () => {
+    it('sends an approved creator to their orders', () => {
+      withOnboardingMode('profile_first', () => {
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'APPROVED',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/orders');
+      });
+    });
+
+    it('keeps an unfinished creator on the step they are on', () => {
+      withOnboardingMode('profile_first', () => {
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'PENDING',
+            creatorProfileComplete: false,
+          }),
+        ).toBe('/creator/settings/profile');
+
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'PENDING',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/under-review');
+
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'WITHDRAWN',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/settings/profile');
+      });
+    });
+
+    it('sends a creator awaiting admin approval to under-review', () => {
+      withOnboardingMode('profile_first', () => {
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'SELF_COMPLETED',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/under-review');
+      });
+    });
+
+    it('sends every approved creator to orders, complete profile or not', () => {
+      withOnboardingMode('profile_first', () => {
+        for (const complete of [true, false]) {
+          expect(
+            resolveLandingWorkspacePath({
+              primaryRole: 'CREATOR',
+              roles: ['CREATOR'],
+              creatorApprovalStatus: 'APPROVED',
+              creatorProfileComplete: complete,
+            }),
+          ).toBe('/creator/orders');
+        }
+      });
+    });
+
+    /**
+     * The landing path and the post-login path have to agree for a creator,
+     * because they are now the same page. If one of the two constants is
+     * changed alone this fails.
+     */
+    it('agrees with the post-login destination for an approved creator', () => {
+      withOnboardingMode('profile_first', () => {
+        const user = createUser({
+          creatorApprovalStatus: 'APPROVED',
+          creatorProfileComplete: true,
+        });
+
+        expect(resolveLandingWorkspacePath(user)).toBe(
+          resolveImmediatePostAuthPath(user, null),
+        );
+      });
+    });
+
+    it('leaves the other workspaces where they were', () => {
+      expect(
+        resolveLandingWorkspacePath({
+          primaryRole: 'BRAND',
+          roles: ['BRAND'],
+        }),
+      ).toBe('/brand/creators');
+      expect(
+        resolveLandingWorkspacePath({
+          primaryRole: 'AGENCY',
+          roles: ['AGENCY'],
+        }),
+      ).toBe('/agency/creators');
+      expect(
+        resolveLandingWorkspacePath({
+          primaryRole: 'ADMIN',
+          roles: ['ADMIN'],
+        }),
+      ).toBe('/admin/creators');
+    });
+
+    it('leaves a visitor with no workspace on the public page', () => {
+      expect(resolveLandingWorkspacePath(null)).toBeNull();
+      expect(resolveLandingWorkspacePath({ primaryRole: null, roles: [] })).toBeNull();
     });
   });
 });

@@ -2,9 +2,7 @@ import type { AuthUser } from "@/features/auth/hooks/use-me-query";
 import { getCreatorOnboardingMode } from "./creator-onboarding-mode";
 
 function isCreatorWorkspaceUser(user: AuthUser): boolean {
-  return (
-    user.primaryRole === "CREATOR" || user.roles.includes("CREATOR")
-  );
+  return user.primaryRole === "CREATOR" || user.roles.includes("CREATOR");
 }
 
 function callbackTargetsCreatorWorkspace(callbackUrl?: string | null): boolean {
@@ -43,8 +41,34 @@ export function resolveCreatorOnboardingPath(
     return null;
   }
 
-  const status = user.creatorApprovalStatus;
-  const complete = user.creatorProfileComplete === true;
+  return creatorOnboardingPathForStatus(
+    user.creatorApprovalStatus,
+    user.creatorProfileComplete === true,
+  );
+}
+
+/**
+ * The same ladder, asked of an approval status rather than a user.
+ *
+ * Approval is the end of it: once a creator is APPROVED they go to the
+ * workspace whether or not every profile field is filled in. An approved
+ * creator with gaps is not blocked from looking at their orders — they are
+ * stopped at the point it matters, by the per-order completion gate at
+ * /creator/orders/[orderId]/complete-profile, which names what is missing.
+ * Sending them to the profile editor instead meant an approved creator could
+ * not reach the orders they had been approved to work on.
+ *
+ * Split out so the landing resolver — which decides where a reopened tab goes
+ * and never has an `AuthUser`, only the handful of fields `/auth/me` returns —
+ * can ask the identical question. It matters that it is identical: the landing
+ * path and the post-login path now both point at the orders page, so a creator
+ * still filling in their profile has to be turned back by the same rule on
+ * both routes or the two will answer differently.
+ */
+export function creatorOnboardingPathForStatus(
+  status: string | null | undefined,
+  complete: boolean,
+): string | null {
   const mode = getCreatorOnboardingMode();
 
   if (mode === "profile_first") {
@@ -60,9 +84,6 @@ export function resolveCreatorOnboardingPath(
     if ((status === "PENDING" || status === "SELF_COMPLETED") && complete) {
       return "/creator/under-review";
     }
-    if (status === "APPROVED" && !complete) {
-      return "/creator/settings/profile";
-    }
     return null;
   }
 
@@ -70,9 +91,6 @@ export function resolveCreatorOnboardingPath(
     return "/creator/under-review";
   }
   if (status === "WITHDRAWN") {
-    return "/creator/settings/profile";
-  }
-  if (status === "APPROVED" && !complete) {
     return "/creator/settings/profile";
   }
 

@@ -62,7 +62,9 @@ function formatDeadlineDate(value?: string | null) {
   });
 }
 
-function OrderDeadlinePanel({ order }: Readonly<{ order: OrderDetailsPublic }>) {
+function OrderDeadlinePanel({
+  order,
+}: Readonly<{ order: OrderDetailsPublic }>) {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -87,11 +89,7 @@ function OrderDeadlinePanel({ order }: Readonly<{ order: OrderDetailsPublic }>) 
   const isGrace = timeline.phase === "grace";
   const isOverdue = timeline.phase === "overdue";
   const waitingToStart = timeline.phase === "not_started";
-  const remaining = timeline.daysRemaining;
-  const remainingLabel =
-    remaining == null
-      ? null
-      : `${remaining} day${remaining === 1 ? "" : "s"} left`;
+  const remainingLabel = timeline.remainingLabel;
 
   return (
     <div
@@ -189,8 +187,7 @@ export function OrderSummaryCard({
       : "Promo discount applied";
   const canCancelOrder = CANCELLABLE_STATUSES.has(order.status);
   const showDeadline =
-    Boolean(order.briefAcceptedAt) ||
-    BRIEF_ACCEPTED_OR_LATER.has(order.status);
+    Boolean(order.briefAcceptedAt) || BRIEF_ACCEPTED_OR_LATER.has(order.status);
   const hasAddOns = order.addOnsSnapshot.length > 0;
   const firstOrderFreeDiscount =
     order.isFreeOrder && checkoutGrossAmount > 0 ? checkoutGrossAmount : 0;
@@ -206,9 +203,7 @@ export function OrderSummaryCard({
       <div className="px-6 pt-5 pb-3">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0">
-            <h3 className="text-lg font-bold text-foreground">
-              Order Summary
-            </h3>
+            <h3 className="text-lg font-bold text-foreground">Order Summary</h3>
             <p className="mt-1 text-sm text-muted-foreground">
               A complete view of your order pricing, discounts, and payments.
             </p>
@@ -240,9 +235,7 @@ export function OrderSummaryCard({
               </Avatar>
 
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground">
-                  Creator
-                </p>
+                <p className="text-sm font-semibold text-foreground">Creator</p>
                 {creator.city ? (
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {creator.city}
@@ -267,7 +260,12 @@ export function OrderSummaryCard({
                 className="h-9 rounded-xl px-4 text-sm font-semibold"
                 asChild
               >
-                <Link href={remapBuyerHref(`/brand/creators?creatorId=${creator.id}`, workspaceBase)}>
+                <Link
+                  href={remapBuyerHref(
+                    `/brand/creators?creatorId=${creator.id}`,
+                    workspaceBase,
+                  )}
+                >
                   View Profile
                 </Link>
               </Button>
@@ -374,7 +372,11 @@ export function OrderSummaryCard({
                     </div>
                   </div>
                   <span className="text-sm font-semibold text-emerald-600 tabular-nums dark:text-emerald-300">
-                    -{formatMoney(couponDiscount || firstOrderFreeDiscount, order.currency)}
+                    -
+                    {formatMoney(
+                      couponDiscount || firstOrderFreeDiscount,
+                      order.currency,
+                    )}
                   </span>
                 </div>
               ) : null}
@@ -434,8 +436,8 @@ export function OrderSummaryCard({
                   Payment is held securely
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Your payment stays protected while the order is in progress and
-                  remains secure throughout the review process.
+                  Your payment stays protected while the order is in progress
+                  and remains secure throughout the review process.
                 </p>
               </div>
             </div>
@@ -446,8 +448,8 @@ export function OrderSummaryCard({
                   Need to cancel this order?
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  You can cancel before the creator accepts. Any amount
-                  paid will be refunded.
+                  You can cancel before the creator accepts. Any amount paid
+                  will be refunded.
                 </p>
 
                 <Button

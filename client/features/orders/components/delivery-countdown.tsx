@@ -5,8 +5,10 @@ import { AlertTriangle, Clock3 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   creatorOwesDelivery,
+  getDeliveryUrgency,
   getOrderWorkTimeline,
   type DeliveryTimelineInput,
+  type DeliveryUrgency,
 } from "../lib/delivery-timeline";
 
 /**
@@ -46,6 +48,54 @@ function currentSecond() {
 /** No clock on the server. */
 function noSecond() {
   return 0;
+}
+
+/**
+ * One palette per urgency, read by both countdowns.
+ *
+ * Green while there is room, amber inside the last day, red once the promised
+ * deadline has passed — grace is already late, so it does not get the gentler
+ * colour. Past grace stays red and swaps the digits for a flat "Overdue",
+ * because there is nothing left to count down to.
+ */
+const TONE = {
+  steady: {
+    box: "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30",
+    icon: "text-emerald-500",
+    heading: "text-emerald-900 dark:text-emerald-300",
+    chip: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300",
+  },
+  urgent: {
+    box: "border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/30",
+    icon: "text-amber-500",
+    heading: "text-amber-900 dark:text-amber-300",
+    chip: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300",
+  },
+  grace: {
+    box: "border-red-200 bg-red-50/70 dark:border-red-900/50 dark:bg-red-950/30",
+    icon: "text-red-500",
+    heading: "text-red-900 dark:text-red-300",
+    chip: "border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300",
+  },
+  overdue: {
+    box: "border-red-200 bg-red-50/70 dark:border-red-900/50 dark:bg-red-950/30",
+    icon: "text-red-500",
+    heading: "text-red-900 dark:text-red-300",
+    chip: "border-red-300 bg-red-100 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300",
+  },
+} as const satisfies Record<DeliveryUrgency, Record<string, string>>;
+
+function headingFor(tone: DeliveryUrgency) {
+  if (tone === "overdue") return "Past grace period";
+  if (tone === "grace") return "Grace period ends in";
+  return "Time left to deliver";
+}
+
+/** The same wording, cut to fit a list row. */
+function captionFor(tone: DeliveryUrgency) {
+  if (tone === "overdue") return "Grace period ended";
+  if (tone === "grace") return "Grace ends in";
+  return "Left to deliver";
 }
 
 function pad(value: number) {
@@ -114,7 +164,7 @@ export function DeliveryCountdown({
   const now = second === 0 ? null : new Date(second * 1000);
 
   const timeline = getOrderWorkTimeline(order, now ?? undefined);
-  const { phase, displayDate, isInGrace } = timeline;
+  const { phase, displayDate } = timeline;
 
   // Only while the creator still owes the delivery. This sits in the page
   // header now rather than inside the upload card, so it is rendered for every
@@ -126,57 +176,36 @@ export function DeliveryCountdown({
     return null;
   }
 
-  const tone = phase === "overdue" ? "overdue" : isInGrace ? "grace" : "active";
-
-  const caption =
-    tone === "overdue"
-      ? "Past grace period"
-      : tone === "grace"
-        ? "Grace period ends in"
-        : "Time left to deliver";
+  // Before mount there is no clock, so no honest urgency either: the box opens
+  // in its calm colour and takes the real one on the first tick, the same way
+  // the digits arrive.
+  const tone = now ? getDeliveryUrgency(timeline, now) : "steady";
+  const styles = TONE[tone];
 
   return (
     <div
       className={cn(
         "flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between",
-        tone === "overdue"
-          ? "border-red-200 bg-red-50/70 dark:border-red-900/50 dark:bg-red-950/30"
-          : tone === "grace"
-            ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/30"
-            : "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30",
+        styles.box,
         className,
       )}
     >
       <div className="flex items-center gap-2.5">
         {tone === "overdue" ? (
-          <AlertTriangle className="size-4 shrink-0 text-red-500" />
+          <AlertTriangle className={cn("size-4 shrink-0", styles.icon)} />
         ) : (
-          <Clock3
-            className={cn(
-              "size-4 shrink-0",
-              tone === "grace" ? "text-amber-500" : "text-emerald-500",
-            )}
-          />
+          <Clock3 className={cn("size-4 shrink-0", styles.icon)} />
         )}
         <div>
-          <p
-            className={cn(
-              "text-sm font-semibold",
-              tone === "overdue"
-                ? "text-red-900 dark:text-red-300"
-                : tone === "grace"
-                  ? "text-amber-900 dark:text-amber-300"
-                  : "text-emerald-900 dark:text-emerald-300",
-            )}
-          >
-            {caption}
+          <p className={cn("text-sm font-semibold", styles.heading)}>
+            {headingFor(tone)}
           </p>
           <p className="text-xs text-muted-foreground">
             {/* Past grace, `displayDate` is the grace deadline, not the
                 promised one — so it must not be captioned "Due". */}
             {tone === "overdue"
               ? "Grace ended"
-              : isInGrace
+              : tone === "grace"
                 ? "Grace ends"
                 : "Due"}{" "}
             {/* Like the digits, only once mounted: this is formatted in the
@@ -229,11 +258,17 @@ function compactRemaining(target: Date, now: Date): string {
 /**
  * The same clock as {@link DeliveryCountdown}, sized for an order list row.
  *
+ * Rendered as a tinted pill rather than plain text, because in a row it is
+ * competing with the brand, the package, the payout and a status badge — the
+ * one number a creator scans the list for should not be the quietest thing on
+ * the line. It carries the same colour the header box would, so a row the
+ * creator is late on reads red at a glance.
+ *
  * Renders `fallback` — whatever the row showed before — until it is mounted
- * and only while a deadline is actually running. Deciding that on the server
- * would be guesswork: the phase depends on the current time, so the row would
- * be built one way in the HTML and another in the browser, and React would
- * throw the list away and rebuild it.
+ * and only while the order actually has a delivery clock. Deciding that on the
+ * server would be guesswork: the phase depends on the current time, so the row
+ * would be built one way in the HTML and another in the browser, and React
+ * would throw the list away and rebuild it.
  */
 export function DeliveryCountdownInline({
   order,
@@ -251,15 +286,19 @@ export function DeliveryCountdownInline({
   );
   const now = second === 0 ? null : new Date(second * 1000);
 
-  const { phase, displayDate, isInGrace } = getOrderWorkTimeline(
-    order,
-    now ?? undefined,
-  );
+  const timeline = getOrderWorkTimeline(order, now ?? undefined);
+  const { phase, displayDate } = timeline;
 
-  const running = phase === "promised" || phase === "grace";
-  if (!now || !displayDate || !running) return <>{fallback}</>;
+  // "overdue" joins the running phases here: the row has to say so in its own
+  // colour, and the plain grey text it used to fall back to did not.
+  const hasClock =
+    phase === "promised" || phase === "grace" || phase === "overdue";
+  if (!now || !displayDate || !hasClock) return <>{fallback}</>;
   if (order.status && !creatorOwesDelivery(order.status))
     return <>{fallback}</>;
+
+  const tone = getDeliveryUrgency(timeline, now);
+  const styles = TONE[tone];
 
   return (
     <div
@@ -270,14 +309,23 @@ export function DeliveryCountdownInline({
     >
       <span
         className={cn(
-          "text-sm font-bold leading-snug tabular-nums",
-          isInGrace ? "text-amber-600 dark:text-amber-400" : "text-foreground",
+          "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1",
+          styles.chip,
         )}
       >
-        {compactRemaining(new Date(displayDate), now)}
+        {tone === "overdue" ? (
+          <AlertTriangle className="size-3.5 shrink-0" />
+        ) : (
+          <Clock3 className="size-3.5 shrink-0" />
+        )}
+        <span className="text-sm font-bold leading-none tabular-nums">
+          {tone === "overdue"
+            ? "Overdue"
+            : compactRemaining(new Date(displayDate), now)}
+        </span>
       </span>
-      <span className="text-[11px] font-medium text-muted-foreground">
-        {isInGrace ? "Grace ends in" : "Left to deliver"}
+      <span className="mt-1 text-[11px] font-medium text-muted-foreground">
+        {captionFor(tone)}
       </span>
     </div>
   );

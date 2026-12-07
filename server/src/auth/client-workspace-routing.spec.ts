@@ -183,6 +183,43 @@ describe('Client workspace routing helpers', () => {
       });
     });
 
+    /**
+     * SELF_COMPLETED is the creator's side of "sent for admin approval": they
+     * have finished the profile, and it sits until an admin sends it to the
+     * review queue. Approval is blocked while the status is SELF_COMPLETED, so
+     * from the creator's chair it is indistinguishable from awaiting review —
+     * and it must not open the workspace, which is what it would do if it fell
+     * through the ladder.
+     */
+    it('sends creators awaiting admin approval to under-review', () => {
+      withOnboardingMode('profile_first', () => {
+        const user = createUser({
+          creatorApprovalStatus: 'SELF_COMPLETED',
+          creatorProfileComplete: true,
+        });
+
+        expect(resolveCreatorOnboardingPath(user)).toBe('/creator/under-review');
+        expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/under-review');
+        expect(resolvePostAuthRedirectPath(user, null)).toBe('/creator/under-review');
+      });
+    });
+
+    it('keeps approved creators on the profile until it is complete', () => {
+      withOnboardingMode('profile_first', () => {
+        const user = createUser({
+          creatorApprovalStatus: 'APPROVED',
+          creatorProfileComplete: false,
+        });
+
+        expect(resolveImmediatePostAuthPath(user, null)).toBe(
+          '/creator/settings/profile',
+        );
+        expect(resolvePostAuthRedirectPath(user, null)).toBe(
+          '/creator/settings/profile',
+        );
+      });
+    });
+
     it('lets approved complete creators into the workspace', () => {
       withOnboardingMode('profile_first', () => {
         const user = createUser({
@@ -284,6 +321,32 @@ describe('Client workspace routing helpers', () => {
             roles: ['CREATOR'],
             creatorApprovalStatus: 'WITHDRAWN',
             creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/settings/profile');
+      });
+    });
+
+    it('sends a creator awaiting admin approval to under-review', () => {
+      withOnboardingMode('profile_first', () => {
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'SELF_COMPLETED',
+            creatorProfileComplete: true,
+          }),
+        ).toBe('/creator/under-review');
+      });
+    });
+
+    it('keeps an approved creator on the profile until it is complete', () => {
+      withOnboardingMode('profile_first', () => {
+        expect(
+          resolveLandingWorkspacePath({
+            primaryRole: 'CREATOR',
+            roles: ['CREATOR'],
+            creatorApprovalStatus: 'APPROVED',
+            creatorProfileComplete: false,
           }),
         ).toBe('/creator/settings/profile');
       });

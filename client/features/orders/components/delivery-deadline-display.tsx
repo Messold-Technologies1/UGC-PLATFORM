@@ -35,9 +35,7 @@ export function DeliveryDeadlineDisplay({
   const timeline = useMemo(() => getOrderWorkTimeline(order), [order]);
 
   if (timeline.phase === "not_started") {
-    return (
-      <span className={className}>{timeline.displayDateLabel}</span>
-    );
+    return <span className={className}>{timeline.displayDateLabel}</span>;
   }
 
   if (timeline.phase === "delivered") {
@@ -65,22 +63,21 @@ export function DeliveryDeadlineDisplay({
           dateLabel
         )}
       </span>
-      {showBadge && remaining !== null && timeline.phase !== "overdue" && (
+      {showBadge && timeline.remainingLabel && timeline.phase !== "overdue" && (
         <Badge
           variant="secondary"
           className={cn(
             "text-[10px] font-bold px-2 py-0.5 rounded-full border-0",
             timeline.isInGrace
               ? "bg-amber-500/10 text-amber-600"
-              : remaining <= 3
+              : (remaining ?? 0) <= 3
                 ? "bg-red-500/10 text-red-600"
-                : remaining <= 7
+                : (remaining ?? 0) <= 7
                   ? "bg-amber-500/10 text-amber-600"
                   : "bg-emerald-500/10 text-emerald-600",
           )}
         >
-          {timeline.isInGrace ? "Grace: " : ""}
-          {remaining} day{remaining !== 1 ? "s" : ""} left
+          {timeline.remainingLabel}
         </Badge>
       )}
     </div>
@@ -134,7 +131,11 @@ export function getDeliveryDeadlineCardMeta(
   const timeline = getOrderWorkTimeline(order);
   const date = formatDate(timeline.displayDate);
 
-  if (order.status === "COMPLETED" || order.status === "ACCEPTED" || order.status === "CREATOR_PAYMENT_DONE") {
+  if (
+    order.status === "COMPLETED" ||
+    order.status === "ACCEPTED" ||
+    order.status === "CREATOR_PAYMENT_DONE"
+  ) {
     return {
       value:
         formatDate(order.acceptedAt) ??
@@ -195,12 +196,10 @@ export function getDeliveryDeadlineCardMeta(
     };
   }
 
-  if (
-    order.status === "DELIVERED" ||
-    order.status === "REVISION_SUBMITTED"
-  ) {
+  if (order.status === "DELIVERED" || order.status === "REVISION_SUBMITTED") {
     return {
-      value: formatDate(order.deliveredAt) ?? formatDate(order.updatedAt) ?? "—",
+      value:
+        formatDate(order.deliveredAt) ?? formatDate(order.updatedAt) ?? "—",
       label: "Delivered on",
       showBadge: false,
     };

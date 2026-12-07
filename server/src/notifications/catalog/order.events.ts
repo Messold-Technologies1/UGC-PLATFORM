@@ -597,6 +597,7 @@ export const orderEvents = defineEvents({
         },
       });
       if (!order) return null;
+      // The same window `inGracePeriodWhere` counts, cut at the same instants.
       const now = new Date();
       return (
         CREATOR_OWES_DELIVERY_STATUSES.includes(order.status) &&

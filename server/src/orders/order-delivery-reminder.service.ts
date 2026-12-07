@@ -11,7 +11,7 @@ import {
   CREATOR_OWES_DELIVERY_STATUSES,
   deliveryReminderKeyForDaysUntil,
   inGracePeriodWhere,
-  kolkataCalendarDaysUntil,
+  calendarDaysUntil,
 } from './delivery-deadline.util';
 
 /** Orders handled per run. Generous — a reminder is one enqueue, not a send. */
@@ -19,7 +19,7 @@ const REMINDER_MAX_PER_RUN = 500;
 /**
  * How far ahead to scan for approaching deadlines. Three days comfortably
  * covers the two-day reminder: the exact day is decided by
- * {@link kolkataCalendarDaysUntil}, this only bounds the query.
+ * {@link calendarDaysUntil}, this only bounds the query.
  */
 const SCAN_HORIZON_DAYS = 3;
 
@@ -87,7 +87,7 @@ export class OrderDeliveryReminderService {
     for (const order of upcoming) {
       if (!order.deliveryDueAt) continue;
       const key = deliveryReminderKeyForDaysUntil(
-        kolkataCalendarDaysUntil(order.deliveryDueAt, now),
+        calendarDaysUntil(order.deliveryDueAt, now),
       );
       if (!key) continue;
       await this.events.emit(key, {

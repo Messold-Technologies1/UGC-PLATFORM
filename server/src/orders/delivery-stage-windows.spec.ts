@@ -3,31 +3,34 @@ import {
   dueTodayWhere,
   inGracePeriodWhere,
   isOverdueWhere,
-  kolkataDayStart,
+  dayStart,
 } from './delivery-deadline.util';
 
 /**
  * Due Today / Grace Period / Overdue, as an admin reads them off the sidebar.
  *
- * These used to be cut against `now`, which split a date down the middle: an
- * order due at 1:19pm IST was "due today" in the morning and "in grace" in the
- * afternoon, on the one date every surface — the list's Due Date column, the
- * order timeline, the creator's own countdown — was labelling as its due date.
- * The same applied at the far end, where an order lost the afternoon of the
- * grace date it had been promised.
+ * Cut at the deadline instants, because a deadline is a moment: an order due
+ * at 1:19pm is in its grace period from 1:19pm, and the row on screen says so.
+ * "Today" is still a calendar question, so Due Today is bounded above by the
+ * end of the IST day — but below by `now`, so an order leaves the tab the
+ * moment its deadline passes instead of lingering there contradicting its own
+ * row.
  *
- * They are cut at IST midnight now, so an order changes stage overnight and
- * the stage always agrees with the date on screen.
+ * The three windows must partition the timeline: the sidebar badges are
+ * independent counts, so an overlap would double-count an order and show it
+ * under two stages at once.
  */
 describe('delivery stage windows', () => {
-  /** The half-open {gte, lt} bound a window puts on one date column. */
-  type DateBound = { gte?: Date; lt?: Date };
+  /** The bound a window puts on one date column. */
+  type DateBound = { gte?: Date; gt?: Date; lte?: Date; lt?: Date };
 
   const boundOf = (clause: unknown): DateBound =>
     clause && typeof clause === 'object' ? (clause as DateBound) : {};
 
   const within = (bound: DateBound, value: Date): boolean => {
     if (bound.gte && value < bound.gte) return false;
+    if (bound.gt && value <= bound.gt) return false;
+    if (bound.lte && value > bound.lte) return false;
     if (bound.lt && value >= bound.lt) return false;
     return true;
   };
@@ -59,40 +62,42 @@ describe('delivery stage windows', () => {
     return (hits[0] as string) ?? 'none';
   };
 
-  // The order that prompted this: due 05 Dec 1:19pm, grace 07 Dec 1:19pm.
+  // The order that prompted this: due 05 Dec 12:00, grace 07 Dec 12:00.
   const dueAt = istNoon('2026-12-05');
   const graceAt = istNoon('2026-12-07');
 
-  it('reads as due today for the whole of the due date', () => {
-    for (const at of ['00:00:01', '09:00:00', '13:19:00', '23:59:59']) {
+  it('reads as due today from midnight until the deadline passes', () => {
+    for (const at of ['00:00:01', '09:00:00', '11:59:59']) {
       expect(stageOf(new Date(`2026-12-05T${at}+05:30`), dueAt, graceAt)).toBe(
         'dueToday',
       );
     }
   });
 
-  it('moves to grace at IST midnight, not when the due time passes', () => {
-    // 1:19pm on the due date was the old cut-over. It must not be one now.
-    expect(stageOf(new Date('2026-12-05T13:20:00+05:30'), dueAt, graceAt)).toBe(
-      'dueToday',
+  it('moves to grace when the due time passes, not at midnight', () => {
+    expect(stageOf(new Date('2026-12-05T12:00:01+05:30'), dueAt, graceAt)).toBe(
+      'grace',
     );
-    expect(stageOf(new Date('2026-12-06T00:00:01+05:30'), dueAt, graceAt)).toBe(
+    expect(stageOf(new Date('2026-12-05T23:59:59+05:30'), dueAt, graceAt)).toBe(
       'grace',
     );
   });
 
-  it('keeps the whole of the grace deadline date in grace', () => {
-    // "today <= grace date" — an order whose grace runs out at 1:19pm today is
-    // still in grace at 11pm, not already overdue.
-    for (const at of ['00:00:01', '13:20:00', '23:59:59']) {
-      expect(stageOf(new Date(`2026-12-07T${at}+05:30`), dueAt, graceAt)).toBe(
-        'grace',
-      );
+  it('gives the deadline instant itself to grace, and only to grace', () => {
+    // Both windows touch this instant. Exactly one may claim it, and it is the
+    // one the creator-facing timeline picks: at the deadline, grace has begun.
+    expect(stageOf(dueAt, dueAt, graceAt)).toBe('grace');
+    expect(stageOf(graceAt, dueAt, graceAt)).toBe('overdue');
+  });
+
+  it('stays in grace until the grace deadline passes', () => {
+    for (const at of ['2026-12-06T09:00:00', '2026-12-07T11:59:59']) {
+      expect(stageOf(new Date(`${at}+05:30`), dueAt, graceAt)).toBe('grace');
     }
   });
 
-  it('turns overdue the day after the grace date', () => {
-    expect(stageOf(new Date('2026-12-08T00:00:01+05:30'), dueAt, graceAt)).toBe(
+  it('turns overdue the moment grace runs out', () => {
+    expect(stageOf(new Date('2026-12-07T12:00:01+05:30'), dueAt, graceAt)).toBe(
       'overdue',
     );
     expect(stageOf(new Date('2027-01-20T09:00:00+05:30'), dueAt, graceAt)).toBe(
@@ -106,27 +111,35 @@ describe('delivery stage windows', () => {
     );
   });
 
-  it('never puts one order in two stages, on any day around the deadlines', () => {
-    // The partition is the whole point: the sidebar badges are independent
-    // counts, so an overlap would both double-count an order and show it under
-    // two stages at once.
+  it('never puts one order in two stages, at any moment around the deadlines', () => {
     for (let day = 1; day <= 12; day += 1) {
       const date = `2026-12-${String(day).padStart(2, '0')}`;
-      for (const at of ['00:00:00', '13:19:00', '23:59:59']) {
+      for (const at of ['00:00:00', '11:59:59', '12:00:00', '23:59:59']) {
         const stage = stageOf(new Date(`${date}T${at}+05:30`), dueAt, graceAt);
-        expect(stage).not.toMatch(/^AMBIGUOUS/);
+        expect({ at: `${date}T${at}`, stage }).not.toEqual({
+          at: `${date}T${at}`,
+          stage: expect.stringMatching(/^AMBIGUOUS/),
+        });
       }
     }
   });
 
-  it('anchors the day boundary to IST, not to the server clock', () => {
-    // 20:00 UTC on 6 Dec is already 01:30 IST on 7 Dec. A UTC-based boundary
-    // would still call it the 6th and report the order one stage behind what
-    // the page is rendering.
-    expect(
-      kolkataDayStart(new Date('2026-12-06T20:00:00Z')).toISOString(),
-    ).toBe(new Date('2026-12-07T00:00:00+05:30').toISOString());
-    expect(stageOf(new Date('2026-12-06T20:00:00Z'), dueAt, graceAt)).toBe(
+  it('anchors "today" to IST, not to the server clock', () => {
+    // 20:00 UTC on 6 Dec is already 01:30 IST on 7 Dec. Only the upper bound
+    // of Due Today is a calendar edge, and it has to be India's midnight: a
+    // UTC-based one would hold an order in the tab past the date it shows.
+    expect(dayStart(new Date('2026-12-06T20:00:00Z')).toISOString()).toBe(
+      new Date('2026-12-07T00:00:00+05:30').toISOString(),
+    );
+
+    const dueLate = istNoon('2026-12-07');
+    const graceLate = istNoon('2026-12-09');
+    // 01:30 IST on the 7th: the deadline is later that same IST day.
+    expect(stageOf(new Date('2026-12-06T20:00:00Z'), dueLate, graceLate)).toBe(
+      'dueToday',
+    );
+    // 18:40 UTC is 00:10 IST on the 8th — a new IST day, so no longer today.
+    expect(stageOf(new Date('2026-12-07T18:40:00Z'), dueLate, graceLate)).toBe(
       'grace',
     );
   });

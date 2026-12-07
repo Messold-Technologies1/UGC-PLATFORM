@@ -242,7 +242,7 @@ export function getOrderWorkTimeline(
     if (!dueAt) {
       return {
         phase: "not_started",
-          label: "Not started",
+        label: "Not started",
         daysRemaining: null,
         remainingLabel: null,
         displayDate: null,
@@ -259,4 +259,32 @@ export function getOrderWorkTimeline(
   }
 
   return getDeliveryTimeline(order, now);
+}
+
+/**
+ * How loudly a running delivery clock should read.
+ *
+ * Separate from `phase` because it is a presentation rule, not a stage: the
+ * server knows nothing about it and no filter cuts on it. It exists so the
+ * header countdown and the list-row countdown cannot drift apart — one rule,
+ * read by both.
+ */
+export type DeliveryUrgency = "steady" | "urgent" | "grace" | "overdue";
+
+/** The last day before the deadline, where the clock turns amber. */
+export const URGENT_WITHIN_MS = 86_400_000;
+
+export function getDeliveryUrgency(
+  timeline: DeliveryTimeline,
+  now: Date = new Date(),
+): DeliveryUrgency {
+  if (timeline.phase === "overdue") return "overdue";
+  // Past the promised deadline the order is late, whatever grace is left for
+  // it — so grace is red, not a softer amber.
+  if (timeline.phase === "grace") return "grace";
+  if (timeline.phase === "promised" && timeline.displayDate) {
+    const msLeft = new Date(timeline.displayDate).getTime() - now.getTime();
+    return msLeft <= URGENT_WITHIN_MS ? "urgent" : "steady";
+  }
+  return "steady";
 }

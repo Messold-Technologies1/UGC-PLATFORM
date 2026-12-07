@@ -28,6 +28,13 @@ export type ServerAuthUser = {
   email: string;
   roles?: ServerWorkspaceRole[];
   primaryRole?: ServerWorkspaceRole | null;
+  /**
+   * Creator onboarding state, as `/auth/me` returns it for a creator. Read by
+   * resolveLandingWorkspacePath, which has to know whether a creator may be
+   * sent to the orders page or still owes a profile.
+   */
+  creatorApprovalStatus?: string | null;
+  creatorProfileComplete?: boolean;
 };
 
 type MeResponse = {

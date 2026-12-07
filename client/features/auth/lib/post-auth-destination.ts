@@ -1,10 +1,17 @@
 import type { AuthUser, WorkspaceRole } from "../hooks/use-me-query";
-import { resolveCreatorOnboardingPath } from "./resolve-creator-onboarding-path";
+import {
+  creatorOnboardingPathForStatus,
+  resolveCreatorOnboardingPath,
+} from "./resolve-creator-onboarding-path";
 import { canUseWorkspaceRole } from "./workspace-defaulting";
 
 export type PostAuthRole = "creator" | "brand" | "agency" | "admin";
 
-const CREATOR_FALLBACK = "/creator/account";
+// Orders is the creator's home. It is the screen they open the product to
+// look at — what has come in, what is due, what is late — so both signing in
+// and reopening a tab land there, and the account page is somewhere they go
+// deliberately rather than somewhere they are put.
+const CREATOR_FALLBACK = "/creator/orders";
 const BRAND_FALLBACK = "/brand/creators";
 const AGENCY_FALLBACK = "/agency/creators";
 const ADMIN_FALLBACK = "/admin";
@@ -14,21 +21,30 @@ const ADMIN_FALLBACK = "/admin";
  *
  * Kept separate from the post-login fallbacks above on purpose. Signing in is
  * an action with a destination in mind — often a callbackUrl — while reopening
- * the tab is "take me back to what I do here", and the two answers differ for
- * creators (the profile they are still filling in, rather than the account
- * page) and for admins (the creator queue they actually work from, rather than
- * the admin index). Sharing one constant would have made changing either one
- * silently change the other.
+ * the tab is "take me back to what I do here". The two answers still differ
+ * for admins (the creator queue they actually work from, rather than the admin
+ * index); they agree for creators, and sharing one constant would have made
+ * changing either one silently change the other.
  */
-const LANDING_CREATOR = "/creator/settings/profile";
+const LANDING_CREATOR = "/creator/orders";
 const LANDING_BRAND = "/brand/creators";
 const LANDING_AGENCY = "/agency/creators";
 const LANDING_ADMIN = "/admin/creators";
 
-/** Minimal identity used to pick a workspace home after login / session restore. */
+/**
+ * Minimal identity used to pick a workspace home after login / session restore.
+ *
+ * The two creator fields are the ones `/auth/me` returns alongside the roles.
+ * They are here because the creator landing path is now the orders page, which
+ * a creator who has not finished onboarding may not use: without them this
+ * would send them there and let the client-side guard bounce them back, which
+ * is a visible flash of the wrong screen on every cold open.
+ */
 export type LandingWorkspaceUser = {
   primaryRole?: string | null;
   roles?: readonly string[] | null;
+  creatorApprovalStatus?: string | null;
+  creatorProfileComplete?: boolean | null;
 };
 
 function canUseLandingRole(
@@ -40,30 +56,41 @@ function canUseLandingRole(
   return role === "BRAND" || role === "CREATOR" || role === "ADMIN";
 }
 
-function landingPathForRole(role: string | null | undefined): string | null {
+function landingPathForRole(
+  role: string | null | undefined,
+  user: LandingWorkspaceUser,
+): string | null {
   if (role === "ADMIN") return LANDING_ADMIN;
   if (role === "AGENCY") return LANDING_AGENCY;
   if (role === "BRAND") return LANDING_BRAND;
-  if (role === "CREATOR") return LANDING_CREATOR;
+  if (role === "CREATOR") {
+    return (
+      creatorOnboardingPathForStatus(
+        user.creatorApprovalStatus,
+        user.creatorProfileComplete === true,
+      ) ?? LANDING_CREATOR
+    );
+  }
   return null;
 }
 
 /**
- * Brand and agency → browse creators, creator → their profile, admin → the
- * creator queue. Returns null for a session with no workspace role, which is
- * how the caller knows to leave the visitor on the public page.
+ * Brand and agency → browse creators, creator → their orders, admin → the
+ * creator queue. A creator still in onboarding goes to the step they are on
+ * instead. Returns null for a session with no workspace role, which is how the
+ * caller knows to leave the visitor on the public page.
  */
 export function resolveLandingWorkspacePath(
   user: LandingWorkspaceUser | null | undefined,
 ): string | null {
   if (!user) return null;
   if (canUseLandingRole(user, user.primaryRole)) {
-    return landingPathForRole(user.primaryRole);
+    return landingPathForRole(user.primaryRole, user);
   }
   const fallbackRole = (user.roles ?? []).find((role) =>
     canUseLandingRole(user, role),
   );
-  return fallbackRole ? landingPathForRole(fallbackRole) : null;
+  return fallbackRole ? landingPathForRole(fallbackRole, user) : null;
 }
 
 /** Paths where post-login should return the user (public browsing, not workspace). */
@@ -106,7 +133,10 @@ export function resolvePostAuthRedirectPath(
   ]);
 
   if (role === "CREATOR") {
-    const creatorOnboardingPath = resolveCreatorOnboardingPath(user, callbackUrl);
+    const creatorOnboardingPath = resolveCreatorOnboardingPath(
+      user,
+      callbackUrl,
+    );
     if (creatorOnboardingPath) {
       return creatorOnboardingPath;
     }
@@ -171,7 +201,7 @@ export function postAuthDestinationForRole(
   if (role === "agency" && path.startsWith("/agency")) return callbackUrl;
   if (role === "brand" && path.startsWith("/brand")) return callbackUrl;
   if (role === "creator" && path.startsWith("/creator")) return callbackUrl;
-  
+
   if (role === "admin") return ADMIN_FALLBACK;
   if (role === "creator") return CREATOR_FALLBACK;
   return role === "agency" ? AGENCY_FALLBACK : BRAND_FALLBACK;

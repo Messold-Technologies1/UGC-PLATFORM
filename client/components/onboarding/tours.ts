@@ -438,19 +438,28 @@ const CREATOR_ROUTES: TourRoute[] = [
         },
         {
           icon: "✨",
-          title: "New Requests",
+          title: "Brief Received",
           content:
-            "Incoming briefs from brands land here. Review requirements and accept or decline each request.",
+            "Incoming briefs from brands land here. Review requirements and accept or decline each one.",
           selector: CREATOR_ORDERS_TAB.new,
           side: "bottom-left",
         },
         {
           icon: "🎬",
-          title: "Active",
+          title: "Brief Accepted",
           content:
-            "Orders you're working on right now — from product receipt through content creation.",
+            "Briefs you've accepted and are working on — from product receipt through content creation.",
           selector: CREATOR_ORDERS_TAB.active,
           side: "bottom-left",
+        },
+        {
+          icon: "📤",
+          title: "Delivered",
+          content: "Content you've submitted and is waiting for brand review.",
+          selector: CREATOR_ORDERS_TAB.delivered,
+          side: "bottom-left",
+          pointerPadding: 10,
+          pointerRadius: 12,
         },
         {
           icon: "🔄",
@@ -458,15 +467,6 @@ const CREATOR_ROUTES: TourRoute[] = [
           content:
             "When a brand asks for changes, those orders appear here until you resubmit.",
           selector: CREATOR_ORDERS_TAB.revisions,
-          side: "bottom-left",
-          pointerPadding: 10,
-          pointerRadius: 12,
-        },
-        {
-          icon: "📤",
-          title: "Delivered",
-          content: "Content you've submitted and is waiting for brand review.",
-          selector: CREATOR_ORDERS_TAB.delivered,
           side: "bottom-left",
           pointerPadding: 10,
           pointerRadius: 12,

@@ -9,7 +9,11 @@ import {
   STATUS_LABELS,
   STATUS_TAB_GROUPS,
 } from "@/features/orders/constants";
-import { getOrderWorkTimeline } from "@/features/orders/lib/delivery-timeline";
+import {
+  creatorOwesDelivery,
+  getOrderWorkTimeline,
+  getPromisedDeliveryDueAt,
+} from "@/features/orders/lib/delivery-timeline";
 import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
 
 interface OrderRowProps extends AdminOrderListItemDto {
@@ -107,17 +111,36 @@ export default function OrderRow({
   // grace on 2 December read "30 November / OVERDUE": the right verdict
   // against the wrong deadline, and it made the grace window look like it had
   // never happened.
-  const dueAt = workTimeline.displayDate
-    ? new Date(workTimeline.displayDate)
-    : null;
+  //
+  // Only an order the creator still owes gets stage language. The timeline
+  // reads the two deadlines whatever state the order is in, so a cancelled or
+  // disputed order whose grace date had simply gone by rendered a red
+  // "OVERDUE" — against a deadline nobody was working to, and under a stage
+  // filter that counted it nowhere. Past that point the due date is history,
+  // so it is shown plainly: the promised date, not the grace deadline the
+  // overdue phase points at.
+  const owesDelivery = creatorOwesDelivery(order.status);
+  const stageOver =
+    !owesDelivery &&
+    workTimeline.phase !== "delivered" &&
+    workTimeline.phase !== "not_started";
+
+  const dueAt = stageOver
+    ? getPromisedDeliveryDueAt(order)
+    : workTimeline.displayDate
+      ? new Date(workTimeline.displayDate)
+      : null;
   let dueDateLabel: string | null = "Due";
   if (workTimeline.phase === "delivered") dueDateLabel = "Delivered";
   else if (workTimeline.phase === "not_started") dueDateLabel = null;
+  else if (stageOver) dueDateLabel = "Due date";
   else if (workTimeline.isInGrace) dueDateLabel = "In grace";
   else if (workTimeline.phase === "overdue") dueDateLabel = "Overdue";
 
   let dueDateClass = "text-foreground";
-  if (workTimeline.isInGrace) {
+  if (stageOver) {
+    dueDateClass = "text-muted-foreground";
+  } else if (workTimeline.isInGrace) {
     dueDateClass = "text-amber-600 dark:text-amber-400";
   } else if (workTimeline.phase === "overdue") {
     dueDateClass = "text-destructive";

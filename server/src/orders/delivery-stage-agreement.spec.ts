@@ -1,10 +1,12 @@
 import { type Prisma } from '@prisma/client';
 import {
+  CREATOR_OWES_DELIVERY_STATUSES,
   dueTodayWhere,
   inGracePeriodWhere,
   isOverdueWhere,
 } from './delivery-deadline.util';
 import {
+  CREATOR_OWES_DELIVERY_STATUSES as CLIENT_CREATOR_OWES_DELIVERY_STATUSES,
   getOrderWorkTimeline,
   type DeliveryTimelineInput,
 } from '../../../client/features/orders/lib/delivery-timeline';
@@ -117,6 +119,62 @@ describe('delivery stage: server windows agree with the client timeline', () => 
           at: now.toISOString(),
           stage: expected,
         });
+      }
+    }
+  });
+
+  it('counts the same statuses as owing a delivery', () => {
+    // The client cannot import the Prisma enum, so it keeps its own copy of
+    // this list. If the server adds a status the creator owes delivery on, an
+    // order in it would be counted under a stage while the admin row refused
+    // to label it — the same split this spec exists to prevent.
+    expect([...CLIENT_CREATOR_OWES_DELIVERY_STATUSES].sort()).toEqual(
+      [...CREATOR_OWES_DELIVERY_STATUSES].map(String).sort(),
+    );
+  });
+
+  it('counts down to the end of the phase, not the stored instant', () => {
+    // The brand's banner ticks against `targetAt`. Phases turn over at
+    // midnight IST, so on the due date after 03:27 a target of 03:27 is in the
+    // past: the countdown would read all zeros for the rest of the day while
+    // still captioned "Delivery due in".
+    const now = new Date('2026-12-07T10:00:00+05:30');
+    const { targetAt, phase } = getOrderWorkTimeline(
+      {
+        deliveryDaysSnapshot: 5,
+        deliveryDueAt: dueAt.toISOString(),
+        deliveryGraceDeadlineAt: graceAt.toISOString(),
+        status: 'BRIEF_ACCEPTED',
+      },
+      now,
+    );
+
+    expect(phase).toBe('promised');
+    expect(new Date(targetAt!).getTime()).toBeGreaterThan(now.getTime());
+    // Exactly midnight IST ending the due date, which is when the phase flips.
+    expect(targetAt).toBe(new Date('2026-12-08T00:00:00+05:30').toISOString());
+  });
+
+  it('keeps the countdown ahead of now at every hour of every live phase', () => {
+    for (let day = 5; day <= 9; day += 1) {
+      for (const hour of ['00:30', '03:26', '03:28', '12:00', '23:30']) {
+        const now = new Date(
+          `2026-12-${String(day).padStart(2, '0')}T${hour}:00+05:30`,
+        );
+        const { phase, targetAt } = getOrderWorkTimeline(
+          {
+            deliveryDaysSnapshot: 5,
+            deliveryDueAt: dueAt.toISOString(),
+            deliveryGraceDeadlineAt: graceAt.toISOString(),
+            status: 'BRIEF_ACCEPTED',
+          },
+          now,
+        );
+        if (phase !== 'promised' && phase !== 'grace') continue;
+        expect({
+          at: now.toISOString(),
+          ahead: new Date(targetAt!).getTime() > now.getTime(),
+        }).toEqual({ at: now.toISOString(), ahead: true });
       }
     }
   });

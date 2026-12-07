@@ -8,6 +8,30 @@ export const DELIVERY_GRACE_DAYS = 2;
  */
 export const REVISION_DELIVERY_DAYS = 2;
 
+/**
+ * The statuses where the creator still owes a delivery.
+ *
+ * Mirrors CREATOR_OWES_DELIVERY_STATUSES in the server's delivery-deadline.util
+ * — the set its stage filters count. Outside it the delivery clock has stopped:
+ * a cancelled or disputed order is not "overdue", nobody is waiting on it, and
+ * the server counts it under no stage at all.
+ *
+ * delivery-stage-agreement.spec.ts asserts this list equals the server's.
+ */
+export const CREATOR_OWES_DELIVERY_STATUSES = [
+  "BRIEF_ACCEPTED",
+  "PRODUCT_SHIPPED",
+  "PRODUCT_RECEIVED",
+  "REVISION_REQUESTED",
+] as const;
+
+export function creatorOwesDelivery(status?: string | null): boolean {
+  return (
+    !!status &&
+    (CREATOR_OWES_DELIVERY_STATUSES as readonly string[]).includes(status)
+  );
+}
+
 export type DeliveryTimelinePhase =
   | "not_started"
   | "promised"
@@ -29,6 +53,14 @@ export interface DeliveryTimelineInput {
 
 export interface DeliveryTimeline {
   phase: DeliveryTimelinePhase;
+  /**
+   * The instant this phase ends, which is what a live countdown counts to.
+   *
+   * Not the stored deadline. Phases turn over at midnight IST, so an order due
+   * at 03:27 is still in its promised window for the rest of that date —
+   * counting to 03:27 would sit at zero for the remaining twenty hours while
+   * the banner still said "Delivery due in".
+   */
   targetAt: string | null;
   label: string;
   daysRemaining: number | null;
@@ -69,6 +101,11 @@ function kolkataIsoDate(at: Date): string {
  */
 export function kolkataDayStart(at: Date): Date {
   return new Date(`${kolkataIsoDate(at)}T00:00:00+05:30`);
+}
+
+/** Midnight IST at the END of the calendar day an instant falls on. */
+function kolkataDayEnd(at: Date): Date {
+  return new Date(kolkataDayStart(at).getTime() + 86_400_000);
 }
 
 /** Whole IST calendar days from `from` to `to`, never negative. */
@@ -112,7 +149,7 @@ function timelineFromDueAndGrace(
     const days = calendarDaysBetween(now, dueAt);
     return {
       phase: "promised",
-      targetAt: dueAt.toISOString(),
+      targetAt: kolkataDayEnd(dueAt).toISOString(),
       label: "Due date",
       daysRemaining: days,
       remainingLabel: remainingLabelFor(days, false),
@@ -126,7 +163,7 @@ function timelineFromDueAndGrace(
     const days = calendarDaysBetween(now, graceEnd);
     return {
       phase: "grace",
-      targetAt: graceEnd.toISOString(),
+      targetAt: kolkataDayEnd(graceEnd).toISOString(),
       label: "Grace period ends",
       daysRemaining: days,
       remainingLabel: remainingLabelFor(days, true),

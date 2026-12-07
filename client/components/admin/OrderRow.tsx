@@ -46,6 +46,20 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+/**
+ * The time of day a deadline falls at.
+ *
+ * Shown because the stage an order sits in turns at that moment, not at
+ * midnight: an order dated today can already be in grace, and without the hour
+ * the row looks like it is contradicting itself.
+ */
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
 export default function OrderRow({
   order,
   creator,
@@ -299,6 +313,9 @@ export default function OrderRow({
           <div className="flex flex-col gap-0.5">
             <span className={`text-sm font-bold ${dueDateClass}`}>
               {formatDate(dueAt.toISOString())}
+            </span>
+            <span className="text-[10px] text-muted-foreground tabular-nums">
+              {formatTime(dueAt.toISOString())}
             </span>
             <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
               {dueDateLabel}

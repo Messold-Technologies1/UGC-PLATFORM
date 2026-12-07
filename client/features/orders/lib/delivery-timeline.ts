@@ -53,15 +53,6 @@ export interface DeliveryTimelineInput {
 
 export interface DeliveryTimeline {
   phase: DeliveryTimelinePhase;
-  /**
-   * The instant this phase ends, which is what a live countdown counts to.
-   *
-   * Not the stored deadline. Phases turn over at midnight IST, so an order due
-   * at 03:27 is still in its promised window for the rest of that date —
-   * counting to 03:27 would sit at zero for the remaining twenty hours while
-   * the banner still said "Delivery due in".
-   */
-  targetAt: string | null;
   label: string;
   daysRemaining: number | null;
   /**
@@ -81,75 +72,47 @@ function addCalendarDays(date: Date, days: number): Date {
   return result;
 }
 
-/** The IST calendar date an instant falls on, as YYYY-MM-DD. */
-function kolkataIsoDate(at: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(at);
-}
-
 /**
- * Midnight IST at the start of the calendar day an instant falls on.
+ * Whole days from `from` to `to`, rounded up, never negative.
  *
- * Mirrors `kolkataDayStart` in the server's delivery-deadline.util, because
- * these two have to agree: the server decides which stage an order is counted
- * under, this decides what the row says about it. IST has no daylight saving,
- * so the fixed offset is exact for every date.
+ * Rounded up so any time still on the clock reads as a day rather than zero:
+ * two hours before the deadline is "1 day left", not "0 days left".
  */
-export function kolkataDayStart(at: Date): Date {
-  return new Date(`${kolkataIsoDate(at)}T00:00:00+05:30`);
-}
-
-/** Midnight IST at the END of the calendar day an instant falls on. */
-function kolkataDayEnd(at: Date): Date {
-  return new Date(kolkataDayStart(at).getTime() + 86_400_000);
-}
-
-/** Whole IST calendar days from `from` to `to`, never negative. */
-function calendarDaysBetween(from: Date, to: Date): number {
-  const ms = kolkataDayStart(to).getTime() - kolkataDayStart(from).getTime();
+function daysBetween(from: Date, to: Date): number {
+  const ms = to.getTime() - from.getTime();
   if (Number.isNaN(ms)) return 0;
-  return Math.max(0, Math.round(ms / 86_400_000));
+  return Math.max(0, Math.ceil(ms / 86_400_000));
 }
 
 function remainingLabelFor(days: number, inGrace: boolean): string {
-  if (inGrace) {
-    return days === 0
-      ? "Grace ends today"
-      : `Grace: ${days} day${days === 1 ? "" : "s"} left`;
-  }
-  return days === 0 ? "Due today" : `${days} day${days === 1 ? "" : "s"} left`;
+  if (days === 0) return inGrace ? "Grace ends today" : "Due today";
+  const plural = `${days} day${days === 1 ? "" : "s"} left`;
+  return inGrace ? `Grace: ${plural}` : plural;
 }
 
 /**
- * Which phase an order's delivery clock is in, cut at IST calendar days.
+ * Which phase an order's delivery clock is in, cut at the deadline instants.
  *
- * Days, not instants, and that distinction is the whole function. Compared
- * against `now`, an order due at 03:27 was "promised" until 03:27 and "in
- * grace" for the rest of the SAME date — the date every surface around it
- * (this row's own Due Date column, the order timeline, the creator's
- * countdown) was still calling its due date. An admin filtering the list by
- * "Due Today" got rows back stamped "IN GRACE", because the server picked the
- * stage by date while this picked the label by clock time.
+ * A deadline is a moment, not a date: an order due at 03:27 is in its grace
+ * period from 03:27, and the row says so. The server's stage windows cut at
+ * the same instants, so the tab an order is counted under and the label its
+ * row carries always agree — see delivery-stage-agreement.spec.ts.
  *
- * A creator keeps the whole of the due date, and the whole of the grace
- * deadline's date after it. The phase changes overnight, never mid-afternoon.
+ * Because the hour matters, every screen that shows a deadline shows the time
+ * alongside the date; a bare date cannot explain why an order due "today" is
+ * already in grace.
  */
 function timelineFromDueAndGrace(
   dueAt: Date,
   graceEnd: Date,
   now: Date,
 ): DeliveryTimeline {
-  const today = kolkataDayStart(now).getTime();
+  const nowMs = now.getTime();
 
-  if (today <= kolkataDayStart(dueAt).getTime()) {
-    const days = calendarDaysBetween(now, dueAt);
+  if (nowMs < dueAt.getTime()) {
+    const days = daysBetween(now, dueAt);
     return {
       phase: "promised",
-      targetAt: kolkataDayEnd(dueAt).toISOString(),
       label: "Due date",
       daysRemaining: days,
       remainingLabel: remainingLabelFor(days, false),
@@ -159,11 +122,10 @@ function timelineFromDueAndGrace(
     };
   }
 
-  if (today <= kolkataDayStart(graceEnd).getTime()) {
-    const days = calendarDaysBetween(now, graceEnd);
+  if (nowMs < graceEnd.getTime()) {
+    const days = daysBetween(now, graceEnd);
     return {
       phase: "grace",
-      targetAt: kolkataDayEnd(graceEnd).toISOString(),
       label: "Grace period ends",
       daysRemaining: days,
       remainingLabel: remainingLabelFor(days, true),
@@ -175,7 +137,6 @@ function timelineFromDueAndGrace(
 
   return {
     phase: "overdue",
-    targetAt: graceEnd.toISOString(),
     label: "Overdue",
     daysRemaining: 0,
     remainingLabel: null,
@@ -209,7 +170,6 @@ export function getDeliveryTimeline(
   if (order.deliveredAt) {
     return {
       phase: "delivered",
-      targetAt: null,
       label: "Delivered",
       daysRemaining: null,
       remainingLabel: null,
@@ -227,7 +187,6 @@ export function getDeliveryTimeline(
     const days = order.deliveryDaysSnapshot;
     return {
       phase: "not_started",
-      targetAt: null,
       label: "Not started",
       daysRemaining: null,
       remainingLabel: null,
@@ -283,8 +242,7 @@ export function getOrderWorkTimeline(
     if (!dueAt) {
       return {
         phase: "not_started",
-        targetAt: null,
-        label: "Not started",
+          label: "Not started",
         daysRemaining: null,
         remainingLabel: null,
         displayDate: null,

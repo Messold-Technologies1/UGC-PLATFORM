@@ -5,7 +5,7 @@ import {
   dueTodayWhere,
   inGracePeriodWhere,
   isOverdueWhere,
-  kolkataDayStart,
+  dayStart,
 } from './delivery-deadline.util';
 
 /**
@@ -17,7 +17,7 @@ import {
  */
 describe('late-delivery filters', () => {
   const now = new Date('2026-12-02T10:00:00.000Z');
-  const dayStart = kolkataDayStart(now);
+  const endOfToday = new Date(dayStart(now).getTime() + 86_400_000);
 
   it('counts an order awaiting a revision as owed by the creator', () => {
     expect(CREATOR_OWES_DELIVERY_STATUSES).toContain(
@@ -48,27 +48,36 @@ describe('late-delivery filters', () => {
     expect(isOverdueWhere(now)).not.toHaveProperty('deliveredAt');
   });
 
-  it('starts the grace window at the IST day AFTER the due date', () => {
+  it('starts the grace window the moment the promised deadline passes', () => {
     const where = inGracePeriodWhere(now);
-    expect(where.deliveryDueAt).toEqual({ lt: dayStart });
-    expect(where.deliveryGraceDeadlineAt).toEqual({ gte: dayStart });
+    expect(where.deliveryDueAt).toEqual({ lte: now });
+    expect(where.deliveryGraceDeadlineAt).toEqual({ gt: now });
   });
 
-  it('puts overdue after the whole of the grace deadline date', () => {
+  it('puts overdue the moment the grace deadline passes', () => {
     const where = isOverdueWhere(now);
-    expect(where.deliveryGraceDeadlineAt).toEqual({ lt: dayStart });
+    expect(where.deliveryGraceDeadlineAt).toEqual({ lte: now });
     // No due-date clause: past the grace deadline implies past the due date,
     // and a second bound would only be a chance to disagree with the first.
     expect(where).not.toHaveProperty('deliveryDueAt');
   });
 
   it('cannot report the same order as both in-grace and overdue', () => {
+    // The two share the boundary instant, and exactly one of them claims it.
     expect(inGracePeriodWhere(now).deliveryGraceDeadlineAt).toEqual({
-      gte: dayStart,
+      gt: now,
     });
     expect(isOverdueWhere(now).deliveryGraceDeadlineAt).toEqual({
-      lt: dayStart,
+      lte: now,
     });
+  });
+
+  it('stops counting an order as due today once its deadline passes', () => {
+    // The lower bound is `now`, not midnight: an order due at 03:27 is in
+    // grace from 03:27, and the row says so. Bounding at midnight would keep
+    // it in this tab for the rest of the day, contradicting its own row.
+    const where = dueTodayWhere(now);
+    expect(where.deliveryDueAt).toEqual({ gt: now, lt: endOfToday });
   });
 
   it('restricts every filter to the same status set', () => {

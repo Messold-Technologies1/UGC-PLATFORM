@@ -1,6 +1,6 @@
 import {
   deliveryReminderKeyForDaysUntil,
-  kolkataCalendarDaysUntil,
+  calendarDaysUntil,
 } from './delivery-deadline.util';
 
 /**
@@ -28,28 +28,28 @@ describe('delivery reminder banding', () => {
     });
   });
 
-  describe('kolkataCalendarDaysUntil', () => {
+  describe('calendarDaysUntil', () => {
     // 2026-10-05 12:00 IST == 2026-10-05 06:30 UTC.
     const now = new Date('2026-10-05T06:30:00Z');
 
     it('counts whole calendar days, not hours', () => {
       // Later the same IST day → today, even 9+ hours ahead.
       expect(
-        kolkataCalendarDaysUntil(new Date('2026-10-05T16:30:00Z'), now),
+        calendarDaysUntil(new Date('2026-10-05T16:30:00Z'), now),
       ).toBe(0);
       // Next IST day → 1, though only ~20 hours away.
       expect(
-        kolkataCalendarDaysUntil(new Date('2026-10-06T02:30:00Z'), now),
+        calendarDaysUntil(new Date('2026-10-06T02:30:00Z'), now),
       ).toBe(1);
       expect(
-        kolkataCalendarDaysUntil(new Date('2026-10-07T12:00:00Z'), now),
+        calendarDaysUntil(new Date('2026-10-07T12:00:00Z'), now),
       ).toBe(2);
     });
 
     it('is negative once the deadline date has passed', () => {
       // 2026-10-04 06:00 UTC is 2026-10-04 11:30 IST — the previous IST day.
       expect(
-        kolkataCalendarDaysUntil(new Date('2026-10-04T06:00:00Z'), now),
+        calendarDaysUntil(new Date('2026-10-04T06:00:00Z'), now),
       ).toBe(-1);
     });
 
@@ -57,7 +57,7 @@ describe('delivery reminder banding', () => {
       // 2026-10-05 20:00 UTC is 2026-10-06 01:30 IST — already tomorrow in IST.
       const lateUtc = new Date('2026-10-05T20:00:00Z');
       expect(
-        kolkataCalendarDaysUntil(new Date('2026-10-06T10:00:00Z'), lateUtc),
+        calendarDaysUntil(new Date('2026-10-06T10:00:00Z'), lateUtc),
       ).toBe(0);
     });
   });

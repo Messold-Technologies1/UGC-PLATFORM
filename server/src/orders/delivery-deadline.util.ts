@@ -108,14 +108,14 @@ export function deliveryReminderKeyForDaysUntil(
  * the result is a day count, not an hours-remaining division: a deadline at
  * 9am and one at 9pm on the same date are both "today".
  */
-export function kolkataCalendarDaysUntil(deadline: Date, now: Date): number {
-  const today = Date.parse(`${kolkataIsoDate(now)}T00:00:00Z`);
-  const due = Date.parse(`${kolkataIsoDate(deadline)}T00:00:00Z`);
+export function calendarDaysUntil(deadline: Date, now: Date): number {
+  const today = Date.parse(`${istDate(now)}T00:00:00Z`);
+  const due = Date.parse(`${istDate(deadline)}T00:00:00Z`);
   return Math.round((due - today) / 86_400_000);
 }
 
 /** The IST calendar date an instant falls on, as YYYY-MM-DD. */
-function kolkataIsoDate(at: Date): string {
+function istDate(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
@@ -125,7 +125,8 @@ function kolkataIsoDate(at: Date): string {
 }
 
 /**
- * Midnight IST at the start of the calendar day an instant falls on.
+ * Midnight IST at the start of the calendar day an instant falls on — the whole
+ * day a deadline belongs to, rather than the moment it was stamped with.
  *
  * The anchor every delivery-stage window below is built from, so the stages
  * answer the question an admin is actually asking — "is this order due TODAY?"
@@ -137,55 +138,52 @@ function kolkataIsoDate(at: Date): string {
  * IST is a fixed +05:30 with no daylight saving, so the offset literal is
  * exact for every date and the next boundary is always 24h later.
  */
-export function kolkataDayStart(at: Date): Date {
-  return new Date(`${kolkataIsoDate(at)}T00:00:00+05:30`);
+export function dayStart(at: Date): Date {
+  return new Date(`${istDate(at)}T00:00:00+05:30`);
 }
 
 const ONE_DAY_MS = 86_400_000;
 
 /**
- * Orders whose promised due date falls on today's IST date, delivery still
- * owed — the last day a creator can deliver without eating into grace.
+ * Orders due later today: the due date falls on today's IST date and the
+ * deadline itself has not passed yet.
+ *
+ * "Today" is a calendar question, so the upper bound is the end of the IST day
+ * — but the lower bound is `now`, not midnight. A deadline is a moment: an
+ * order due at 03:27 has been in its grace period since 03:27, and that is
+ * what its row says. Bounding this at midnight instead would count it here for
+ * the rest of the day, so the tab and the row would contradict each other.
  *
  * Disjoint from {@link inGracePeriodWhere} and {@link isOverdueWhere} by
- * construction: the three windows partition the due-date timeline at IST day
- * boundaries, so no order is ever counted in two stages at once.
+ * construction: the three windows partition the timeline at `now` and at the
+ * grace deadline, so no order is ever counted in two stages at once.
  */
 export function dueTodayWhere(now: Date = new Date()): Prisma.OrderWhereInput {
-  const dayStart = kolkataDayStart(now);
+  const endOfToday = new Date(dayStart(now).getTime() + ONE_DAY_MS);
   return {
     status: { in: CREATOR_OWES_DELIVERY_STATUSES },
-    deliveryDueAt: {
-      gte: dayStart,
-      lt: new Date(dayStart.getTime() + ONE_DAY_MS),
-    },
+    // `gt`, not `gte`: at the deadline instant itself the order has reached
+    // its deadline and grace begins, which is where the client cuts too.
+    // `gte` would let both windows claim that one instant.
+    deliveryDueAt: { gt: now, lt: endOfToday },
   };
 }
 
 /**
- * Orders past the promised due DATE but still inside the grace window, with
- * the delivery still owed: today is after the due date and on or before the
- * grace deadline's date.
+ * Orders past the promised deadline but still inside the grace window, with
+ * the delivery still owed.
  *
- * Bounded by IST day, not by the deadline instants. Against `now`, an order
- * due today at 1:19pm entered grace at 1:19pm — on the date the admin list and
- * the creator's own countdown both still label as its due date — and an order
- * whose grace ran out at 1:19pm today jumped to Overdue halfway through the
- * day it was told it had. Both read as the page contradicting itself.
- *
- * The reminder clock already counts in IST days
- * ({@link kolkataCalendarDaysUntil} drives the 2-day / 1-day / due-today
- * nudges), so this brings the stage windows into step with the notices
- * creators are already getting.
+ * Cut at the deadline instants, which is where the creator-facing timeline
+ * cuts: grace starts the moment the promised deadline passes and ends the
+ * moment the grace deadline does.
  */
 export function inGracePeriodWhere(
   now: Date = new Date(),
 ): Prisma.OrderWhereInput {
-  const dayStart = kolkataDayStart(now);
   return {
     status: { in: CREATOR_OWES_DELIVERY_STATUSES },
-    deliveryDueAt: { lt: dayStart },
-    deliveryGraceDeadlineAt: { gte: dayStart },
+    deliveryDueAt: { lte: now },
+    deliveryGraceDeadlineAt: { gt: now },
   };
 }
 
@@ -204,9 +202,7 @@ export function inGracePeriodWhere(
 export function isOverdueWhere(now: Date = new Date()): Prisma.OrderWhereInput {
   return {
     status: { in: CREATOR_OWES_DELIVERY_STATUSES },
-    // Day-bounded like the two windows above: a creator keeps the whole of the
-    // grace deadline's date, rather than losing the afternoon of it.
-    deliveryGraceDeadlineAt: { lt: kolkataDayStart(now) },
+    deliveryGraceDeadlineAt: { lte: now },
   };
 }
 

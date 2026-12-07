@@ -206,10 +206,15 @@ export function getDeliveryDeadlineCardMeta(
   }
 
   if (timeline.phase === "not_started") {
+    // Not a date, and not a countdown: the delivery clock has not started yet.
+    // Both halves say so, because "3 days" alone was being read as "arriving
+    // in 3 days" when it means "3 days to deliver, once the clock starts".
     const days = order.deliveryDaysSnapshot;
     return {
-      value: `${days} day${days === 1 ? "" : "s"}`,
-      label: "Delivery time",
+      value: `${days} day${days === 1 ? "" : "s"} to deliver`,
+      label: order.requiresPhysicalProductShipment
+        ? "Starts on product delivery"
+        : "Starts on brief acceptance",
       showBadge: false,
     };
   }

@@ -209,25 +209,26 @@ function CreatorOrdersListInner() {
                     );
                 const payoutLabelText = isCancelled ? "No Payout" : "Payout";
 
-                let deliveryText = "ETA: To Be Determined";
-                if (
-                  order.status === "DELIVERED" ||
-                  order.status === "COMPLETED" ||
-                  order.status === "REVISION_SUBMITTED" ||
-                  order.status === "REVISION_REQUESTED"
-                ) {
-                  const prefix =
-                    order.status === "COMPLETED" ? "Completed" : "Delivered";
-                  deliveryText = `${prefix} on ${deadlineMeta.value || "recently"}`;
-                } else if (order.deliveryDueAt || order.deliveryDaysSnapshot) {
-                  if (deadlineMeta.label === "Grace ends") {
-                    deliveryText = `Grace ends ${deadlineMeta.value}`;
-                  } else if (deadlineMeta.value === "Overdue") {
-                    deliveryText = "Overdue";
-                  } else {
-                    deliveryText = `ETA: ${deadlineMeta.value}`;
-                  }
-                }
+                // Whatever the row shows when no clock is running — delivered
+                // on, cancelled on, or the delivery window an order is still
+                // waiting to start. `deadlineMeta` already words all of those
+                // per status, so both layouts render the one pair rather than
+                // each re-deriving a sentence.
+                const deadlineFallback = (align: "start" | "end") => (
+                  <div
+                    className={cn(
+                      "flex min-w-0 flex-col",
+                      align === "end" ? "items-end text-right" : "items-start",
+                    )}
+                  >
+                    <span className="font-bold text-sm text-foreground leading-snug">
+                      {deadlineMeta.value}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground font-medium">
+                      {deadlineMeta.label}
+                    </span>
+                  </div>
+                );
 
                 return (
                   <div
@@ -309,16 +310,7 @@ function CreatorOrdersListInner() {
                           </div>
                           <DeliveryCountdownInline
                             order={order}
-                            fallback={
-                              <div className="flex flex-col items-end text-right min-w-0">
-                                <span className="font-bold text-sm text-foreground leading-snug">
-                                  {deadlineMeta.value}
-                                </span>
-                                <span className="text-[11px] text-muted-foreground font-medium">
-                                  {deadlineMeta.label}
-                                </span>
-                              </div>
-                            }
+                            fallback={deadlineFallback("end")}
                           />
                         </div>
                       </div>
@@ -380,11 +372,7 @@ function CreatorOrdersListInner() {
                           <DeliveryCountdownInline
                             order={order}
                             align="start"
-                            fallback={
-                              <span className="text-[13px] text-muted-foreground font-medium">
-                                {deliveryText}
-                              </span>
-                            }
+                            fallback={deadlineFallback("start")}
                           />
                         </div>
 

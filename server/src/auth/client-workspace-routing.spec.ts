@@ -144,14 +144,14 @@ describe('Client workspace routing helpers', () => {
       });
     });
 
-    it('sends approved but incomplete creators to profile settings', () => {
+    it('lets approved creators through even with an incomplete profile', () => {
       withOnboardingMode(undefined, () => {
         const user = createUser({
           creatorApprovalStatus: 'APPROVED',
           creatorProfileComplete: false,
         });
 
-        expect(resolveCreatorOnboardingPath(user)).toBe('/creator/settings/profile');
+        expect(resolveCreatorOnboardingPath(user)).toBeNull();
       });
     });
   });
@@ -204,19 +204,24 @@ describe('Client workspace routing helpers', () => {
       });
     });
 
-    it('keeps approved creators on the profile until it is complete', () => {
+    /**
+     * Approval is the end of the ladder: an approved creator goes to their
+     * orders whether or not every profile field is filled in. The gaps are
+     * caught where they matter, by the per-order completion gate, not by
+     * keeping the creator out of the list of orders they were approved for.
+     */
+    it('sends every approved creator to orders, complete profile or not', () => {
       withOnboardingMode('profile_first', () => {
-        const user = createUser({
-          creatorApprovalStatus: 'APPROVED',
-          creatorProfileComplete: false,
-        });
+        for (const complete of [true, false]) {
+          const user = createUser({
+            creatorApprovalStatus: 'APPROVED',
+            creatorProfileComplete: complete,
+          });
 
-        expect(resolveImmediatePostAuthPath(user, null)).toBe(
-          '/creator/settings/profile',
-        );
-        expect(resolvePostAuthRedirectPath(user, null)).toBe(
-          '/creator/settings/profile',
-        );
+          expect(resolveCreatorOnboardingPath(user)).toBeNull();
+          expect(resolveImmediatePostAuthPath(user, null)).toBe('/creator/orders');
+          expect(resolvePostAuthRedirectPath(user, null)).toBe('/creator/orders');
+        }
       });
     });
 
@@ -256,7 +261,9 @@ describe('Client workspace routing helpers', () => {
           primaryRole: 'BRAND',
           hasBrandProfile: true,
           hasCreatorProfile: true,
-          creatorApprovalStatus: 'APPROVED',
+          // A state that still redirects, so this stays a test of the
+          // callback namespace rule rather than of the approval ladder.
+          creatorApprovalStatus: 'PENDING',
           creatorProfileComplete: false,
         });
 
@@ -339,16 +346,18 @@ describe('Client workspace routing helpers', () => {
       });
     });
 
-    it('keeps an approved creator on the profile until it is complete', () => {
+    it('sends every approved creator to orders, complete profile or not', () => {
       withOnboardingMode('profile_first', () => {
-        expect(
-          resolveLandingWorkspacePath({
-            primaryRole: 'CREATOR',
-            roles: ['CREATOR'],
-            creatorApprovalStatus: 'APPROVED',
-            creatorProfileComplete: false,
-          }),
-        ).toBe('/creator/settings/profile');
+        for (const complete of [true, false]) {
+          expect(
+            resolveLandingWorkspacePath({
+              primaryRole: 'CREATOR',
+              roles: ['CREATOR'],
+              creatorApprovalStatus: 'APPROVED',
+              creatorProfileComplete: complete,
+            }),
+          ).toBe('/creator/orders');
+        }
       });
     });
 

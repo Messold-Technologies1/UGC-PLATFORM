@@ -50,6 +50,14 @@ export function resolveCreatorOnboardingPath(
 /**
  * The same ladder, asked of an approval status rather than a user.
  *
+ * Approval is the end of it: once a creator is APPROVED they go to the
+ * workspace whether or not every profile field is filled in. An approved
+ * creator with gaps is not blocked from looking at their orders — they are
+ * stopped at the point it matters, by the per-order completion gate at
+ * /creator/orders/[orderId]/complete-profile, which names what is missing.
+ * Sending them to the profile editor instead meant an approved creator could
+ * not reach the orders they had been approved to work on.
+ *
  * Split out so the landing resolver — which decides where a reopened tab goes
  * and never has an `AuthUser`, only the handful of fields `/auth/me` returns —
  * can ask the identical question. It matters that it is identical: the landing
@@ -76,9 +84,6 @@ export function creatorOnboardingPathForStatus(
     if ((status === "PENDING" || status === "SELF_COMPLETED") && complete) {
       return "/creator/under-review";
     }
-    if (status === "APPROVED" && !complete) {
-      return "/creator/settings/profile";
-    }
     return null;
   }
 
@@ -86,9 +91,6 @@ export function creatorOnboardingPathForStatus(
     return "/creator/under-review";
   }
   if (status === "WITHDRAWN") {
-    return "/creator/settings/profile";
-  }
-  if (status === "APPROVED" && !complete) {
     return "/creator/settings/profile";
   }
 

@@ -1,4 +1,5 @@
 import { NotificationRecipientRole, OrderStatus } from '@prisma/client';
+import { CREATOR_OWES_DELIVERY_STATUSES } from '../../orders/delivery-deadline.util';
 import { ALWAYS_RELEVANT, defineEvents } from './define-events';
 import {
   brandDisplayName,
@@ -17,12 +18,48 @@ import {
 
 const { CREATOR, BRAND } = NotificationRecipientRole;
 
-/** Vars every order template already receives. */
+/**
+ * Vars every order template receives, buyer- and creator-facing. The order
+ * facts here are resolved centrally in `sharedOrderVars` (order-context.ts) and
+ * injected by `toCreator`/`toBrand`, so declaring them here is what lets a
+ * template use them and the admin picker offer them. They are brand-safe — the
+ * creator's name and payout are NOT here; those live in `creatorOrderVarsSpec`
+ * on creator-facing events only.
+ */
 const commonVars = {
   recipientName: { type: 'string', example: 'Ananya R' },
   orderId: { type: 'string', example: 'ord_8f21c4' },
   packageName: { type: 'string', example: 'Standard — 3 reels' },
   actionUrl: { type: 'url', example: '/creator/orders/ord_8f21c4' },
+  // The order's creator public profile page. Available on every order event,
+  // creator- and brand-facing, pointing at that order's creator.
+  creatorPublicUrl: {
+    type: 'url',
+    example: 'https://gocollab.io/creators/ananya-r',
+  },
+  // Order facts always available (blank when not applicable to the order yet).
+  brandName: { type: 'string', example: 'Acme Beauty' },
+  agencyName: { type: 'string', example: 'Northstar Media' },
+  orderStatus: { type: 'string', example: 'Accepted' },
+  orderAmount: { type: 'money', example: '₹4,999.00' },
+  refundAmount: { type: 'money', example: '₹4,999.00' },
+  deliveredAt: { type: 'date', example: '02 Oct 2026, 1:15 pm' },
+  deliveryDueAt: { type: 'date', example: '05 Oct 2026, 6:00 pm' },
+  dispatchedAt: { type: 'date', example: '28 Sep 2026, 11:00 am' },
+  trackingId: { type: 'string', example: 'DL1234567890' },
+  courierName: { type: 'string', example: 'Delhivery' },
+} as const;
+
+/**
+ * Order facts declared ONLY on creator-facing events: the creator's own name
+ * and net payout. Kept off buyer-facing events so the admin variable picker
+ * cannot offer them there and a brand-facing template referencing them fails
+ * validation — the same guard that keeps `creatorName` off a brand's lock
+ * screen. `toCreator` is the only resolver that fills them in.
+ */
+const creatorOrderVarsSpec = {
+  creatorName: { type: 'string', example: 'Ananya R' },
+  amountPayableToCreator: { type: 'money', example: '₹3,999.20' },
 } as const;
 
 /** The only outcome the resolve path currently emits (the no-refund path). */
@@ -32,19 +69,33 @@ const DISPUTE_CONTINUED_MESSAGE =
 const brandNameVar = {
   brandName: { type: 'string', example: 'Acme Beauty' },
 } as const;
-/**
- * Declared only on creator-facing events, where it is the recipient's own
- * name. Brand-facing copy says "the creator" instead — the brand sees whoever
- * they booked in the app, and a notification is read on a lock screen by
- * whoever is nearby, so it is the one surface that should not carry it.
- *
- * Kept off those events' `vars` rather than merely unused by their templates,
- * so the admin variable picker cannot offer it and a template referencing it
- * fails validation instead of quietly reintroducing the name.
- */
-const creatorNameVar = {
-  creatorName: { type: 'string', example: 'Ananya R' },
+
+/** The end of the grace window, for the "deadline missed" notice. */
+const graceDeadlineVar = {
+  graceDeadline: { type: 'date', example: '07 Oct 2026, 6:00 pm' },
 } as const;
+
+/**
+ * A delivery reminder is still warranted only while the creator still owes the
+ * delivery and the deadline is still ahead — so a copy delayed by an admin row
+ * never nudges someone who already delivered, or arrives after the deadline it
+ * was warning about (that moment is the grace notice's, not a reminder's).
+ */
+const creatorStillOwesBeforeDeadline = async (
+  ctx: Parameters<typeof loadOrder>[0],
+  id: string,
+): Promise<boolean | null> => {
+  const order = await ctx.prisma.order.findUnique({
+    where: { id },
+    select: { status: true, deliveryDueAt: true },
+  });
+  if (!order) return null;
+  return (
+    CREATOR_OWES_DELIVERY_STATUSES.includes(order.status) &&
+    order.deliveryDueAt != null &&
+    order.deliveryDueAt > new Date()
+  );
+};
 
 /**
  * Order lifecycle events.
@@ -63,6 +114,29 @@ const creatorNameVar = {
 export const orderEvents = defineEvents({
   // ---- brief ----
 
+  'order-placed-for-brand': {
+    label: 'Order placed — to buyer',
+    description:
+      'Confirms to whoever placed the order — the brand, or the agency that ' +
+      'submitted the brief on its behalf — that the order and brief are in and ' +
+      'the creator has been notified.',
+    recipient: BRAND,
+    vars: { ...commonVars },
+    // Addresses the buyer via toBrand: the agency owner for an agency order,
+    // the brand otherwise — i.e. whoever actually submitted the brief.
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toBrand(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: brandOrderUrl(ctx, order),
+      });
+    },
+    // A record of something that happened, so a delayed copy is still true.
+    stillRelevant: ALWAYS_RELEVANT,
+  },
+
   'order-brief-submitted-for-creator': {
     label: 'Brief submitted — to creator',
     description:
@@ -71,12 +145,13 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       briefSubmittedAt: { type: 'date', example: '28 Sep 2026, 4:30 pm' },
     },
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         packageName: order.packageNameSnapshot,
         orderId: order.id,
@@ -161,12 +236,14 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       rejectionNote: { type: 'string', example: 'Outside my content niche.' },
     },
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -189,6 +266,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       courierName: { type: 'string', example: 'Delhivery' },
       trackingId: { type: 'string', example: 'DL1234567890' },
       dispatchedAt: { type: 'date', example: '28 Sep 2026, 11:00 am' },
@@ -197,6 +275,7 @@ export const orderEvents = defineEvents({
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           brandName: brandDisplayName(order),
@@ -254,6 +333,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       revisionNumber: { type: 'number', example: '1' },
       revisionsRemaining: { type: 'number', example: '2' },
       revisionNote: { type: 'string', example: 'Please reshoot the opening.' },
@@ -268,6 +348,7 @@ export const orderEvents = defineEvents({
         select: { note: true },
       });
       return toCreator(
+        ctx,
         order,
         omitBlank({
           brandName: brandDisplayName(order),
@@ -301,6 +382,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       revisionsAdded: { type: 'number', example: '2' },
       maxRevisions: { type: 'number', example: '5' },
     },
@@ -312,7 +394,7 @@ export const orderEvents = defineEvents({
         orderBy: { createdAt: 'desc' },
         select: { revisionsAdded: true },
       });
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         packageName: order.packageNameSnapshot,
         orderId: order.id,
@@ -394,7 +476,7 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
-      ...creatorNameVar,
+      ...creatorOrderVarsSpec,
       daysAdded: { type: 'number', example: '30' },
       totalUsageDays: { type: 'number', example: '60' },
     },
@@ -406,7 +488,7 @@ export const orderEvents = defineEvents({
         orderBy: { createdAt: 'desc' },
         select: { daysAdded: true },
       });
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         creatorName: creatorDisplayName(order),
         packageName: order.packageNameSnapshot,
@@ -418,6 +500,113 @@ export const orderEvents = defineEvents({
     },
     // A record of something that happened, so a delayed copy is still true.
     stillRelevant: ALWAYS_RELEVANT,
+  },
+
+  // ---- delivery deadline reminders ----
+  //
+  // Emitted by OrderDeliveryReminderService, an hourly sweep that walks
+  // deliveryDueAt, NOT by a population spec — a reminder nobody triggers is not
+  // a reminder. The sweep keys each emit on the deadline it is warning about,
+  // so the creator hears about it once and a deadline restarted by a revision
+  // earns a fresh warning.
+
+  'order-delivery-reminder-2d-for-creator': {
+    label: 'Delivery due in 2 days — to creator',
+    description:
+      'Reminds the creator their content is due in two days, while they can ' +
+      'still act on it.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...brandNameVar },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    stillRelevant: (ctx, id) => creatorStillOwesBeforeDeadline(ctx, id),
+  },
+
+  'order-delivery-reminder-1d-for-creator': {
+    label: 'Delivery due tomorrow — to creator',
+    description: 'Reminds the creator their content is due in one day.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...brandNameVar },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    stillRelevant: (ctx, id) => creatorStillOwesBeforeDeadline(ctx, id),
+  },
+
+  'order-delivery-due-today-for-creator': {
+    label: 'Delivery due today — to creator',
+    description:
+      'Reminds the creator the content is due today, before the deadline falls.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...brandNameVar },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    stillRelevant: (ctx, id) => creatorStillOwesBeforeDeadline(ctx, id),
+  },
+
+  'order-delivery-overdue-grace-for-creator': {
+    label: 'Delivery deadline missed, grace period started — to creator',
+    description:
+      'Tells the creator the delivery deadline has passed and a short grace ' +
+      'period has begun, with the date it ends.',
+    recipient: CREATOR,
+    vars: {
+      ...commonVars,
+      ...brandNameVar,
+      ...graceDeadlineVar,
+    },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        graceDeadline: formatDate(order.deliveryGraceDeadlineAt),
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    // Stops once the creator delivers (status leaves the owes-delivery set) or
+    // the grace window itself runs out.
+    stillRelevant: async (ctx, id) => {
+      const order = await ctx.prisma.order.findUnique({
+        where: { id },
+        select: {
+          status: true,
+          deliveryDueAt: true,
+          deliveryGraceDeadlineAt: true,
+        },
+      });
+      if (!order) return null;
+      // The same window `inGracePeriodWhere` counts, cut at the same instants.
+      const now = new Date();
+      return (
+        CREATOR_OWES_DELIVERY_STATUSES.includes(order.status) &&
+        order.deliveryDueAt != null &&
+        order.deliveryDueAt <= now &&
+        order.deliveryGraceDeadlineAt != null &&
+        order.deliveryGraceDeadlineAt > now
+      );
+    },
   },
 
   // ---- delivery and completion ----
@@ -528,11 +717,11 @@ export const orderEvents = defineEvents({
   'order-content-accepted-for-creator': {
     label: 'Content accepted — to creator',
     recipient: CREATOR,
-    vars: { ...commonVars, ...brandNameVar },
+    vars: { ...commonVars, ...brandNameVar, ...creatorOrderVarsSpec },
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
-      return toCreator(order, {
+      return toCreator(ctx, order, {
         brandName: brandDisplayName(order),
         packageName: order.packageNameSnapshot,
         orderId: order.id,
@@ -553,6 +742,31 @@ export const orderEvents = defineEvents({
       return toBrand(ctx, order, {
         packageName: order.packageNameSnapshot,
         orderId: order.id,
+        actionUrl: brandOrderUrl(ctx, order),
+      });
+    },
+    // A record of something that happened, so a delayed copy is still true.
+    stillRelevant: ALWAYS_RELEVANT,
+  },
+
+  'order-auto-accepted-for-brand': {
+    label: 'Order auto-approved and completed — to brand',
+    description:
+      'The brand did not review the delivered content within the review ' +
+      'window, so it was approved automatically and the order completed. Sent ' +
+      'in place of the plain "order completed" notice for this case.',
+    recipient: BRAND,
+    vars: {
+      ...commonVars,
+      deliveredAt: { type: 'date', example: '02 Oct 2026, 1:15 pm' },
+    },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toBrand(ctx, order, {
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        deliveredAt: formatDate(order.deliveredAt),
         actionUrl: brandOrderUrl(ctx, order),
       });
     },
@@ -622,12 +836,14 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       resolutionNotes: { type: 'string', example: 'Refunded in full.' },
     },
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -673,12 +889,14 @@ export const orderEvents = defineEvents({
     vars: {
       ...commonVars,
       ...brandNameVar,
+      ...creatorOrderVarsSpec,
       cancellationNote: { type: 'string', example: 'Campaign postponed.' },
     },
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -725,12 +943,14 @@ export const orderEvents = defineEvents({
     recipient: CREATOR,
     vars: {
       ...commonVars,
+      ...creatorOrderVarsSpec,
       cancellationNote: { type: 'string', example: 'Cancelled after review.' },
     },
     resolve: async (ctx, id) => {
       const order = await loadOrder(ctx, id);
       if (!order) return null;
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -818,6 +1038,7 @@ export const orderEvents = defineEvents({
     recipient: CREATOR,
     vars: {
       ...commonVars,
+      ...creatorOrderVarsSpec,
       raisedByLabel: { type: 'string', example: 'Brand' },
       reason: {
         type: 'string',
@@ -833,6 +1054,7 @@ export const orderEvents = defineEvents({
         select: { openedBy: true, reason: true },
       });
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,
@@ -900,6 +1122,7 @@ export const orderEvents = defineEvents({
     recipient: CREATOR,
     vars: {
       ...commonVars,
+      ...creatorOrderVarsSpec,
       outcomeMessage: {
         type: 'string',
         example:
@@ -919,6 +1142,7 @@ export const orderEvents = defineEvents({
         select: { resolutionNotes: true },
       });
       return toCreator(
+        ctx,
         order,
         omitBlank({
           packageName: order.packageNameSnapshot,

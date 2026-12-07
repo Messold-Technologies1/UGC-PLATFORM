@@ -18,6 +18,32 @@ const WATCHDOG_MS = 15_000;
 const LOOKUP_TIMEOUT_MS = 5_000;
 const DEFAULT_MAX_ATTEMPTS = 5;
 
+/**
+ * True when the failure is storage reporting that the source object is gone.
+ *
+ * Retrying cannot bring it back. Every later attempt fails the same way at the
+ * download, spends one of the five attempts doing it, and leaves the row in the
+ * owed set that each reconcile sweep re-selects. Parking it on the first 404
+ * takes it out of circulation instead.
+ *
+ * The AWS SDK reports this as `NoSuchKey` for a GetObject and `NotFound` for a
+ * head request. The status code is checked as well, because an error that has
+ * been wrapped on the way up does not always keep its `name`.
+ */
+function isMissingSourceObject(err: unknown): boolean {
+  const e = err as {
+    name?: string;
+    Code?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  return (
+    e?.name === 'NoSuchKey' ||
+    e?.name === 'NotFound' ||
+    e?.Code === 'NoSuchKey' ||
+    e?.$metadata?.httpStatusCode === 404
+  );
+}
+
 type MediaKind = 'portfolio' | 'intro';
 
 interface NormalizeJobData {
@@ -264,7 +290,16 @@ export class MediaNormalizeQueueService
       }
     } catch (err) {
       await this.markFailed(kind, id).catch(() => undefined);
-      if (attempt >= max) await this.markDead(kind, id, attempt, max);
+      const sourceGone = isMissingSourceObject(err);
+      if (sourceGone || attempt >= max) {
+        await this.markDead(
+          kind,
+          id,
+          attempt,
+          max,
+          sourceGone ? 'source object missing from storage' : undefined,
+        );
+      }
       this.logger.error(
         `normalize: ${source} failed for ${guardKey} (attempt ${attempt}/${max}): ${(err as Error)?.message}`,
       );
@@ -300,6 +335,8 @@ export class MediaNormalizeQueueService
     id: string,
     attempt: number,
     max: number,
+    /** Set when the row is parked before the budget runs out. */
+    reason?: string,
   ): Promise<void> {
     try {
       if (kind === 'portfolio') {
@@ -320,7 +357,9 @@ export class MediaNormalizeQueueService
         });
       }
       this.logger.error(
-        `normalize: ${kind}:${id} marked dead after ${attempt}/${max} attempts`,
+        reason
+          ? `normalize: ${kind}:${id} marked dead (${reason})`
+          : `normalize: ${kind}:${id} marked dead after ${attempt}/${max} attempts`,
       );
     } catch (err) {
       this.logger.error(

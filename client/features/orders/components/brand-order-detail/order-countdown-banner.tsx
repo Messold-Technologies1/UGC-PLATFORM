@@ -1,47 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Clock3 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { OrderDetailsPublic } from "../../api/types";
 import { getOrderWorkTimeline } from "../../lib/delivery-timeline";
 
-function pad(value: number) {
-  return String(value).padStart(2, "0");
+function formatDate(value: string | null) {
+  if (!value) return null;
+  return new Date(value).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
-function getCountdownParts(targetAt: string | null, now: Date) {
-  if (!targetAt) {
-    return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true };
-  }
-
-  const diffMs = new Date(targetAt).getTime() - now.getTime();
-  if (Number.isNaN(diffMs) || diffMs <= 0) {
-    return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true };
-  }
-
-  const totalSeconds = Math.floor(diffMs / 1000);
-  const days = Math.floor(totalSeconds / 86_400);
-  const hours = Math.floor((totalSeconds % 86_400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  return { days, hours, minutes, seconds, expired: false };
-}
-
-function TimerUnit({ value, label }: Readonly<{ value: string; label: string }>) {
-  return (
-    <div className="flex min-w-11 flex-col items-center">
-      <span className="text-base font-extrabold tabular-nums leading-none text-foreground">
-        {value}
-      </span>
-      <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {label}
-      </span>
-    </div>
-  );
-}
-
+/**
+ * Where a brand's order stands against the delivery deadline.
+ *
+ * Deliberately not a ticking countdown. Every delivery clock on the platform is
+ * counted in whole IST days — the stage filters, the creator's reminders, the
+ * row labels — so a seconds display was measuring something nothing else
+ * measured. It also could not be right: phases turn over at midnight, so on the
+ * due date it counted toward a stamped time that had already passed and sat at
+ * 00:00:00:00 for the rest of the day while still captioned "Delivery due in".
+ * A date and a day count say the same thing and agree with every other screen.
+ */
 export function OrderCountdownBanner({
   order,
   creatorName,
@@ -49,19 +33,8 @@ export function OrderCountdownBanner({
   order: OrderDetailsPublic;
   creatorName: string;
 }>) {
-  const [now, setNow] = useState(() => new Date());
   const isRevision = order.status === "REVISION_REQUESTED";
-
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      setNow(new Date());
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, []);
-
-  const timeline = useMemo(() => getOrderWorkTimeline(order, now), [order, now]);
-  const parts = getCountdownParts(timeline.targetAt, now);
+  const timeline = useMemo(() => getOrderWorkTimeline(order), [order]);
 
   const helperCopy =
     timeline.phase === "overdue"
@@ -84,14 +57,14 @@ export function OrderCountdownBanner({
     timeline.phase === "overdue"
       ? "Current status"
       : timeline.phase === "grace"
-        ? "Grace period ends in"
+        ? "Grace period ends"
         : timeline.phase === "not_started"
           ? isRevision
             ? "Revision window"
             : "Delivery window"
           : isRevision
-            ? "Revision due in"
-            : "Delivery due in";
+            ? "Revision due"
+            : "Delivery due";
 
   const tone =
     timeline.phase === "overdue"
@@ -161,15 +134,16 @@ export function OrderCountdownBanner({
               {order.deliveryDaysSnapshot === 1 ? "" : "s"}
             </p>
           ) : (
-            <div className="mt-1.5 flex items-end gap-2">
-              <TimerUnit value={pad(parts.days)} label="days" />
-              <span className="mb-3 text-sm font-bold text-muted-foreground">:</span>
-              <TimerUnit value={pad(parts.hours)} label="hrs" />
-              <span className="mb-3 text-sm font-bold text-muted-foreground">:</span>
-              <TimerUnit value={pad(parts.minutes)} label="min" />
-              <span className="mb-3 text-sm font-bold text-muted-foreground">:</span>
-              <TimerUnit value={pad(parts.seconds)} label="sec" />
-            </div>
+            <>
+              <p className="mt-0.5 text-sm font-bold text-foreground">
+                {formatDate(timeline.displayDate) ?? "TBD"}
+              </p>
+              {timeline.remainingLabel ? (
+                <p className="text-[11px] font-semibold text-muted-foreground">
+                  {timeline.remainingLabel}
+                </p>
+              ) : null}
+            </>
           )}
         </div>
       </div>

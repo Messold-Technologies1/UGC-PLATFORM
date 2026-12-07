@@ -40,10 +40,8 @@ import { useGetOrderRatingReviewQuery } from "../../hooks/use-get-order-rating-r
 
 import { ReasonPromptDialog } from "../reason-prompt-dialog";
 import { RaiseDisputeButton } from "../raise-dispute-button";
-import {
-  DeliveryDeadlineDisplay,
-  getDeliveryDeadlineFieldLabel,
-} from "../delivery-deadline-display";
+import { DeliveryDeadlineDisplay } from "../delivery-deadline-display";
+import { DeliveryCountdown } from "../delivery-countdown";
 import { DisputeResolvedBanner } from "../dispute-resolved-banner";
 import { OrderChatWidget } from "@/features/orders/components/order-chat-widget";
 import { BriefSummaryCard } from "../brand-order-detail/brief-summary-card";
@@ -53,10 +51,7 @@ import { CreatorOrderProgressStepper } from "./creator-order-progress-stepper";
 import { CreatorOrderActivityTimeline } from "./creator-order-activity-timeline";
 import { CreatorOrderSummaryCard } from "./creator-order-summary-card";
 import { CreatorContentUploadCard } from "./creator-content-upload-card";
-import type {
-  OrderBrandSnapshot,
-  OrderDetailsPublic,
-} from "../../api/types";
+import type { OrderBrandSnapshot, OrderDetailsPublic } from "../../api/types";
 
 interface CreatorOrderDetailsViewProps {
   orderId: string;
@@ -120,7 +115,6 @@ function resolvePhase(order: OrderDetailsPublic): CreatorPhase {
   }
   return "in_progress";
 }
-
 
 /* -------------------------------------------------------------------------- */
 /* Header                                                                     */
@@ -188,6 +182,10 @@ function CreatorOrderHeader({
       </div>
 
       <div className="flex w-full flex-col gap-2 sm:w-auto">
+        {/* Below lg the right column does not exist, so the countdown rides
+            with the header actions instead — directly under the order number
+            on a phone. The lg copy lives above the chat. */}
+        <DeliveryCountdown order={order} className="lg:hidden" />
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <ContactSupportButton
             className="h-10 w-full shrink-0 rounded-xl border-primary/30 text-primary hover:bg-primary/5 hover:text-primary px-4 text-sm font-medium sm:w-auto"
@@ -280,9 +278,7 @@ function CreatorStatusBanner({
         <Button
           className="h-10 shrink-0 rounded-xl bg-[#22c55e] px-5 font-semibold text-white shadow-sm hover:bg-[#22c55e]/90"
           disabled={markReceivedMutation.isPending}
-          onClick={() =>
-            markReceivedMutation.mutate({ orderId: order.id })
-          }
+          onClick={() => markReceivedMutation.mutate({ orderId: order.id })}
         >
           {markReceivedMutation.isPending ? (
             <Spinner className="size-4" aria-hidden />
@@ -313,23 +309,22 @@ function CreatorStatusBanner({
       icon = Star;
       variant = "success";
       title = "Order completed";
-      description =
-        "This order is complete. Your payout has been released for the approved content. Great work!";
+      // Only claim the payout has gone out once admin has actually marked the
+      // creator paid — otherwise the order is simply complete.
+      description = order.creatorPaidAt
+        ? "This order is complete. Your payout has been released for the approved content. Great work!"
+        : "This order is complete. Your content was approved. Great work!";
       break;
     case "cancelled":
       icon = XCircle;
       variant = order.status === "REFUNDED" ? "neutral" : "warning";
       title =
-        order.cancelledBy === "CREATOR"
-          ? "Order rejected"
-          : "Order cancelled";
+        order.cancelledBy === "CREATOR" ? "Order rejected" : "Order cancelled";
       description =
         order.cancelledBy === "CREATOR"
           ? "You rejected this order. No payout will be processed."
           : `This order was cancelled${
-              order.cancellationReason
-                ? `: "${order.cancellationReason}"`
-                : ""
+              order.cancellationReason ? `: "${order.cancellationReason}"` : ""
             }. No payout will be processed.`;
       break;
     case "disputed":
@@ -522,8 +517,8 @@ function ShippingDetailsCard({ order }: { order: OrderDetailsPublic }) {
             <Truck className="size-5 text-amber-500" />
           </div>
           <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-            Waiting for the brand to ship the product to your address. You&apos;ll
-            see tracking details here once it&apos;s on the way.
+            Waiting for the brand to ship the product to your address.
+            You&apos;ll see tracking details here once it&apos;s on the way.
           </p>
         </div>
       )}
@@ -589,9 +584,7 @@ function BrandReviewCard({
   const existingReview = reviewQuery.data ?? null;
   const isAgencyOrder = Boolean(brand.agencyName?.trim());
   const reviewerLabel = brandDisplayName(
-    isAgencyOrder
-      ? brand.agencyName
-      : brand.brandName,
+    isAgencyOrder ? brand.agencyName : brand.brandName,
     isAgencyOrder ? "Agency" : "Brand",
   );
 
@@ -839,9 +832,14 @@ export function CreatorOrderDetailsView({
   const phase = resolvePhase(order);
   const isCancelled = phase === "cancelled";
 
-  const showChat = ["awaiting_shipment", "in_progress", "revision", "delivered", "completed", "disputed"].includes(
-    phase,
-  );
+  const showChat = [
+    "awaiting_shipment",
+    "in_progress",
+    "revision",
+    "delivered",
+    "completed",
+    "disputed",
+  ].includes(phase);
 
   function renderPhaseContent() {
     switch (phase) {
@@ -857,17 +855,6 @@ export function CreatorOrderDetailsView({
             description="Upload your video(s) here for the brand to review."
             canUpload
             emptyLabel="No content uploaded yet — add your files to get started."
-            footer={
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">
-                  {getDeliveryDeadlineFieldLabel(order)}
-                </span>
-                <DeliveryDeadlineDisplay
-                  order={order}
-                  dateClassName="text-sm font-semibold text-foreground"
-                />
-              </div>
-            }
           />
         );
       case "revision":
@@ -879,17 +866,6 @@ export function CreatorOrderDetailsView({
             canUpload
             withNote
             banner={<RevisionNotesBanner order={order} />}
-            footer={
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">
-                  {getDeliveryDeadlineFieldLabel(order)}
-                </span>
-                <DeliveryDeadlineDisplay
-                  order={order}
-                  dateClassName="text-sm font-semibold text-foreground"
-                />
-              </div>
-            }
           />
         );
       case "delivered":
@@ -1038,6 +1014,7 @@ export function CreatorOrderDetailsView({
         </div>
 
         <aside className="flex flex-col gap-5 lg:col-span-4">
+          <DeliveryCountdown order={order} className="hidden lg:flex" />
           {showChat ? (
             <div className="hidden lg:block">
               <OrderChatWidget orderId={orderId} role="creator" brand={brand} />

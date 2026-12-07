@@ -1,0 +1,20 @@
+{{!-- context: recipientName, platformName, orderId, packageName (optional), deliveredAt (optional), actionUrl --}}
+<p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#6b7280;">Hi {{recipientName}}, 👋</p>
+<p style="margin:0 0 16px;font-size:24px;font-weight:800;line-height:1.2;color:#111827;letter-spacing:-0.02em;">Order auto-approved ✅</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#374151;">
+  The review window for order <span style="font-family:monospace;font-size:14px;">{{orderId}}</span> passed without a response, so the delivered content was approved automatically and the order is now complete.
+</p>
+{{#if deliveredAt}}
+<div style="margin:0 0 20px;padding:14px 16px;background:#fdf2f8;border:2px solid #181313;border-radius:12px;">
+  <p style="margin:0;font-size:14px;line-height:1.55;color:#111827;">
+    <strong>Delivered 📦</strong><br />{{deliveredAt}}
+  </p>
+</div>
+{{/if}}
+<p style="margin:0 0 20px;font-size:16px;line-height:1.6;color:#374151;">
+  You can still view everything and download the content from your order page.
+</p>
+<div style="margin:0 0 24px;">
+  {{> actionButton url=actionUrl label="View order →"}}
+</div>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#6b7280;">— The {{platformName}} team 🚀</p>

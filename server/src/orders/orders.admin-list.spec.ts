@@ -92,7 +92,11 @@ describe('OrdersService.listOrdersForAdmin', () => {
     expect(count).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          deliveredAt: null,
+          status: expect.objectContaining({
+            in: expect.arrayContaining(['REVISION_REQUESTED']),
+          }),
+          // Cut at the deadline instants: the promised deadline has passed,
+          // the grace one has not.
           deliveryDueAt: expect.objectContaining({ lte: expect.any(Date) }),
           deliveryGraceDeadlineAt: expect.objectContaining({
             gt: expect.any(Date),
@@ -103,13 +107,238 @@ describe('OrdersService.listOrdersForAdmin', () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          deliveredAt: null,
+          status: expect.objectContaining({
+            in: expect.arrayContaining(['REVISION_REQUESTED']),
+          }),
+          // Cut at the deadline instants: the promised deadline has passed,
+          // the grace one has not.
           deliveryDueAt: expect.objectContaining({ lte: expect.any(Date) }),
           deliveryGraceDeadlineAt: expect.objectContaining({
             gt: expect.any(Date),
           }),
         }),
       }),
+    );
+  });
+
+  it('applies the search to the counts as well as the rows', async () => {
+    const { service, count, findMany, groupBy } = makeService();
+
+    await service.listOrdersForAdmin({ search: 'acme', page: 1, limit: 20 });
+
+    // Search sits in the BASE scope, so the badges count the matches in each
+    // stage — that is what lets an admin search from any tab and see which
+    // stage the order they are after is sitting in.
+    const searchOr = [
+      { creator: { displayName: { contains: 'acme', mode: 'insensitive' } } },
+      { brand: { brandName: { contains: 'acme', mode: 'insensitive' } } },
+      { agency: { name: { contains: 'acme', mode: 'insensitive' } } },
+      { placedByAgency: { name: { contains: 'acme', mode: 'insensitive' } } },
+      { briefRef: { brandName: { contains: 'acme', mode: 'insensitive' } } },
+    ];
+    expect(groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { OR: searchOr } }),
+    );
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { OR: searchOr } }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { OR: searchOr } }),
+    );
+  });
+
+  it('keeps the search alongside the active tab filter, not instead of it', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({
+      search: 'acme',
+      statuses: ['ACCEPTED'] as never,
+    });
+
+    // Both clauses survive: the tab narrows the stage, the search narrows the
+    // party. Spreading one over the other would silently drop a filter.
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ['ACCEPTED'] },
+          OR: expect.arrayContaining([
+            { brand: { brandName: { contains: 'acme', mode: 'insensitive' } } },
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it('keeps the search when the grace-period window is active', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ search: 'acme', inGracePeriod: true });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: expect.objectContaining({
+            in: expect.arrayContaining(['REVISION_REQUESTED']),
+          }),
+          OR: expect.arrayContaining([
+            { brand: { brandName: { contains: 'acme', mode: 'insensitive' } } },
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it('filters the list past the grace deadline when overdue is set', async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ overdue: true, page: 1, limit: 20 });
+
+    const expectedWhere = expect.objectContaining({
+      status: expect.objectContaining({
+        in: expect.arrayContaining(['REVISION_REQUESTED']),
+      }),
+      deliveryGraceDeadlineAt: expect.objectContaining({
+        lte: expect.any(Date),
+      }),
+    });
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+  });
+
+  it('bounds overdue by the grace deadline alone, not the due date', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ overdue: true });
+
+    const where = findMany.mock.calls[0][0].where;
+    expect(where).not.toHaveProperty('deliveryDueAt');
+    expect(where).not.toHaveProperty('deliveredAt');
+  });
+
+  it('prefers overdue over inGracePeriod when both are asked for', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ overdue: true, inGracePeriod: true });
+
+    expect(findMany.mock.calls[0][0].where.deliveryGraceDeadlineAt).toEqual({
+      lte: expect.any(Date),
+    });
+  });
+
+  it("filters the list to today's due date when dueToday is set", async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ dueToday: true, page: 1, limit: 20 });
+
+    const expectedWhere = expect.objectContaining({
+      status: expect.objectContaining({
+        in: expect.arrayContaining(['REVISION_REQUESTED']),
+      }),
+      // From now to the end of the IST day: no grace clause, because an
+      // order still due today cannot also be past a grace deadline two days
+      // later.
+      deliveryDueAt: expect.objectContaining({
+        gt: expect.any(Date),
+        lt: expect.any(Date),
+      }),
+    });
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany.mock.calls[0][0].where).not.toHaveProperty(
+      'deliveryGraceDeadlineAt',
+    );
+  });
+
+  it('ends the Due Today window at the end of the IST day', async () => {
+    // The window runs from now to midnight IST, so it shrinks as the day
+    // goes on: an order whose deadline has passed has left the tab.
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ dueToday: true });
+
+    const { gt, lt } = findMany.mock.calls[0][0].where.deliveryDueAt as {
+      gt: Date;
+      lt: Date;
+    };
+    expect(lt.getTime()).toBeGreaterThan(gt.getTime());
+    expect(lt.getTime() - gt.getTime()).toBeLessThanOrEqual(86_400_000);
+    // Midnight IST, which is 18:30 the previous day in UTC.
+    expect([lt.getUTCHours(), lt.getUTCMinutes(), lt.getUTCSeconds()]).toEqual([
+      18, 30, 0,
+    ]);
+  });
+
+  it('answers the narrower question when dueToday and inGracePeriod collide', async () => {
+    // They cannot both match one order, but a caller asking for both should
+    // get the later stage rather than whichever branch happens to come first.
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ dueToday: true, inGracePeriod: true });
+
+    expect(findMany.mock.calls[0][0].where).toHaveProperty('deliveryDueAt.gt');
+  });
+
+  it("filters to briefs awaiting the brand's shipment when asked", async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({ awaitingProductShipment: true });
+
+    const expectedWhere = expect.objectContaining({
+      status: 'BRIEF_ACCEPTED',
+      requiresPhysicalProductShipment: true,
+    });
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+  });
+
+  it('prefers awaiting-shipment over the other windows when several are set', async () => {
+    const { service, findMany } = makeService();
+
+    await service.listOrdersForAdmin({
+      awaitingProductShipment: true,
+      overdue: true,
+      inGracePeriod: true,
+    });
+
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.requiresPhysicalProductShipment).toBe(true);
+    expect(where).not.toHaveProperty('deliveryGraceDeadlineAt');
+  });
+
+  it('narrows the search to the brand scope rather than replacing it', async () => {
+    const { service, groupBy } = makeService();
+
+    await service.listOrdersForAdmin({ brandId: 'brand-1', search: 'acme' });
+
+    expect(groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          brandId: 'brand-1',
+          OR: expect.any(Array),
+        }),
+      }),
+    );
+  });
+
+  it('leaves the where untouched when no search is given', async () => {
+    const { service, groupBy } = makeService();
+
+    await service.listOrdersForAdmin({ search: '   ' });
+
+    expect(groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: undefined }),
     );
   });
 

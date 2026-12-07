@@ -51,6 +51,13 @@ export interface VarSpec {
   example: string;
 }
 
+/** A dynamic WhatsApp URL button: which template button position, which link. */
+export interface WhatsAppButton {
+  /** 0-based button position in the approved Meta template. */
+  index: number;
+  source: "action" | "creator";
+}
+
 export interface NotificationEventDetail extends Omit<
   NotificationEventSummary,
   "schedule" | "scheduleCount"
@@ -58,6 +65,12 @@ export interface NotificationEventDetail extends Omit<
   /** What this event's templates may interpolate. Drives the variable picker. */
   vars: Record<string, VarSpec>;
   emailTemplateId: string | null;
+  /** Pass the recipient's name as the WhatsApp {{1}} body variable. */
+  whatsappSendRecipientName: boolean;
+  /** Fill a dynamic WhatsApp URL button with this event's action link. */
+  whatsappSendActionButton: boolean;
+  /** Explicit dynamic WhatsApp URL buttons, by template button position. */
+  whatsappButtons: WhatsAppButton[];
   schedule: ScheduleRow[];
   /**
    * True for events with no moment to emit from — a profile that simply sits
@@ -75,10 +88,26 @@ export interface SweepResult {
   superseded?: number;
 }
 
+/** The audience a standalone template is authored for. */
+export type TemplateCategory = "CREATOR" | "BRAND" | "AGENCY" | "ORDER";
+
+/** An admin-defined reusable variable with a fixed value, usable in any template. */
+export interface CustomVariable {
+  id: string;
+  name: string;
+  value: string;
+  description: string | null;
+  updatedAt: string;
+}
+
+/** The canonical variable palette for each template category. */
+export type CategoryVarPalettes = Record<TemplateCategory, Record<string, VarSpec>>;
+
 export interface NotificationTemplateSummary {
   id: string;
   name: string;
   description: string | null;
+  category: TemplateCategory | null;
   isActive: boolean;
   version: number;
   updatedAt: string;
@@ -99,6 +128,7 @@ export interface NotificationTemplateDetail {
   pushTitleHbs: string | null;
   pushBodyHbs: string | null;
   referencedVars: string[];
+  category: TemplateCategory | null;
   isActive: boolean;
   version: number;
   updatedAt: string;
@@ -106,6 +136,8 @@ export interface NotificationTemplateDetail {
 
 export interface SaveTemplateInput {
   name: string;
+  /** Set only on create; chooses the variable palette. */
+  category?: TemplateCategory | null;
   description?: string | null;
   subjectHbs: string;
   /** Omitted when bodyDoc is sent: the server renders the HTML from it. */
@@ -166,6 +198,8 @@ export interface TemplateDraft {
   textHbs?: string | null;
   pushTitleHbs?: string | null;
   pushBodyHbs?: string | null;
+  /** Category of a not-yet-saved template, so its palette resolves in preview. */
+  category?: TemplateCategory | null;
 }
 
 export interface TemplateVersion {

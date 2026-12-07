@@ -30,13 +30,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { STATUS_COLORS, STATUS_LABELS } from "../../constants";
 import { getDeliveryDeadlineCardMeta } from "../delivery-deadline-display";
+import { DeliveryCountdownInline } from "../delivery-countdown";
 import { cn } from "@/lib/utils";
 import {
   formatCreatorPayoutInr,
   getCreatorPayoutFromOrderTotal,
   resolveOrderTotalInr,
 } from "../../lib/creator-payout";
-import { brandDisplayName, brandInitials } from "@/features/brands/lib/brand-display";
+import {
+  brandDisplayName,
+  brandInitials,
+} from "@/features/brands/lib/brand-display";
 import {
   CreatorOrdersTabs,
   TAB_DEFINITIONS,
@@ -170,7 +174,9 @@ function CreatorOrdersListInner() {
                   order.status === "BRIEF_SUBMITTED";
 
                 const isCancelled =
-                  order.status === "REJECTED" || order.status === "REFUNDED" || order.status === "CANCELLED_CREDITED";
+                  order.status === "REJECTED" ||
+                  order.status === "REFUNDED" ||
+                  order.status === "CANCELLED_CREDITED";
 
                 let badgeLabel =
                   STATUS_LABELS[order.status as keyof typeof STATUS_LABELS] ||
@@ -301,14 +307,19 @@ function CreatorOrdersListInner() {
                               {payoutLabelText}
                             </span>
                           </div>
-                          <div className="flex flex-col items-end text-right min-w-0">
-                            <span className="font-bold text-sm text-foreground leading-snug">
-                              {deadlineMeta.value}
-                            </span>
-                            <span className="text-[11px] text-muted-foreground font-medium">
-                              {deadlineMeta.label}
-                            </span>
-                          </div>
+                          <DeliveryCountdownInline
+                            order={order}
+                            fallback={
+                              <div className="flex flex-col items-end text-right min-w-0">
+                                <span className="font-bold text-sm text-foreground leading-snug">
+                                  {deadlineMeta.value}
+                                </span>
+                                <span className="text-[11px] text-muted-foreground font-medium">
+                                  {deadlineMeta.label}
+                                </span>
+                              </div>
+                            }
+                          />
                         </div>
                       </div>
 
@@ -349,7 +360,8 @@ function CreatorOrdersListInner() {
                             <span className="text-xs text-muted-foreground truncate max-w-[180px]">
                               Brand:{" "}
                               {brandDisplayName(
-                                brand.clientBrandName?.trim() || brand.brandName,
+                                brand.clientBrandName?.trim() ||
+                                  brand.brandName,
                               )}
                             </span>
                           ) : null}
@@ -365,9 +377,15 @@ function CreatorOrdersListInner() {
                         </div>
 
                         <div className="flex flex-col gap-2 min-w-[140px] xl:min-w-[180px] items-start justify-center">
-                          <span className="text-[13px] text-muted-foreground font-medium">
-                            {deliveryText}
-                          </span>
+                          <DeliveryCountdownInline
+                            order={order}
+                            align="start"
+                            fallback={
+                              <span className="text-[13px] text-muted-foreground font-medium">
+                                {deliveryText}
+                              </span>
+                            }
+                          />
                         </div>
 
                         <div className="flex flex-col gap-1.5 min-w-[100px] items-start">

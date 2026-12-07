@@ -6,7 +6,10 @@ import { ChevronDown, Clock3, MessageSquare, ShieldCheck } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { brandDisplayName, brandInitials } from "@/features/brands/lib/brand-display";
+import {
+  brandDisplayName,
+  brandInitials,
+} from "@/features/brands/lib/brand-display";
 import { getOrderWorkTimeline } from "../../lib/delivery-timeline";
 import {
   formatCreatorPayoutInr,
@@ -62,9 +65,7 @@ function DeadlineNote({ order }: Readonly<{ order: OrderDetailsPublic }>) {
   const isGrace = timeline.phase === "grace";
   const isOverdue = timeline.phase === "overdue";
   const waitingToStart = timeline.phase === "not_started";
-  const remaining = timeline.daysRemaining;
-  const remainingLabel =
-    remaining == null ? null : `${remaining} day${remaining === 1 ? "" : "s"} left`;
+  const remainingLabel = timeline.remainingLabel;
 
   return (
     <div
@@ -91,7 +92,11 @@ function DeadlineNote({ order }: Readonly<{ order: OrderDetailsPublic }>) {
       </div>
       <div className="min-w-0">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[11px] sm:tracking-[0.14em]">
-          {isOverdue ? "Past grace period" : isGrace ? "Grace period ends" : "Delivery deadline"}
+          {isOverdue
+            ? "Past grace period"
+            : isGrace
+              ? "Grace period ends"
+              : "Delivery deadline"}
         </p>
         <p className="text-[13px] font-bold text-foreground sm:text-sm">
           {waitingToStart
@@ -220,7 +225,9 @@ export function CreatorOrderSummaryCard({
       <div className="px-5 py-5 sm:px-6">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
           <div className="min-w-0">
-            <h3 className="text-base font-bold text-foreground sm:text-lg">Order Summary</h3>
+            <h3 className="text-base font-bold text-foreground sm:text-lg">
+              Order Summary
+            </h3>
             <p className="mt-0.5 hidden text-sm text-muted-foreground sm:block">
               {cancelled
                 ? "This order was cancelled."

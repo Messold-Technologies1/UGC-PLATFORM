@@ -230,8 +230,7 @@ export interface AdminCreatorListFilters {
 }
 
 export interface AdminCreatorsListQueryDto
-  extends PendingApprovalsQueryDto,
-    AdminCreatorListFilters {
+  extends PendingApprovalsQueryDto, AdminCreatorListFilters {
   segment: AdminCreatorListSegment;
 }
 
@@ -491,10 +490,37 @@ export interface AdminOrdersQueryDto {
    */
   statuses?: string;
   /**
-   * When true, list only orders currently in the delivery grace period
-   * (due date passed, grace deadline not yet reached, still undelivered).
+   * When true, list only orders whose promised due date falls on today (IST)
+   * with the delivery still owed. A date, not a countdown: an order due at
+   * 1:19pm is due today for the whole of today.
+   */
+  dueToday?: boolean;
+  /**
+   * When true, list only orders currently in the delivery grace period: today
+   * (IST) is after the promised due date and on or before the grace deadline,
+   * with the delivery still owed.
    */
   inGracePeriod?: boolean;
+  /**
+   * When true, list only orders whose grace deadline has passed with the
+   * delivery still owed by the creator.
+   */
+  overdue?: boolean;
+  /**
+   * When true, list only orders whose brief is accepted and which need a
+   * physical product the brand has not marked shipped yet.
+   */
+  awaitingProductShipment?: boolean;
+  /**
+   * Free-text over the parties on the order and its id: creator display name,
+   * brand name, agency name, the client brand on the brief, the agency
+   * credited with placing it, or an order id (whole uuid or the leading
+   * characters shown as "Order #AB12CD34").
+   *
+   * Applied across every lifecycle status, so the status tab badges count the
+   * matches within each stage rather than the unfiltered totals.
+   */
+  search?: string;
 }
 
 export interface AdminBrandDetailDto {
@@ -568,11 +594,17 @@ export interface AdminOrdersListResponseDto {
    * status filter and pagination), so tab badges are always accurate.
    */
   statusCounts: Record<string, number>;
+  /** Orders due today (IST) with the delivery still owed. */
+  dueTodayCount: number;
   /**
    * Orders currently in the delivery grace window. Independent of the active
    * status tab so the Grace Period badge stays accurate.
    */
   gracePeriodCount: number;
+  /** Orders whose grace deadline date is already past, delivery still owed. */
+  overdueCount: number;
+  /** Orders waiting on the brand to ship the physical product. */
+  awaitingProductShipmentCount: number;
 }
 
 export interface AdminCreatorPayoutDetailsDto {

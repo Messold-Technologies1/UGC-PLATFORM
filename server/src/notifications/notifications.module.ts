@@ -17,6 +17,7 @@ import { NotificationQueueService } from './queues/notification-queue.service';
 import { NotificationTemplateRenderer } from './rendering/notification-template-renderer.service';
 import { NotificationTemplateImportService } from './rendering/template-import.service';
 import { TemplateValidatorService } from './rendering/template-validator.service';
+import { NotificationCustomVariablesService } from './custom-variables/notification-custom-variables.service';
 import { NotificationsAdminController } from './admin/notifications-admin.controller';
 import { NotificationsAdminService } from './admin/notifications-admin.service';
 import { NotificationBroadcastService } from './broadcast/notification-broadcast.service';
@@ -57,6 +58,7 @@ import { NotificationBroadcastService } from './broadcast/notification-broadcast
     NotificationTemplateImportService,
     NotificationTemplateRenderer,
     TemplateValidatorService,
+    NotificationCustomVariablesService,
     NotificationsAdminService,
     NotificationBroadcastService,
     NotificationLogService,

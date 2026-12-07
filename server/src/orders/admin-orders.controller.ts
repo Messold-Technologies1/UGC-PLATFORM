@@ -31,6 +31,7 @@ import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { AdminOrdersListResponseDto } from './dto/admin-orders-list-response.dto';
 import { AdminOrderDetailsResponseDto } from './dto/admin-order-details-response.dto';
 import { OrderDeliveriesResponseDto } from './dto/order-deliveries-response.dto';
+import { RetryDeliveryPreviewResponseDto } from './dto/retry-delivery-preview-response.dto';
 import { OrderChatService } from '../order-chat/order-chat.service';
 import { ListOrderChatMessagesQueryDto } from '../order-chat/dto/list-order-chat-messages-query.dto';
 import { OrderChatMessagesResponseDto } from '../order-chat/dto/order-chat-messages-response.dto';
@@ -63,7 +64,11 @@ export class AdminOrdersController {
       brandId: query.brandId,
       agencyId: query.agencyId,
       statuses: query.statuses,
+      dueToday: query.dueToday,
       inGracePeriod: query.inGracePeriod,
+      overdue: query.overdue,
+      awaitingProductShipment: query.awaitingProductShipment,
+      search: query.search,
     });
   }
 
@@ -87,6 +92,27 @@ export class AdminOrdersController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<OrderDeliveriesResponseDto> {
     return this.orders.listDeliveriesForAdmin({ orderId: id });
+  }
+
+  @Post(':id/deliveries/:deliveryId/retry-preview')
+  @ApiOperation({
+    summary:
+      'Re-arm a delivery whose watermark preview is parked dead/failed (admin)',
+    description:
+      'A delivery only promotes the order to DELIVERED once its brand-facing ' +
+      'preview copies exist. Six failed attempts park it `dead`, which no ' +
+      'automatic path will ever pick up again — this is the manual way back ' +
+      'in once the cause has been dealt with.',
+  })
+  @ApiOkResponse({ type: RetryDeliveryPreviewResponseDto })
+  async retryDeliveryPreview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('deliveryId', ParseUUIDPipe) deliveryId: string,
+  ): Promise<RetryDeliveryPreviewResponseDto> {
+    return this.orders.adminRetryDeliveryPreview({
+      orderId: id,
+      deliveryId,
+    });
   }
 
   @Post(':id/mark-creator-paid')

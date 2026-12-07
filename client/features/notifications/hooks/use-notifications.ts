@@ -23,6 +23,11 @@ import {
   updateEvent,
   fetchPushTemplates,
   savePushCopy,
+  fetchCustomVariables,
+  createCustomVariable,
+  updateCustomVariable,
+  deleteCustomVariable,
+  fetchTemplateCategories,
 } from "../api/notifications-api";
 import type { SaveTemplateInput, ScheduleRow, TemplateDraft } from "../types";
 
@@ -37,6 +42,8 @@ export const notificationKeys = {
     ["admin", "notifications", "logs", filters] as const,
   broadcasts: ["admin", "notifications", "broadcasts"] as const,
   broadcastAudiences: ["admin", "notifications", "broadcasts", "audiences"] as const,
+  customVariables: ["admin", "notifications", "custom-variables"] as const,
+  templateCategories: ["admin", "notifications", "template-categories"] as const,
 };
 
 export function useNotificationEventsQuery(enabled = true) {
@@ -246,5 +253,58 @@ export function useSendBroadcastMutation() {
         qc.invalidateQueries({ queryKey: notificationKeys.broadcastAudiences }),
       ]);
     },
+  });
+}
+
+// ---- custom variables ----
+
+export function useCustomVariablesQuery(enabled = true) {
+  return useQuery({
+    queryKey: notificationKeys.customVariables,
+    queryFn: fetchCustomVariables,
+    enabled,
+  });
+}
+
+export function useTemplateCategoriesQuery(enabled = true) {
+  return useQuery({
+    queryKey: notificationKeys.templateCategories,
+    queryFn: fetchTemplateCategories,
+    staleTime: 60 * 60 * 1000, // static palette; no need to refetch often
+    enabled,
+  });
+}
+
+export function useCreateCustomVariableMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: Parameters<typeof createCustomVariable>[0]) =>
+      createCustomVariable(payload),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: notificationKeys.customVariables }),
+  });
+}
+
+export function useUpdateCustomVariableMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: Parameters<typeof updateCustomVariable>[1];
+    }) => updateCustomVariable(id, payload),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: notificationKeys.customVariables }),
+  });
+}
+
+export function useDeleteCustomVariableMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteCustomVariable(id),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: notificationKeys.customVariables }),
   });
 }

@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/nestjs';
 import {
   BadRequestException,
   ForbiddenException,
@@ -60,9 +61,13 @@ import {
   computeAutoAcceptAt,
   computeDeliveryDeadlines,
   computeRevisionDeadlines,
+  dueTodayWhere,
   inGracePeriodWhere,
+  isOverdueWhere,
+  awaitingProductShipmentWhere,
   resolveAutoAcceptDays,
 } from './delivery-deadline.util';
+import { buildAdminOrdersSearchWhere } from './admin-orders-search.util';
 import { mapUnavailabilityToPublicAvailability } from '../creator-profile/creator-unavailability.util';
 import { ON_LOCATION_SHOOT_OPTION_SLUG } from '../creator-profile/on-location-shoot.util';
 import type { OrderDeliveriesResponseDto } from './dto/order-deliveries-response.dto';
@@ -2047,6 +2052,46 @@ export class OrdersService {
     });
   }
 
+  /**
+   * Start the "no order in 30 days" win-back drip off a paid order. Keyed by the
+   * order id, so each paid order schedules its own 30-day check; the drip only
+   * sends if the brand still has not ordered again by then, and a later order
+   * starts a fresh one. Agency-placed orders carry the brand id, so the brand is
+   * still the recipient. A null brand id (pure-agency order) is a no-op.
+   */
+  private scheduleBrandWinBack(
+    brandId: string | null,
+    orderId: string,
+    paidAt: Date,
+  ): void {
+    if (!brandId) return;
+    void this.events.emit('brand-no-recent-order', {
+      entityId: brandId,
+      occurrenceKey: orderId,
+      occurredAt: paidAt,
+    });
+  }
+
+  /**
+   * Start the "no order in 30 days" win-back drip off a paid order the AGENCY
+   * owns (a pure-agency purchase: `agencyId` set, `brandId` null). Same shape as
+   * {@link scheduleBrandWinBack} but keyed to the agency. On an agency-on-behalf
+   * order the brand owns it and `agencyId` is null, so this correctly no-ops —
+   * the brand win-back fires instead. A null agency id is a no-op.
+   */
+  private scheduleAgencyWinBack(
+    agencyId: string | null,
+    orderId: string,
+    paidAt: Date,
+  ): void {
+    if (!agencyId) return;
+    void this.events.emit('agency-no-recent-order', {
+      entityId: agencyId,
+      occurrenceKey: orderId,
+      occurredAt: paidAt,
+    });
+  }
+
   async markPaidFromWebhook(params: {
     razorpayOrderId: string;
     razorpayPaymentId: string;
@@ -2070,7 +2115,31 @@ export class OrdersService {
     if (!order) return null;
 
     // idempotent: if already paid, do nothing
-    if (order.status !== 'PENDING_PAYMENT') return null;
+    if (order.status !== 'PENDING_PAYMENT') {
+      // Razorpay has taken the money and this order will not be fulfilled.
+      //
+      // Razorpay Orders never expire, so the charge stays payable after the
+      // reclaim sweep closes an abandoned checkout — and the credit that made
+      // it cheaper has already gone back to the wallet. Refusing is right, but
+      // it used to be silent, which meant a brand could be out of pocket with
+      // nothing on our side saying so. This is an issue, not a log line: it
+      // needs a refund.
+      const message =
+        `payment.captured arrived for an order that is no longer payable ` +
+        `order=${order.id} status=${order.status} ` +
+        `paise=${params.amountPaise ?? 'unknown'} — refund required`;
+      this.logger.error(message);
+      Sentry.captureException(new Error(message), {
+        tags: { area: 'payments', reason: 'capture_after_expiry' },
+        extra: {
+          orderId: order.id,
+          orderStatus: order.status,
+          amountPaise: params.amountPaise ?? null,
+          razorpayOrderId: params.razorpayOrderId,
+        },
+      });
+      return null;
+    }
 
     // Razorpay only charged the portion NOT covered by store credit. The credit
     // was already reserved (debited) at checkout, so verify the captured amount
@@ -2096,6 +2165,11 @@ export class OrdersService {
         razorpayPaymentId: params.razorpayPaymentId,
       },
     });
+
+    // Win-back: schedule the 30-day "haven't ordered lately" drip off this
+    // order — for the brand, or the agency on a pure-agency order.
+    this.scheduleBrandWinBack(order.brandId, order.id, params.paidAt);
+    this.scheduleAgencyWinBack(order.agencyId, order.id, params.paidAt);
 
     // Consume the coupon now that payment succeeded (one use per brand).
     if (order.couponId && (order.brandId || order.agencyId)) {
@@ -2205,6 +2279,10 @@ export class OrdersService {
 
     for (const o of orders) {
       void this.firePurchaseMetaEvent(o.id);
+      // Win-back: one 30-day check per order, carrying the batch's brand or
+      // agency owner (exactly one is set).
+      this.scheduleBrandWinBack(batch.brandId, o.id, params.paidAt);
+      this.scheduleAgencyWinBack(batch.agencyId, o.id, params.paidAt);
     }
 
     this.logger.log(
@@ -2405,6 +2483,13 @@ export class OrdersService {
     });
 
     void this.events.emit('order-brief-submitted-for-creator', {
+      entityId: order.id,
+      occurredAt: now,
+    });
+
+    // Confirmation to whoever placed the order — the brand, or the agency that
+    // submitted the brief on its behalf. Routed by the event's toBrand resolver.
+    void this.events.emit('order-placed-for-brand', {
       entityId: order.id,
       occurredAt: now,
     });
@@ -4504,6 +4589,11 @@ export class OrdersService {
     revisionCount: number;
     createdAt: Date;
     updatedAt: Date;
+    // Optional: only the admin list selects these, and it is the only list
+    // that dates a row by the stage the order is actually sitting on.
+    dispatchedAt?: Date | null;
+    acceptedAt?: Date | null;
+    creatorPaidAt?: Date | null;
     refundedAt?: Date | null;
     cancellationReason?: string | null;
     cancelledAt?: Date | null;
@@ -4551,6 +4641,9 @@ export class OrdersService {
       deliveryDueAt: order.deliveryDueAt,
       deliveryGraceDeadlineAt: order.deliveryGraceDeadlineAt,
       deliveredAt: order.deliveredAt,
+      dispatchedAt: order.dispatchedAt ?? null,
+      acceptedAt: order.acceptedAt ?? null,
+      creatorPaidAt: order.creatorPaidAt ?? null,
       autoAcceptAt: order.autoAcceptAt,
       revisionCount: order.revisionCount,
       ...(currentRevision
@@ -5242,7 +5335,7 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Order not found');
 
-    const rows: any[] = await (this.prisma as any).orderDelivery.findMany({
+    const rows = await this.prisma.orderDelivery.findMany({
       where: { orderId: order.id },
       orderBy: [{ revisionNumber: 'asc' }, { createdAt: 'asc' }],
       select: {
@@ -5254,9 +5347,19 @@ export class OrdersService {
         note: true,
         createdAt: true,
         previewStatus: true,
+        previewAttempts: true,
+        previewError: true,
+        previewUpdatedAt: true,
       },
     });
 
+    // Admins get the preview pipeline's state alongside the files, because
+    // this is the ONE view where the two can disagree: the raw assets are
+    // listed unconditionally (no watermark gating), so a delivery whose
+    // preview died still renders a playable video here while the order sits
+    // short of DELIVERED and the brand sees nothing at all. Without these
+    // columns the page shows a delivered-looking video on an undelivered
+    // order, and the only way to tell the two apart is a hand-written query.
     const items: OrderDeliveryItemDto[] = rows.map((r) => ({
       id: r.id,
       orderId: r.orderId,
@@ -5265,9 +5368,39 @@ export class OrdersService {
       assets: mapDeliveryAssets(r.assets),
       note: r.note ?? null,
       createdAt: r.createdAt,
+      previewStatus: r.previewStatus ?? undefined,
+      previewAttempts: r.previewAttempts ?? undefined,
+      previewError: r.previewError ?? null,
+      previewUpdatedAt: r.previewUpdatedAt ?? null,
     }));
 
     return { items };
+  }
+
+  /**
+   * Admin: re-arm a delivery whose brand-facing preview is parked `dead`.
+   *
+   * Scoped to the order in the URL, so an admin cannot reach another order's
+   * delivery by guessing an id.
+   */
+  async adminRetryDeliveryPreview(params: {
+    orderId: string;
+    deliveryId: string;
+  }): Promise<{ retried: boolean }> {
+    const delivery = await this.prisma.orderDelivery.findFirst({
+      where: { id: params.deliveryId, orderId: params.orderId },
+      select: { id: true, previewStatus: true },
+    });
+    if (!delivery) throw new NotFoundException('Delivery not found');
+
+    const retried = await this.watermarkQueue.retryPreview(delivery.id);
+    if (!retried) {
+      throw new BadRequestException(
+        `Delivery preview is "${delivery.previewStatus}" — only a failed or ` +
+          'dead preview can be retried',
+      );
+    }
+    return { retried };
   }
 
   async listDeliveriesForCreator(params: {
@@ -5864,23 +5997,51 @@ export class OrdersService {
     brandId?: string;
     agencyId?: string;
     statuses?: OrderStatus[];
+    dueToday?: boolean;
     inGracePeriod?: boolean;
+    overdue?: boolean;
+    awaitingProductShipment?: boolean;
+    /** Free-text over creator/brand/agency names and the order id. */
+    search?: string;
   }): Promise<AdminOrdersListResponseDto> {
     const page = params.page ?? 1;
     const limit = Math.min(params.limit ?? 20, 50);
     const skip = (page - 1) * limit;
     const now = new Date();
+    const dueTodayWhereClause = dueTodayWhere(now);
     const graceWhere = inGracePeriodWhere(now);
+    const overdueWhere = isOverdueWhere(now);
+    const awaitingShipmentWhere = awaitingProductShipmentWhere();
 
     // Base scope: the whole table, a single brand, or a single agency.
     let baseWhere: Prisma.OrderWhereInput | undefined;
     if (params.agencyId) baseWhere = { agencyId: params.agencyId };
     else if (params.brandId) baseWhere = { brandId: params.brandId };
 
-    // Grace Period tab is a date-window filter, not a lifecycle status — it
-    // takes precedence over statuses. Other tabs still narrow by status group.
+    // Search belongs to the BASE scope, not to the active tab's clause, so it
+    // reaches the status counts as well as the rows. That is what makes it a
+    // search across every stage: type a brand name on any tab and each badge
+    // reports that brand's orders sitting in that stage, so an admin who does
+    // not know which stage an order reached can see it from wherever they are.
+    const searchWhere = buildAdminOrdersSearchWhere(params.search);
+    if (searchWhere) baseWhere = { ...baseWhere, ...searchWhere };
+
+    // Due Today / Grace Period / Overdue are date-window filters, not
+    // lifecycle statuses, so they take precedence over statuses. Other tabs
+    // still narrow by status group.
     let listWhere: Prisma.OrderWhereInput | undefined = baseWhere;
-    if (params.inGracePeriod) {
+    if (params.awaitingProductShipment) {
+      listWhere = { ...baseWhere, ...awaitingShipmentWhere };
+    } else if (params.overdue) {
+      // Ahead of inGracePeriod: the two windows cannot overlap, but asking for
+      // both should answer the narrower question rather than silently pick one.
+      listWhere = { ...baseWhere, ...overdueWhere };
+    } else if (params.dueToday) {
+      // Between overdue and grace in precedence, matching how late an order
+      // is: the three windows are disjoint, so the order here only decides
+      // which question gets answered when a caller asks more than one.
+      listWhere = { ...baseWhere, ...dueTodayWhereClause };
+    } else if (params.inGracePeriod) {
       listWhere = { ...baseWhere, ...graceWhere };
     } else if (params.statuses && params.statuses.length > 0) {
       listWhere = { ...baseWhere, status: { in: params.statuses } };
@@ -5900,82 +6061,114 @@ export class OrdersService {
       _count: { _all: true },
     });
 
+    const dueTodayCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...dueTodayWhereClause,
+    };
+
     const gracePeriodCountWhere: Prisma.OrderWhereInput = {
       ...baseWhere,
       ...graceWhere,
     };
 
-    const [total, rows, grouped, gracePeriodCount] =
-      await this.prisma.$transaction([
-        this.prisma.order.count({ where: listWhere }),
-        this.prisma.order.findMany({
-          where: listWhere,
-          skip,
-          take: limit,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            status: true,
-            packageNameSnapshot: true,
-            priceAmountSnapshot: true,
-            expectedAmountPaise: true,
-            currency: true,
-            deliveryDaysSnapshot: true,
-            paidAt: true,
-            briefId: true,
-            briefSubmittedAt: true,
-            briefAcceptedAt: true,
-            requiresPhysicalProductShipment: true,
-            productReceivedAt: true,
-            deliveryDueAt: true,
-            deliveryGraceDeadlineAt: true,
-            deliveredAt: true,
-            autoAcceptAt: true,
-            revisionCount: true,
-            createdAt: true,
-            updatedAt: true,
-            refundedAt: true,
-            cancellationReason: true,
-            cancelledAt: true,
-            cancelledByUserId: true,
-            cancelledOnBehalfOf: true,
-            cancelledByUser: { select: orderActionActorSelect },
-            briefAcceptedByUser: { select: orderActionActorSelect },
-            disputes: {
-              orderBy: { openedAt: 'desc' },
-              take: 1,
-              select: { openedAt: true, resolvedAt: true, openedBy: true },
-            },
-            // Highest-numbered revision == the in-flight one (revisionCount).
-            // One batched relation load for the page, not a query per row.
-            revisions: {
-              orderBy: { revisionNumber: 'desc' },
-              take: 1,
-              select: { revisionNumber: true, note: true, createdAt: true },
-            },
-            creator: {
-              select: {
-                id: true,
-                displayName: true,
-                introVideoUrl: true,
-                profileImageUrl: true,
-                city: true,
-              },
-            },
-            brand: {
-              select: adminOrderBrandSnapshotSelect,
-            },
-            agency: {
-              select: { id: true, name: true, logoUrl: true },
-            },
-            briefRef: {
-              select: { brandName: true },
+    // Counted over the base scope like the status badges, so the tab total
+    // stays right whichever tab is open.
+    const overdueCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...overdueWhere,
+    };
+
+    const awaitingProductShipmentCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...awaitingShipmentWhere,
+    };
+
+    const [
+      total,
+      rows,
+      grouped,
+      dueTodayCount,
+      gracePeriodCount,
+      overdueCount,
+      awaitingProductShipmentCount,
+    ] = await this.prisma.$transaction([
+      this.prisma.order.count({ where: listWhere }),
+      this.prisma.order.findMany({
+        where: listWhere,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          packageNameSnapshot: true,
+          priceAmountSnapshot: true,
+          expectedAmountPaise: true,
+          currency: true,
+          deliveryDaysSnapshot: true,
+          paidAt: true,
+          briefId: true,
+          briefSubmittedAt: true,
+          briefAcceptedAt: true,
+          requiresPhysicalProductShipment: true,
+          productReceivedAt: true,
+          deliveryDueAt: true,
+          deliveryGraceDeadlineAt: true,
+          deliveredAt: true,
+          dispatchedAt: true,
+          acceptedAt: true,
+          creatorPaidAt: true,
+          autoAcceptAt: true,
+          revisionCount: true,
+          createdAt: true,
+          updatedAt: true,
+          refundedAt: true,
+          cancellationReason: true,
+          cancelledAt: true,
+          cancelledByUserId: true,
+          cancelledOnBehalfOf: true,
+          cancelledByUser: { select: orderActionActorSelect },
+          briefAcceptedByUser: { select: orderActionActorSelect },
+          disputes: {
+            orderBy: { openedAt: 'desc' },
+            take: 1,
+            select: { openedAt: true, resolvedAt: true, openedBy: true },
+          },
+          // Highest-numbered revision == the in-flight one (revisionCount).
+          // One batched relation load for the page, not a query per row.
+          revisions: {
+            orderBy: { revisionNumber: 'desc' },
+            take: 1,
+            select: { revisionNumber: true, note: true, createdAt: true },
+          },
+          creator: {
+            select: {
+              id: true,
+              displayName: true,
+              introVideoUrl: true,
+              profileImageUrl: true,
+              city: true,
             },
           },
-        }),
-        statusCountsQuery,
-        this.prisma.order.count({ where: gracePeriodCountWhere }),
-      ]);
+          brand: {
+            select: adminOrderBrandSnapshotSelect,
+          },
+          agency: {
+            select: { id: true, name: true, logoUrl: true },
+          },
+          briefRef: {
+            select: { brandName: true },
+          },
+        },
+      }),
+      statusCountsQuery,
+      this.prisma.order.count({ where: dueTodayCountWhere }),
+      this.prisma.order.count({ where: gracePeriodCountWhere }),
+      this.prisma.order.count({ where: overdueCountWhere }),
+      this.prisma.order.count({
+        where: awaitingProductShipmentCountWhere,
+      }),
+    ]);
 
     const statusCounts: Record<string, number> = {};
     for (const g of grouped) {
@@ -6014,7 +6207,17 @@ export class OrdersService {
       };
     });
 
-    return { items, total, page, limit, statusCounts, gracePeriodCount };
+    return {
+      items,
+      total,
+      page,
+      limit,
+      statusCounts,
+      dueTodayCount,
+      gracePeriodCount,
+      overdueCount,
+      awaitingProductShipmentCount,
+    };
   }
 
   async getOrderBrief(params: {
@@ -6229,7 +6432,7 @@ export class OrdersService {
     // error; what must not happen is a second round of credit and mail.
     if (!accepted) return;
 
-    this.announceAcceptance(order.id);
+    this.announceAcceptance(order.id, 'BRAND');
   }
 
   /**
@@ -6255,7 +6458,7 @@ export class OrdersService {
     this.logger.log(
       `[auto-accept] order=${order.id} accepted automatically (deadline ${order.autoAcceptAt?.toISOString() ?? 'unknown'})`,
     );
-    this.announceAcceptance(order.id);
+    this.announceAcceptance(order.id, 'AUTO');
     return true;
   }
 
@@ -6312,16 +6515,26 @@ export class OrdersService {
     });
   }
 
-  /** The after-effects of an acceptance, identical however it was triggered. */
-  private announceAcceptance(orderId: string): void {
+  /** The after-effects of an acceptance; the brand's notice depends on how. */
+  private announceAcceptance(
+    orderId: string,
+    acceptedBy: 'BRAND' | 'AUTO',
+  ): void {
     // One legacy call mailed both sides; as events they are separate so an
     // admin can turn either off.
     void this.events.emit('order-content-accepted-for-creator', {
       entityId: orderId,
     });
-    void this.events.emit('order-completed-for-brand', {
-      entityId: orderId,
-    });
+    // The brand hears a different thing depending on how the order closed: an
+    // auto-approval is its own message — "you did not review in time, so we
+    // approved it for you and completed the order" — distinct from the brand
+    // having accepted it themselves. One notice either way, never both.
+    void this.events.emit(
+      acceptedBy === 'AUTO'
+        ? 'order-auto-accepted-for-brand'
+        : 'order-completed-for-brand',
+      { entityId: orderId },
+    );
 
     // Publish the approved final into the creator's portfolio as a Brand Collab.
     // Fire-and-forget and non-fatal, like the mail above: the copy is idempotent

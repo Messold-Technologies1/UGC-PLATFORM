@@ -16,7 +16,7 @@ import { WatermarkQueueService } from './watermark-queue.service';
  */
 describe('WatermarkQueueService.redriveOnReadIfOwed', () => {
   const MAX = 6;
-  const STALE_MS = 600_000; // must match STALE_PROCESSING_MS in the service
+  const STALE_MS = 900_000; // must match STALE_PROCESSING_MS in the service
 
   function makeService(): WatermarkQueueService {
     const config = {

@@ -6,6 +6,13 @@ import { RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useDebouncedValue } from "@/hooks/use-debounce";
 import {
   TemplateBodyEditor,
@@ -15,9 +22,11 @@ import { EmailVisualEditor } from "@/features/notifications/components/email-vis
 import { TemplatePreviewPane } from "@/features/notifications/components/template-preview-pane";
 import { NotificationsBackLink } from "@/features/notifications/components/back-link";
 import {
+  useCustomVariablesQuery,
   useRevertTemplateMutation,
   useTemplateBodyDocQuery,
   useSaveTemplateMutation,
+  useTemplateCategoriesQuery,
   useTemplatePreviewMutation,
   useTemplateQuery,
   useTemplateVersionsQuery,
@@ -25,9 +34,19 @@ import {
 import type {
   EmailBodyDoc,
   NotificationTemplateDetail,
+  TemplateCategory,
   TemplateIssue,
   TemplatePreview,
 } from "@/features/notifications/types";
+
+const CATEGORY_OPTIONS: { value: TemplateCategory; label: string }[] = [
+  { value: "CREATOR", label: "Creator" },
+  { value: "BRAND", label: "Brand" },
+  { value: "AGENCY", label: "Agency" },
+  { value: "ORDER", label: "Order" },
+];
+/** The select's sentinel for "no category — named after an event". */
+const NO_CATEGORY = "__event";
 
 /** The 422 body carries one issue per problem; anything else is a plain message. */
 function readIssues(error: unknown): TemplateIssue[] | null {
@@ -77,6 +96,8 @@ function TemplateEditor({
 }) {
   const id = template.id;
   const { data: versions = [] } = useTemplateVersionsQuery(id);
+  const { data: customVars = [] } = useCustomVariablesQuery();
+  const { data: categoryPalettes } = useTemplateCategoriesQuery();
   const save = useSaveTemplateMutation(id);
   const preview = useTemplatePreviewMutation(id);
   const revert = useRevertTemplateMutation(id);
@@ -102,6 +123,22 @@ function TemplateEditor({
   const [issues, setIssues] = useState<TemplateIssue[]>([]);
   const [rendered, setRendered] = useState<TemplatePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [category, setCategory] = useState<TemplateCategory | null>(
+    template.category,
+  );
+
+  // The editor palette: the chosen category's canonical variables, whatever the
+  // preview resolved (event + category vars), and every admin custom variable
+  // (injected at render, not in the example context).
+  const paletteKeys =
+    category && categoryPalettes ? Object.keys(categoryPalettes[category]) : [];
+  const availableVariables = Array.from(
+    new Set([
+      ...paletteKeys,
+      ...Object.keys(rendered?.context ?? {}),
+      ...customVars.map((v) => v.name),
+    ]),
+  );
 
   // A stored template starts "manual": the bundled copies were written by hand
   // and say the same thing in a different shape, so following the HTML would
@@ -132,6 +169,7 @@ function TemplateEditor({
   const previewKey = useDebouncedValue(
     JSON.stringify({
       subject,
+      category,
       html: usingDoc ? null : html,
       bodyDoc: usingDoc ? bodyDoc : null,
       textHbs: textMode === "manual" ? text : null,
@@ -142,6 +180,7 @@ function TemplateEditor({
   useEffect(() => {
     const draft = JSON.parse(previewKey) as {
       subject: string;
+      category: TemplateCategory | null;
       html: string | null;
       bodyDoc: EmailBodyDoc | null;
       textHbs: string | null;
@@ -152,6 +191,7 @@ function TemplateEditor({
       {
         draft: {
           subjectHbs: draft.subject,
+          category: draft.category,
           ...(draft.bodyDoc
             ? { bodyDoc: draft.bodyDoc }
             : { htmlHbs: draft.html ?? "" }),
@@ -190,11 +230,12 @@ function TemplateEditor({
   const dirty = useMemo(
     () =>
       subject !== template.subjectHbs ||
+      category !== template.category ||
       (usingDoc
         ? JSON.stringify(bodyDoc) !== JSON.stringify(baselineDoc)
         : html !== template.htmlHbs) ||
       text !== (template.textHbs ?? ""),
-    [subject, html, text, template, usingDoc, bodyDoc, baselineDoc],
+    [subject, html, text, template, usingDoc, bodyDoc, baselineDoc, category],
   );
 
   const onSave = () => {
@@ -202,6 +243,7 @@ function TemplateEditor({
     save.mutate(
       {
         name: template.name,
+        category,
         description: template.description,
         subjectHbs: subject,
         // With a document the server renders the HTML; sending one as well
@@ -263,6 +305,58 @@ function TemplateEditor({
 
       <div className="grid gap-6 xl:grid-cols-[230px_minmax(0,1fr)_minmax(0,620px)]">
         <aside className="order-2 space-y-6 xl:order-1">
+          <div className="space-y-1.5">
+            <h2 className="text-sm font-medium">This template is for</h2>
+            <Select
+              value={category ?? NO_CATEGORY}
+              onValueChange={(v) =>
+                setCategory(v === NO_CATEGORY ? null : (v as TemplateCategory))
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_CATEGORY}>An event (by name)</SelectItem>
+                {CATEGORY_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-muted-foreground text-xs">
+              Sets which variables this template can use. Save to apply.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="mb-2 text-sm font-medium">Available variables</h2>
+            {availableVariables.length === 0 ? (
+              <p className="text-muted-foreground text-xs">
+                Pick an audience above (or add custom variables) to get a
+                palette.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {availableVariables.map((name) => (
+                    <code
+                      key={name}
+                      className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs"
+                    >
+                      {`{{${name}}}`}
+                    </code>
+                  ))}
+                </div>
+                <p className="text-muted-foreground mt-1.5 text-xs">
+                  Type any of these into the body. Anything else is rejected on
+                  save.
+                </p>
+              </>
+            )}
+          </div>
+
           <div>
             <h2 className="mb-2 text-sm font-medium">Variables in use</h2>
             <div className="flex flex-wrap gap-1.5">
@@ -390,7 +484,7 @@ function TemplateEditor({
                   setBodyDoc(ready);
                   setBaselineDoc(ready);
                 }}
-                variables={Object.keys(rendered?.context ?? {})}
+                variables={availableVariables}
               />
             </div>
           ) : null}

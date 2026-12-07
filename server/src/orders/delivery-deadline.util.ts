@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { type Prisma, OrderStatus } from '@prisma/client';
 
 export const DELIVERY_GRACE_DAYS = 2;
 
@@ -58,16 +58,151 @@ export function addCalendarDays(date: Date, days: number): Date {
 }
 
 /**
- * Orders whose first-delivery clock is past the promised due date but still
- * inside the grace window (content not yet delivered).
+ * The statuses in which the CREATOR owes the next delivery.
+ *
+ * Keyed on status rather than `deliveredAt: null`, which is what these filters
+ * used to test. `requestRevision` leaves `deliveredAt` set from the first
+ * delivery, so an order waiting on a revision still looks "delivered" by that
+ * measure — and every revision cycle was therefore invisible to the grace
+ * filter, however far past its deadline it ran.
+ *
+ * Statuses where the clock is on the BRAND (review, brief submission) are
+ * deliberately absent: a creator is never late for time the brand is spending.
+ */
+export const CREATOR_OWES_DELIVERY_STATUSES: OrderStatus[] = [
+  OrderStatus.BRIEF_ACCEPTED,
+  OrderStatus.PRODUCT_SHIPPED,
+  OrderStatus.PRODUCT_RECEIVED,
+  OrderStatus.REVISION_REQUESTED,
+];
+
+/**
+ * The creator-facing delivery reminder for a given number of whole calendar
+ * days left before the deadline, or null when no reminder is due that day.
+ *
+ * Calendar days, not hours, so the three reminders are disjoint and read the
+ * way a creator thinks about a deadline ("2 days left", "tomorrow", "today")
+ * rather than firing twice in the final 24 hours. Past the deadline the answer
+ * is null — that window belongs to the grace notice, not a reminder.
+ */
+export type DeliveryReminderEventKey =
+  | 'order-delivery-reminder-2d-for-creator'
+  | 'order-delivery-reminder-1d-for-creator'
+  | 'order-delivery-due-today-for-creator';
+
+export function deliveryReminderKeyForDaysUntil(
+  daysUntil: number,
+): DeliveryReminderEventKey | null {
+  if (daysUntil === 2) return 'order-delivery-reminder-2d-for-creator';
+  if (daysUntil === 1) return 'order-delivery-reminder-1d-for-creator';
+  if (daysUntil === 0) return 'order-delivery-due-today-for-creator';
+  return null;
+}
+
+/**
+ * Whole calendar days from `now` to `deadline`, counted in IST — the timezone
+ * every rendered deadline already uses. 0 means the deadline falls today, 1
+ * tomorrow, and a negative number means it is already past.
+ *
+ * Both instants are floored to their IST calendar date before subtracting, so
+ * the result is a day count, not an hours-remaining division: a deadline at
+ * 9am and one at 9pm on the same date are both "today".
+ */
+export function calendarDaysUntil(deadline: Date, now: Date): number {
+  const today = Date.parse(`${istDate(now)}T00:00:00Z`);
+  const due = Date.parse(`${istDate(deadline)}T00:00:00Z`);
+  return Math.round((due - today) / 86_400_000);
+}
+
+/** The IST calendar date an instant falls on, as YYYY-MM-DD. */
+function istDate(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(at);
+}
+
+/**
+ * Midnight IST at the start of the calendar day an instant falls on — the whole
+ * day a deadline belongs to, rather than the moment it was stamped with.
+ *
+ * The anchor every delivery-stage window below is built from, so the stages
+ * answer the question an admin is actually asking — "is this order due TODAY?"
+ * — in the same timezone the page renders every deadline in. Comparing against
+ * `now` instead would split the due date in half: an order due at 1:19pm would
+ * read as due in the morning and overdue in the afternoon, on the one date the
+ * UI is showing as its due date.
+ *
+ * IST is a fixed +05:30 with no daylight saving, so the offset literal is
+ * exact for every date and the next boundary is always 24h later.
+ */
+export function dayStart(at: Date): Date {
+  return new Date(`${istDate(at)}T00:00:00+05:30`);
+}
+
+const ONE_DAY_MS = 86_400_000;
+
+/**
+ * Orders due later today: the due date falls on today's IST date and the
+ * deadline itself has not passed yet.
+ *
+ * "Today" is a calendar question, so the upper bound is the end of the IST day
+ * — but the lower bound is `now`, not midnight. A deadline is a moment: an
+ * order due at 03:27 has been in its grace period since 03:27, and that is
+ * what its row says. Bounding this at midnight instead would count it here for
+ * the rest of the day, so the tab and the row would contradict each other.
+ *
+ * Disjoint from {@link inGracePeriodWhere} and {@link isOverdueWhere} by
+ * construction: the three windows partition the timeline at `now` and at the
+ * grace deadline, so no order is ever counted in two stages at once.
+ */
+export function dueTodayWhere(now: Date = new Date()): Prisma.OrderWhereInput {
+  const endOfToday = new Date(dayStart(now).getTime() + ONE_DAY_MS);
+  return {
+    status: { in: CREATOR_OWES_DELIVERY_STATUSES },
+    // `gt`, not `gte`: at the deadline instant itself the order has reached
+    // its deadline and grace begins, which is where the client cuts too.
+    // `gte` would let both windows claim that one instant.
+    deliveryDueAt: { gt: now, lt: endOfToday },
+  };
+}
+
+/**
+ * Orders past the promised deadline but still inside the grace window, with
+ * the delivery still owed.
+ *
+ * Cut at the deadline instants, which is where the creator-facing timeline
+ * cuts: grace starts the moment the promised deadline passes and ends the
+ * moment the grace deadline does.
  */
 export function inGracePeriodWhere(
   now: Date = new Date(),
 ): Prisma.OrderWhereInput {
   return {
-    deliveredAt: null,
+    status: { in: CREATOR_OWES_DELIVERY_STATUSES },
     deliveryDueAt: { lte: now },
     deliveryGraceDeadlineAt: { gt: now },
+  };
+}
+
+/**
+ * Orders that have run out the grace period with the delivery still owed.
+ *
+ * The deadline alone is not enough to call an order late: an order that was
+ * delivered, accepted or cancelled keeps the deadline it had, so a bare
+ * `deliveryGraceDeadlineAt < now` would sweep up most of the finished table.
+ * The status set is what narrows it to work somebody is still waiting on.
+ *
+ * Orders predating the delivery-deadline fields have a null deadline and are
+ * excluded by the comparison, which is the right answer — nothing recorded
+ * what they were due.
+ */
+export function isOverdueWhere(now: Date = new Date()): Prisma.OrderWhereInput {
+  return {
+    status: { in: CREATOR_OWES_DELIVERY_STATUSES },
+    deliveryGraceDeadlineAt: { lte: now },
   };
 }
 
@@ -144,5 +279,27 @@ export function computeRevisionDeadlines(
   return {
     deliveryDueAt,
     deliveryGraceDeadlineAt: computeDeliveryGraceDeadlineAt(deliveryDueAt),
+  };
+}
+
+/**
+ * Briefs accepted on an order that needs a physical product, where the brand
+ * has not marked it shipped yet.
+ *
+ * Derived rather than a status of its own: `BRIEF_ACCEPTED` plus
+ * `requiresPhysicalProductShipment` already says it exactly, and the moment
+ * the brand marks the parcel sent the status moves to `PRODUCT_SHIPPED`. A new
+ * OrderStatus would mean a migration, a state-machine change and a backfill of
+ * every existing order to describe something the columns already record.
+ *
+ * This is the one delivery stage where the clock is on the BRAND, which is why
+ * brief acceptance deliberately leaves the delivery deadlines null here (see
+ * `acceptBrief`) and why the status is absent from
+ * {@link CREATOR_OWES_DELIVERY_STATUSES}.
+ */
+export function awaitingProductShipmentWhere(): Prisma.OrderWhereInput {
+  return {
+    status: OrderStatus.BRIEF_ACCEPTED,
+    requiresPhysicalProductShipment: true,
   };
 }

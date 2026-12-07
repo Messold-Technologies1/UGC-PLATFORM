@@ -116,6 +116,68 @@ export function describePreviewError(error: unknown): string {
     : text;
 }
 
+export interface FfmpegBudgets {
+  /** Kill after this long with no output at all: the process is stuck. */
+  idleMs: number;
+  /** Absolute ceiling, however chatty the process stays. */
+  hardMs: number;
+}
+
+/**
+ * Resolve the two limits runFfmpeg runs an encode under.
+ *
+ * Two separate limits, because "slow" and "stuck" are different faults and
+ * the old single wall-clock cap could not tell them apart.
+ *
+ * The cap used to be a flat 180s for any encode. That is not a budget, it
+ * is a bet on the file: the SAME work takes ~30s on four idle cores and
+ * several minutes on a throttled container or a long 4K upload, so a
+ * perfectly healthy encode that happened to land on a busy box was killed
+ * mid-run, and six retries later the delivery was parked `dead` — the
+ * creator's video never reached the brand and the order never left
+ * BRIEF_ACCEPTED. The timeout was also the one error path that threw away
+ * ffmpeg's stderr, so `previewError` read "ffmpeg timed out after
+ * 180000ms" and nothing else: no way to tell a slow encode from a hung one
+ * without reproducing it.
+ *
+ * IDLE is the real health check. ffmpeg writes a `frame= ... time= ...`
+ * stats line to stderr roughly twice a second while it is working
+ * (measured max gap between chunks on a 71s 4K source: 0.44s), so silence
+ * means stuck, not slow, whatever the machine's speed. A progressing
+ * encode is left alone however long it takes.
+ *
+ * HARD is only a backstop for a process that stays chatty forever — the
+ * `-loop 1` endless-input class of bug — so a worker slot can never be
+ * held for good. It must stay below WATERMARK_JOB_TIMEOUT_MS, which bounds
+ * the whole download → encode → upload job, and that in turn below
+ * STALE_PROCESSING_MS in WatermarkQueueService, past which another
+ * instance may reclaim the row and encode the same file twice.
+ *
+ * 10 minutes is ~17x the measured wall clock for a 71s 4K source on
+ * four cores (36s), so no legitimate encode reaches it and the idle
+ * watchdog above is what actually ends a bad one.
+ *
+ * The floors are deliberate: these are the last guard against a typo in the
+ * environment turning every encode into an instant kill. They are also why
+ * runFfmpeg takes its budgets as an argument — a test cannot drive a 30s
+ * floor in reasonable time, so it passes its own.
+ */
+export function resolveFfmpegBudgets(
+  env: NodeJS.ProcessEnv = process.env,
+): FfmpegBudgets {
+  const idleMs = Math.max(
+    30_000,
+    Number(env.WATERMARK_FFMPEG_IDLE_TIMEOUT_MS) || 120_000,
+  );
+  return {
+    idleMs,
+    hardMs: Math.max(
+      idleMs,
+      Number(env.WATERMARK_FFMPEG_TIMEOUT_MS) || 600_000,
+    ),
+  };
+}
+
 @Injectable()
 export class WatermarkService {
   private readonly logger = new Logger(WatermarkService.name);
@@ -432,6 +494,11 @@ export class WatermarkService {
 
       const stderr = await this.runFfmpeg([
         '-y',
+        // The stats line is this encode's heartbeat: runFfmpeg kills a process
+        // that stops writing to stderr. It is on by default at the default
+        // loglevel, but asking for it explicitly means lowering the loglevel
+        // later cannot silently turn every long encode into a "stalled" kill.
+        '-stats',
         '-i',
         inPath,
         // `-loop 1` makes the still watermark an ENDLESS source. scale2ref
@@ -520,34 +587,65 @@ export class WatermarkService {
     }
   }
 
-  private runFfmpeg(args: string[]): Promise<string> {
-    // Hard cap so a hung encode can't occupy a worker slot forever and stall
-    // the whole queue. Tunable via WATERMARK_FFMPEG_TIMEOUT_MS.
-    const timeoutMs = Math.max(
-      30_000,
-      Number(process.env.WATERMARK_FFMPEG_TIMEOUT_MS) || 180_000,
-    );
+  /**
+   * Run ffmpeg under {@link FfmpegBudgets}, resolving with the stderr tail.
+   *
+   * Public, and taking its budgets as an argument, so the watchdogs can be
+   * driven in a test without waiting out the production floors.
+   */
+  runFfmpeg(
+    args: string[],
+    budgets: FfmpegBudgets = resolveFfmpegBudgets(),
+  ): Promise<string> {
+    const { idleMs: idleTimeoutMs, hardMs: hardTimeoutMs } = budgets;
     return new Promise<string>((resolve, reject) => {
+      const startedAt = Date.now();
       const proc = spawn(ffmpegPath, args, {
         stdio: ['ignore', 'ignore', 'pipe'],
       });
       let stderr = '';
       let settled = false;
+      let idleTimer: NodeJS.Timeout | undefined;
       const finish = (fn: () => void) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        clearTimeout(hardTimer);
+        if (idleTimer) clearTimeout(idleTimer);
         fn();
       };
-      const timer = setTimeout(() => {
+      // Every timeout message carries the stderr tail, whose last line is
+      // ffmpeg's own progress counter. That one line answers the only question
+      // worth asking about a timeout: `frame=    0` is a hang, a frame count
+      // that climbed most of the way through is a box too slow for the budget.
+      const killWith = (reason: string) => {
         proc.kill('SIGKILL');
         finish(() =>
-          reject(new Error(`ffmpeg timed out after ${timeoutMs}ms`)),
+          reject(
+            new Error(
+              `ffmpeg ${reason} after ${Math.round(
+                (Date.now() - startedAt) / 1000,
+              )}s: ${stderr.trim() || '(no output)'}`,
+            ),
+          ),
         );
-      }, timeoutMs);
+      };
+      const hardTimer = setTimeout(
+        () => killWith(`exceeded the hard cap of ${hardTimeoutMs}ms`),
+        hardTimeoutMs,
+      );
+      const bumpIdle = () => {
+        if (settled) return;
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(
+          () => killWith(`stalled — no output for ${idleTimeoutMs}ms`),
+          idleTimeoutMs,
+        );
+      };
+      bumpIdle();
       proc.stderr?.on('data', (d) => {
         // keep only the tail to avoid unbounded memory on long encodes
         stderr = (stderr + d.toString()).slice(-4000);
+        bumpIdle();
       });
       proc.on('error', (err) => finish(() => reject(err)));
       proc.on('close', (code, signal) => {

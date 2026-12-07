@@ -1,0 +1,31 @@
+Hi {{recipientName}},
+
+{{#if isStage1}}
+You've shortlisted creators on {{platformName}} — a great first step. The next one is placing your first order so they can start creating for your clients.
+
+Your shortlist is saved and waiting. When you're ready, ordering takes just a couple of minutes.
+
+View My Shortlist: {{actionUrl}}
+
+Found the right creators for your campaign? Don't let them sit on a list.
+{{/if}}
+{{#if isStage2}}
+You shortlisted some creators on {{platformName}} but haven't placed an order yet.
+
+Good creators get booked quickly. Placing your order now locks in the ones you liked and gets your clients' content moving.
+
+Order From My Shortlist: {{actionUrl}}
+
+You've already done the hard part — you picked them.
+{{/if}}
+{{#if isStage3}}
+The creators you shortlisted on {{platformName}} are ready to bring your clients' campaigns to life — all that's left is your order.
+
+If anything held you back — budget, deliverables or picking the right person — we're happy to help you get started.
+
+Place My First Order: {{actionUrl}}
+
+Questions before you order? Contact us: {{frontendUrl}}/contact
+{{/if}}
+
+— Team {{platformName}}

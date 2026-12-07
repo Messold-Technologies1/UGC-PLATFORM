@@ -46,9 +46,37 @@ export class OrderDeliveryItemDto {
     enum: ['pending', 'processing', 'ready', 'failed', 'dead'],
     description:
       'Watermark-preview state for this delivery. "pending"/"processing" means ' +
-      'the brand-facing preview copies are still being generated.',
+      'the brand-facing preview copies are still being generated. "dead" is ' +
+      'terminal: the order never reached DELIVERED and only an admin retry ' +
+      'can move it.',
   })
   @IsOptional()
   @IsString()
   previewStatus?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'ADMIN ONLY. Processing attempts spent on the brand-facing preview. ' +
+      'Omitted from brand responses.',
+  })
+  @IsOptional()
+  @IsInt()
+  previewAttempts?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'ADMIN ONLY. Why the last preview attempt failed — the operator copy, ' +
+      'written for whoever has to decide between retrying and asking the ' +
+      'creator to re-upload. Never sent to brands or creators, who only ever ' +
+      'get "we could not process this video".',
+  })
+  @IsOptional()
+  @IsString()
+  previewError?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'ADMIN ONLY. When previewStatus last changed.',
+  })
+  @IsOptional()
+  previewUpdatedAt?: Date | null;
 }

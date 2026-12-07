@@ -1,4 +1,6 @@
-import Link from "next/link";
+import type { MouseEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { AdminOrderListItemDto } from "@/features/admin/types";
@@ -8,10 +10,11 @@ import {
   STATUS_TAB_GROUPS,
 } from "@/features/orders/constants";
 import {
+  creatorOwesDelivery,
   getOrderWorkTimeline,
   getPromisedDeliveryDueAt,
 } from "@/features/orders/lib/delivery-timeline";
-import type { OrderListSummary } from "@/features/orders/api/types";
+import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
 
 interface OrderRowProps extends AdminOrderListItemDto {
   delay?: number;
@@ -43,16 +46,21 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
-function resolveDueAt(order: OrderListSummary): Date | null {
-  if (
-    order.status === "REVISION_REQUESTED" &&
-    order.currentRevision?.requestedAt
-  ) {
-    const start = new Date(order.currentRevision.requestedAt);
-    start.setDate(start.getDate() + order.deliveryDaysSnapshot);
-    return start;
-  }
-  return getPromisedDeliveryDueAt(order);
+/**
+ * A deadline, with the time of day it falls at.
+ *
+ * The hour is shown because the stage an order sits in turns at that moment,
+ * not at midnight: an order dated today can already be in grace, and without
+ * the hour the row looks like it is contradicting itself.
+ */
+function formatDeadline(value: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(value));
 }
 
 export default function OrderRow({
@@ -63,6 +71,8 @@ export default function OrderRow({
   briefAcceptedByActor,
   delay = 0,
 }: OrderRowProps) {
+  const router = useRouter();
+  const listQuery = useSearchParams().toString();
   const statusClass =
     STATUS_COLORS[order.status] ??
     "bg-muted text-muted-foreground border-border";
@@ -102,30 +112,108 @@ export default function OrderRow({
       ? "Cancelled"
       : "Rejected"
     : "Accepted";
-  const onBehalf =
-    order.cancelledBy === "BRAND" ? "brand" : "creator";
+  const onBehalf = order.cancelledBy === "BRAND" ? "brand" : "creator";
 
-  const dueAt = resolveDueAt(order);
+  // One date, naming the stage the order is on, rather than every milestone
+  // it has passed — see getOrderStageDate.
+  const stageDate = getOrderStageDate(order);
+
   const workTimeline = getOrderWorkTimeline(order);
+  // The date the label is talking about, not the promised due date.
+  //
+  // `displayDate` moves with the phase — the due date while the order is still
+  // promised, the grace deadline once it is past due — which is what the
+  // creator-facing display already renders. This column used to pair the
+  // label with the promised due date regardless, so an order that ran out of
+  // grace on 2 December read "30 November / OVERDUE": the right verdict
+  // against the wrong deadline, and it made the grace window look like it had
+  // never happened.
+  //
+  // Only an order the creator still owes gets stage language. The timeline
+  // reads the two deadlines whatever state the order is in, so a cancelled or
+  // disputed order whose grace date had simply gone by rendered a red
+  // "OVERDUE" — against a deadline nobody was working to, and under a stage
+  // filter that counted it nowhere. Past that point the due date is history,
+  // so it is shown plainly: the promised date, not the grace deadline the
+  // overdue phase points at.
+  const owesDelivery = creatorOwesDelivery(order.status);
+  const stageOver =
+    !owesDelivery &&
+    workTimeline.phase !== "delivered" &&
+    workTimeline.phase !== "not_started";
+
+  const dueAt = stageOver
+    ? getPromisedDeliveryDueAt(order)
+    : workTimeline.displayDate
+      ? new Date(workTimeline.displayDate)
+      : null;
   let dueDateLabel: string | null = "Due";
   if (workTimeline.phase === "delivered") dueDateLabel = "Delivered";
   else if (workTimeline.phase === "not_started") dueDateLabel = null;
+  else if (stageOver) dueDateLabel = "Due date";
   else if (workTimeline.isInGrace) dueDateLabel = "In grace";
   else if (workTimeline.phase === "overdue") dueDateLabel = "Overdue";
 
   let dueDateClass = "text-foreground";
-  if (workTimeline.isInGrace) {
+  if (stageOver) {
+    dueDateClass = "text-muted-foreground";
+  } else if (workTimeline.isInGrace) {
     dueDateClass = "text-amber-600 dark:text-amber-400";
   } else if (workTimeline.phase === "overdue") {
     dueDateClass = "text-destructive";
   }
 
+  /**
+   * The detail URL carries where the list was, so the page can offer a way
+   * back to it.
+   *
+   * Browser back alone is not enough: the detail page has its own Back button
+   * and breadcrumb, and a link has to name a destination. Carrying the list's
+   * query here means that destination survives a refresh or a shared link,
+   * which reading history would not.
+   */
+  const href = listQuery
+    ? `/admin/orderManagement/${order.id}?back=${encodeURIComponent(listQuery)}`
+    : `/admin/orderManagement/${order.id}`;
+
+  /**
+   * The row is the link now, so it has to behave like one.
+   *
+   * A modified click still opens a new tab, which a bare onClick would
+   * otherwise swallow — losing the one thing an admin working through a list
+   * does constantly.
+   */
+  function openDetail(event: MouseEvent<HTMLTableRowElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) {
+      window.open(href, "_blank", "noopener,noreferrer");
+      return;
+    }
+    router.push(href);
+  }
+
   return (
     <tr
-      className="hover:bg-muted/50 hover:scale-[1.005] transition-all duration-300 ease-in-out group reveal-item"
+      className="hover:bg-muted/50 hover:scale-[1.005] transition-all duration-300 ease-in-out group reveal-item cursor-pointer"
       style={{ animationDelay: `${delay}ms` }}
+      onClick={openDetail}
+      onAuxClick={(event) => {
+        // Middle click, which never reaches onClick.
+        if (event.button === 1) {
+          event.preventDefault();
+          window.open(href, "_blank", "noopener,noreferrer");
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          router.push(href);
+        }
+      }}
+      tabIndex={0}
+      role="link"
+      aria-label={`Open order for ${creatorLabel} and ${brandLabel}`}
     >
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-4">
             <div className="relative">
@@ -190,7 +278,7 @@ export default function OrderRow({
           </div>
         </div>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <p className="font-bold text-sm text-foreground">
           {order.packageNameSnapshot}
         </p>
@@ -198,7 +286,7 @@ export default function OrderRow({
           {formatDate(order.createdAt)}
         </p>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <div className="flex flex-col">
           <span className="text-sm font-bold text-foreground">
             {formatMoney(order.priceAmountSnapshot, order.currency)}
@@ -208,11 +296,28 @@ export default function OrderRow({
           </span>
         </div>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
+        <div className="flex flex-col gap-0.5">
+          <span
+            className={cn(
+              "text-sm font-bold whitespace-nowrap",
+              stageDate.value ? "text-foreground" : "text-muted-foreground/40",
+            )}
+          >
+            {stageDate.value ? formatDate(stageDate.value) : "—"}
+          </span>
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {stageDate.label}
+          </span>
+        </div>
+      </td>
+      <td className="px-6 py-6">
         {dueAt && dueDateLabel ? (
           <div className="flex flex-col gap-0.5">
-            <span className={`text-sm font-bold ${dueDateClass}`}>
-              {formatDate(dueAt.toISOString())}
+            <span
+              className={`text-sm font-bold whitespace-nowrap ${dueDateClass}`}
+            >
+              {formatDeadline(dueAt.toISOString())}
             </span>
             <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
               {dueDateLabel}
@@ -222,7 +327,7 @@ export default function OrderRow({
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         <div className="flex flex-col items-start gap-1">
           <Badge
             variant="outline"
@@ -238,7 +343,7 @@ export default function OrderRow({
           ) : null}
         </div>
       </td>
-      <td className="px-8 py-6">
+      <td className="px-6 py-6">
         {actor ? (
           <div className="flex flex-col gap-0.5">
             <span
@@ -263,35 +368,6 @@ export default function OrderRow({
         ) : (
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
-      </td>
-      <td className="px-8 py-6 text-right">
-        <div className="flex items-center justify-end gap-2">
-          <Link
-            href={`/admin/orderManagement/${order.id}`}
-            className="p-2 hover:bg-primary/10 rounded-lg text-muted-foreground hover:text-primary transition-all bg-primary/5 shadow-sm"
-            title="Quick View"
-          >
-            <span className="material-symbols-outlined text-[20px]">
-              arrow_forward
-            </span>
-          </Link>
-          {/* <Link
-            href={`/admin/orderManagement/${order.id}`}
-            className="p-2 hover:bg-primary/10 rounded-lg text-muted-foreground hover:text-primary transition-all"
-            title="Edit"
-          >
-            <span className="material-symbols-outlined text-[20px]">edit</span>
-          </Link> */}
-          {/* <Link
-            href={`/admin/orderManagement/${order.id}`}
-            className="p-2 hover:bg-primary/10 rounded-lg text-muted-foreground hover:text-primary transition-all"
-            title="Messages"
-          >
-            <span className="material-symbols-outlined text-[20px]">
-              chat_bubble
-            </span>
-          </Link> */}
-        </div>
       </td>
     </tr>
   );

@@ -101,6 +101,7 @@ function build(overrides: { supportsDelay?: boolean; eventKey?: string } = {}) {
     renderer as never,
     queues as never,
     sweeps as never,
+    { snapshot: () => ({}) } as never, // custom variables
   );
 
   return { service, prisma, tx, queues, renderer, sweeps };

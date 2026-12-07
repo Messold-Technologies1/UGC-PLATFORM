@@ -42,8 +42,14 @@ const DEFAULT_MAX_ATTEMPTS = 6;
  * A delivery claimed into `processing` but not moved on within this window is
  * assumed abandoned (instance crashed mid-run) and may be reclaimed. Must be
  * comfortably larger than a real watermark run + any inline-slot wait.
+ *
+ * Tracks WATERMARK_JOB_TIMEOUT_MS (12 min), which already bounds a run: a row
+ * still `processing` past this point is one whose owner died without ever
+ * reaching the `failed` write, so reclaiming it cuts nothing short. Set below
+ * that timeout and a slow-but-healthy encode instead gets a SECOND worker
+ * encoding the same file alongside the first.
  */
-const STALE_PROCESSING_MS = 600_000; // 10 min
+const STALE_PROCESSING_MS = 900_000; // 15 min
 
 interface WatermarkJobData {
   deliveryId: string;
@@ -154,7 +160,12 @@ export class WatermarkQueueService implements OnModuleInit, OnModuleDestroy {
           ),
           Math.max(
             60_000,
-            Number(this.config.get('WATERMARK_JOB_TIMEOUT_MS', 300_000)),
+            // Bounds the WHOLE job: S3 download, encode, S3 upload. It has to
+            // clear WatermarkService's own hard ffmpeg cap (default 10 min)
+            // with room for the transfers either side, or this timer fires
+            // first and the encode is cut off exactly as the old flat 180s cap
+            // used to cut it off — one fixed budget replaced by another.
+            Number(this.config.get('WATERMARK_JOB_TIMEOUT_MS', 720_000)),
           ),
           `watermark job ${job.id}`,
         );
@@ -328,6 +339,41 @@ export class WatermarkQueueService implements OnModuleInit, OnModuleDestroy {
     // processDeliveryDirect rethrows for the worker's benefit; a void caller has
     // nowhere to put that, so swallow like runInlineGuarded / the poller.
     void this.processDeliveryDirect(row.id, 'on-read').catch(() => undefined);
+  }
+
+  /**
+   * Admin escape hatch for a delivery parked in the terminal `dead` state.
+   *
+   * `dead` is deliberately unreachable: claimForProcessing ignores it, so the
+   * worker, the delayed recheck, the hourly reconcile and the brand's on-read
+   * redrive all skip it for good. That is the right answer for a poison file
+   * and the wrong one for everything else — when the cause was the
+   * ENVIRONMENT rather than the video (a timeout budget too small for the
+   * box, a bad deploy, an S3 blip), the creator's file is perfectly good and
+   * the order is stranded short of DELIVERED with nothing able to move it.
+   *
+   * Clearing the attempt counter is the only way back, so it is exposed as a
+   * deliberate admin action rather than another automatic retry: whatever
+   * killed six attempts usually needs fixing before a seventh is worth
+   * spending.
+   *
+   * Only `dead`/`failed` rows are reset. A row that is `pending`/`processing`
+   * already has an owner (or is about to), and re-arming it would put two
+   * workers on the same file; a `ready` row has nothing to redo.
+   */
+  async retryPreview(deliveryId: string): Promise<boolean> {
+    const reset = await this.prisma.$executeRaw`
+      UPDATE "OrderDelivery"
+      SET "previewStatus" = 'pending',
+          "previewAttempts" = 0,
+          "previewUpdatedAt" = now()
+      WHERE "id" = ${deliveryId}::uuid
+        AND "previewStatus" IN ('dead', 'failed')
+    `;
+    if (reset === 0) return false;
+    this.logger.log(`watermark: admin retry re-armed ${deliveryId}`);
+    await this.enqueue(deliveryId);
+    return true;
   }
 
   /**

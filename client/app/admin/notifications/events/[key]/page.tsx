@@ -2,9 +2,10 @@
 
 import { use, useState } from "react";
 import { toast } from "sonner";
-import { History, UserCheck } from "lucide-react";
+import { History, Plus, Trash2, UserCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,7 +26,11 @@ import {
   useTemplatesQuery,
   useUpdateEventMutation,
 } from "@/features/notifications/hooks/use-notifications";
-import { formatOffset, type ScheduleRow } from "@/features/notifications/types";
+import {
+  formatOffset,
+  type ScheduleRow,
+  type WhatsAppButton,
+} from "@/features/notifications/types";
 import Link from "next/link";
 
 /** Pulls the useful line out of an API error without leaking a stack. */
@@ -46,15 +51,23 @@ export default function NotificationEventDetailPage({
   const eventKey = decodeURIComponent(key);
 
   const { data: event, isLoading } = useNotificationEventQuery(eventKey);
-  const { data: templates = [] } = useTemplatesQuery();
+  // Wait for templates too: the schedule editor's per-row template dropdown is
+  // a Radix Select whose displayed value is the matching <SelectItem>. If it
+  // mounts before the template list has loaded, a saved override has no option
+  // to match and the field shows the "Use the event's template" placeholder —
+  // which reads as "it reverted to default" even though the id is saved.
+  const { data: templates = [], isLoading: templatesLoading } =
+    useTemplatesQuery();
   const updateEvent = useUpdateEventMutation(eventKey);
   const replaceSchedule = useReplaceScheduleMutation(eventKey);
   const backfill = useBackfillMutation(eventKey);
   const sweep = useSweepMutation(eventKey);
 
   const [waName, setWaName] = useState<string | null>(null);
+  // Local override while editing; falls back to the stored list until touched.
+  const [waButtons, setWaButtons] = useState<WhatsAppButton[] | null>(null);
 
-  if (isLoading || !event) {
+  if (isLoading || templatesLoading || !event) {
     return (
       <div className="mx-auto max-w-5xl space-y-4 p-6">
         <Skeleton className="h-8 w-64" />
@@ -63,13 +76,25 @@ export default function NotificationEventDetailPage({
     );
   }
 
-  const saveSchedule = (rows: ScheduleRow[]) => {
-    replaceSchedule.mutate(rows, {
-      onSuccess: () => toast.success("Schedule saved"),
-      // The 422 for a delayed row on an event with no relevance check carries
-      // the explanation, so show it rather than a generic failure.
-      onError: (error) => toast.error(errorMessage(error)),
-    });
+  const buttons = waButtons ?? event.whatsappButtons;
+  const saveButtons = (next: WhatsAppButton[]) => {
+    setWaButtons(next);
+    updateEvent.mutate(
+      { whatsappButtons: next },
+      { onError: (error) => toast.error(errorMessage(error)) },
+    );
+  };
+
+  const saveSchedule = async (rows: ScheduleRow[]) => {
+    // Auto-saved by the editor, so no success toast (it shows an inline "saved"
+    // status). Re-throw so the editor can flag a failure; the 422 for a delayed
+    // row on an event with no relevance check carries the explanation.
+    try {
+      await replaceSchedule.mutateAsync(rows);
+    } catch (error) {
+      toast.error(errorMessage(error));
+      throw error;
+    }
   };
 
   return (
@@ -183,6 +208,137 @@ export default function NotificationEventDetailPage({
               template&rsquo;s name, which Meta requires to match{" "}
               <code>^[a-z0-9_]+$</code>.
             </p>
+
+            <div className="space-y-2 pt-1">
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={event.whatsappSendRecipientName}
+                  onCheckedChange={(checked) =>
+                    updateEvent.mutate(
+                      { whatsappSendRecipientName: checked === true },
+                      {
+                        onSuccess: () => toast.success("Saved"),
+                        onError: (error) => toast.error(errorMessage(error)),
+                      },
+                    )
+                  }
+                />
+                <span>
+                  Send the recipient&rsquo;s name as <code>{"{{1}}"}</code>
+                  <span className="text-muted-foreground block text-xs">
+                    Turn off when the Meta template&rsquo;s body has no{" "}
+                    <code>{"{{1}}"}</code>.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={event.whatsappSendActionButton}
+                  onCheckedChange={(checked) =>
+                    updateEvent.mutate(
+                      { whatsappSendActionButton: checked === true },
+                      {
+                        onSuccess: () => toast.success("Saved"),
+                        onError: (error) => toast.error(errorMessage(error)),
+                      },
+                    )
+                  }
+                />
+                <span>
+                  Send the action link to a URL button
+                  <span className="text-muted-foreground block text-xs">
+                    Turn off for a template with no button, or a static one.
+                  </span>
+                </span>
+              </label>
+
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-sm font-medium">Dynamic buttons</p>
+                <p className="text-muted-foreground text-xs">
+                  Only for templates with more than one button, or a dynamic
+                  button that isn&rsquo;t first. Each entry fills one button by
+                  its position; static buttons need no entry. Leave this empty
+                  to use the single-button toggle above.
+                </p>
+                {buttons.map((b, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="text-muted-foreground text-xs">
+                      Button&nbsp;#
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={9}
+                      className="w-16"
+                      value={b.index}
+                      onChange={(e) =>
+                        saveButtons(
+                          buttons.map((x, j) =>
+                            j === i
+                              ? {
+                                  ...x,
+                                  index: Math.max(
+                                    0,
+                                    Math.min(9, Number(e.target.value) || 0),
+                                  ),
+                                }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                    <Select
+                      value={b.source}
+                      onValueChange={(v) =>
+                        saveButtons(
+                          buttons.map((x, j) =>
+                            j === i
+                              ? { ...x, source: v as WhatsAppButton["source"] }
+                              : x,
+                          ),
+                        )
+                      }
+                    >
+                      <SelectTrigger className="w-44">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="action">Action link</SelectItem>
+                        <SelectItem value="creator">
+                          Creator public link
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Remove button"
+                      onClick={() =>
+                        saveButtons(buttons.filter((_, j) => j !== i))
+                      }
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    saveButtons([
+                      ...buttons,
+                      { index: buttons.length, source: "action" },
+                    ])
+                  }
+                >
+                  <Plus className="mr-1 h-4 w-4" />
+                  Add button
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -283,17 +439,18 @@ export default function NotificationEventDetailPage({
         <section className="space-y-3 rounded-lg border p-5">
           <div className="flex items-center gap-2">
             <UserCheck className="text-muted-foreground h-4 w-4" />
-            <h2 className="font-medium">Send to older profiles</h2>
+            <h2 className="font-medium">Enrol existing profiles</h2>
           </div>
           <p className="text-muted-foreground text-sm">
-            Nothing &ldquo;happens&rdquo; to make a profile incomplete, so there
-            is no moment to send from. New signups are handled automatically.
-            Creators who signed up before this existed have never been reached —
-            this is how you reach them.
+            Profiles that qualify from now on are enrolled automatically. This
+            reaches the ones <strong>already</strong> in this state — they were
+            never in the drip because it did not exist when they signed up.
           </p>
           <p className="text-muted-foreground text-sm">
-            Each creator receives <strong>one</strong> email: the latest stage
-            they have passed, not every stage at once.
+            Each one is enrolled <strong>from now</strong>: it starts at stage
+            one a few days out and moves through the schedule in order, exactly
+            like a profile qualifying today — not a catch-up of stages it never
+            received. Profiles already on the drip are skipped.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -305,21 +462,21 @@ export default function NotificationEventDetailPage({
                   onSuccess: (result) => {
                     const count = result.wouldSend ?? 0;
                     if (count === 0) {
-                      toast.info("No older profiles are waiting for this.");
+                      toast.info("No profiles are waiting to be enrolled.");
                       return;
                     }
                     toast.info(
-                      `${count} creator${count === 1 ? "" : "s"} would receive this ` +
-                        `(of ${result.scanned} scanned).`,
+                      `${count} profile${count === 1 ? "" : "s"} would be ` +
+                        `enrolled (of ${result.scanned} scanned).`,
                       {
                         duration: 15000,
                         action: {
-                          label: `Send to ${count}`,
+                          label: `Enrol ${count}`,
                           onClick: () =>
                             sweep.mutate(false, {
                               onSuccess: (sent) =>
                                 toast.success(
-                                  `Queued for ${sent.enqueued ?? 0} creator(s).`,
+                                  `Enrolled ${sent.enqueued ?? 0} profile(s).`,
                                 ),
                               onError: (error) => toast.error(errorMessage(error)),
                             }),
@@ -331,7 +488,9 @@ export default function NotificationEventDetailPage({
                 })
               }
             >
-              {sweep.isPending ? "Checking…" : "Check how many are waiting"}
+              {sweep.isPending
+                ? "Checking…"
+                : "Check how many would be enrolled"}
             </Button>
             <p className="text-muted-foreground text-xs">
               Nothing is sent until you confirm the number.

@@ -1,6 +1,7 @@
 export const STATUS_COLORS: Record<string, string> = {
   PENDING_PAYMENT: "bg-gray-500/10 text-gray-500 border-gray-500/20",
-  BRIEF_SUBMISSION_PENDING: "bg-amber-500/10 text-amber-500 border-amber-500/20",
+  BRIEF_SUBMISSION_PENDING:
+    "bg-amber-500/10 text-amber-500 border-amber-500/20",
   BRIEF_SUBMITTED: "bg-blue-500/10 text-blue-500 border-blue-500/20",
   BRIEF_ACCEPTED: "bg-cyan-500/10 text-cyan-600 border-cyan-500/20",
   PRODUCT_SHIPPED: "bg-sky-500/10 text-sky-600 border-sky-500/20",
@@ -9,11 +10,13 @@ export const STATUS_COLORS: Record<string, string> = {
   REVISION_REQUESTED: "bg-orange-500/10 text-orange-500 border-orange-500/20",
   REVISION_SUBMITTED: "bg-indigo-500/10 text-indigo-500 border-indigo-500/20",
   ACCEPTED: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
-  CREATOR_PAYMENT_DONE: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
+  CREATOR_PAYMENT_DONE:
+    "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
   DISPUTED: "bg-red-500/10 text-red-500 border-red-500/20",
   REJECTED: "bg-red-500/10 text-red-500 border-red-500/20",
   REFUNDED: "bg-slate-500/10 text-slate-500 border-slate-500/20",
   CANCELLED_CREDITED: "bg-slate-500/10 text-slate-500 border-slate-500/20",
+  PAYMENT_EXPIRED: "bg-slate-500/10 text-slate-500 border-slate-500/20",
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -32,6 +35,7 @@ export const STATUS_LABELS: Record<string, string> = {
   REJECTED: "Rejected",
   REFUNDED: "Refunded",
   CANCELLED_CREDITED: "Cancelled (Credited)",
+  PAYMENT_EXPIRED: "Payment Expired",
 };
 
 export const STATUS_TAB_GROUPS: Record<string, string[]> = {
@@ -47,7 +51,7 @@ export const STATUS_TAB_GROUPS: Record<string, string[]> = {
   review: ["DELIVERED", "REVISION_REQUESTED", "REVISION_SUBMITTED"],
   dispute: ["DISPUTED"],
   completed: ["ACCEPTED", "CREATOR_PAYMENT_DONE"],
-  cancelled: ["REJECTED", "REFUNDED", "CANCELLED_CREDITED"],
+  cancelled: ["REJECTED", "REFUNDED", "CANCELLED_CREDITED", "PAYMENT_EXPIRED"],
 };
 
 export const STATUS_TABS = [
@@ -61,38 +65,119 @@ export const STATUS_TABS = [
   { key: "cancelled", label: "Cancelled" },
 ] as const;
 
-/** Admin order list: split completed vs paid-out and rejected vs refunded. */
-export const ADMIN_STATUS_TAB_GROUPS: Record<string, string[]> = {
-  all: [],
-  brief: ["BRIEF_SUBMISSION_PENDING"],
-  payment: ["PENDING_PAYMENT"],
-  progress: [
-    "BRIEF_SUBMITTED",
-    "BRIEF_ACCEPTED",
-    "PRODUCT_SHIPPED",
-    "PRODUCT_RECEIVED",
-  ],
-  review: ["DELIVERED", "REVISION_REQUESTED", "REVISION_SUBMITTED"],
-  dispute: ["DISPUTED"],
-  completed: ["ACCEPTED"],
-  paidOut: ["CREATOR_PAYMENT_DONE"],
-  rejected: ["REJECTED", "CANCELLED_CREDITED"],
-  refunded: ["REFUNDED"],
+/**
+ * Admin order list: one entry per lifecycle stage, grouped into the sections
+ * the sidebar renders.
+ *
+ * This replaced a row of grouped tabs that collapsed four distinct stages into
+ * a single "In Progress" bucket, so an admin could not tell a brief waiting on
+ * a creator from a product still in transit without opening orders one by one.
+ * Every status in the OrderStatus enum appears here exactly once.
+ *
+ * Two entries are not lifecycle statuses: "all" (no filter at all) and "grace"
+ * (a date window the API answers through its own `inGracePeriod` flag, so it
+ * carries no statuses and its badge is overridden from `gracePeriodCount`).
+ */
+export type OrderStageItemDef = {
+  key: string;
+  label: string;
+  /** Statuses this entry filters by. Empty for "all" and "grace". */
+  statuses: string[];
 };
 
-export const ADMIN_STATUS_TABS = [
-  { key: "all", label: "All" },
-  { key: "brief", label: "Brief Required" },
-  { key: "payment", label: "Awaiting Payment" },
-  { key: "progress", label: "In Progress" },
-  { key: "grace", label: "Grace Period" },
-  { key: "review", label: "In Review" },
-  { key: "dispute", label: "Dispute" },
-  { key: "completed", label: "Completed" },
-  { key: "paidOut", label: "Paid Out" },
-  { key: "rejected", label: "Cancelled" },
-  { key: "refunded", label: "Refunded" },
-] as const;
+export type OrderStageSectionDef = {
+  title: string;
+  items: OrderStageItemDef[];
+};
+
+/** Labels stay sourced from STATUS_LABELS so a rename reaches every surface. */
+function stageItem(status: string): OrderStageItemDef {
+  return {
+    key: status,
+    label: STATUS_LABELS[status] ?? status.replaceAll("_", " "),
+    statuses: [status],
+  };
+}
+
+export const ADMIN_ORDER_STAGE_SECTIONS: readonly OrderStageSectionDef[] = [
+  {
+    title: "Overview",
+    items: [
+      { key: "all", label: "All Orders", statuses: [] },
+      // The last day a creator can deliver on time. A date window like Grace
+      // and Overdue, not a status group, so it carries no statuses and its
+      // badge comes from its own API field.
+      //
+      // The three are disjoint by construction, split at IST day boundaries:
+      // due today, then past the due date but not past grace, then past
+      // grace. An order moves Due Today -> Grace Period -> Overdue at
+      // midnight, never part-way through the date the page is showing it.
+      { key: "dueToday", label: "Due Today", statuses: [] },
+      { key: "grace", label: "Grace Period", statuses: [] },
+      // Past the grace deadline with the delivery still owed. A date
+      // window like Grace, not a status group, so it carries no statuses
+      // and its badge comes from its own API field.
+      { key: "overdue", label: "Overdue", statuses: [] },
+    ],
+  },
+  {
+    title: "Payment & Brief",
+    items: [
+      stageItem("PENDING_PAYMENT"),
+      stageItem("BRIEF_SUBMISSION_PENDING"),
+      stageItem("BRIEF_SUBMITTED"),
+      stageItem("BRIEF_ACCEPTED"),
+    ],
+  },
+  {
+    // Not "Production": neither stage is the creator producing anything. Both
+    // track the brand's physical product travelling to the creator, which only
+    // happens on orders that require a shipment.
+    title: "Product Shipping",
+    items: [
+      // Brief accepted on an order that needs a product, before the brand
+      // marks it sent. Derived from BRIEF_ACCEPTED plus the shipment flag
+      // rather than a status of its own, so it carries no statuses here.
+      { key: "awaitingShipping", label: "Awaiting Shipping", statuses: [] },
+      stageItem("PRODUCT_SHIPPED"),
+      stageItem("PRODUCT_RECEIVED"),
+    ],
+  },
+  {
+    title: "Review",
+    items: [
+      stageItem("DELIVERED"),
+      stageItem("REVISION_REQUESTED"),
+      stageItem("REVISION_SUBMITTED"),
+    ],
+  },
+  {
+    title: "Closed",
+    items: [stageItem("ACCEPTED"), stageItem("CREATOR_PAYMENT_DONE")],
+  },
+  {
+    title: "Exceptions",
+    items: [
+      stageItem("DISPUTED"),
+      stageItem("REJECTED"),
+      stageItem("REFUNDED"),
+      stageItem("CANCELLED_CREDITED"),
+      stageItem("PAYMENT_EXPIRED"),
+    ],
+  },
+];
+
+/** Flat key -> statuses map, for resolving the active sidebar entry. */
+export const ADMIN_ORDER_STAGE_GROUPS: Record<string, string[]> =
+  Object.fromEntries(
+    ADMIN_ORDER_STAGE_SECTIONS.flatMap((section) =>
+      section.items.map((item) => [item.key, item.statuses] as const),
+    ),
+  );
+
+/** Every entry, flattened — the shape tabCountsFromStatusCounts takes. */
+export const ADMIN_ORDER_STAGE_TABS: readonly OrderStatusTabDef[] =
+  ADMIN_ORDER_STAGE_SECTIONS.flatMap((section) => section.items);
 
 export type OrderStatusTabDef = {
   key: string;
@@ -199,6 +284,11 @@ export const STATUS_PILL_STYLE: Record<
     bg: "bg-slate-400/10",
     text: "text-slate-500",
   },
+  PAYMENT_EXPIRED: {
+    dot: "bg-slate-400",
+    bg: "bg-slate-400/10",
+    text: "text-slate-500",
+  },
 };
 
 export const SPINE_COLOR: Record<string, string> = {
@@ -219,7 +309,6 @@ export function getStatusGroup(status: string): string {
   return "completed";
 }
 
-
 export const AVATAR_GRADIENTS = [
   "linear-gradient(135deg, #ff5da2, #ef3e51)",
   "linear-gradient(135deg, #8b5cf6, #62d6ff)",
@@ -228,4 +317,3 @@ export const AVATAR_GRADIENTS = [
   "linear-gradient(135deg, #6d3bd6, #ff5da2)",
   "linear-gradient(135deg, #1a9a5b, #62d6ff)",
 ] as const;
-

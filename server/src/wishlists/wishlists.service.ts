@@ -18,6 +18,7 @@ import {
   type MetaBrowserAttribution,
 } from '../meta-capi/meta-capi.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationEventsService } from '../notifications/dispatch/notification-events.service';
 import type { CreateWishlistDto } from './dto/create-wishlist.dto';
 import type { UpdateWishlistDto } from './dto/update-wishlist.dto';
 import type { WishlistDto, WishlistDetailDto } from './dto/wishlist.dto';
@@ -202,7 +203,38 @@ export class WishlistsService {
     private readonly brandAccess: BrandAccessService,
     private readonly metaCapi: MetaCapiService,
     private readonly engagement: CreatorEngagementService,
+    private readonly events: NotificationEventsService,
   ) {}
+
+  /**
+   * Start the "saved creators but never ordered" drip for whichever owner this
+   * wishlist belongs to — a brand or an agency (exactly one is set).
+   *
+   * Fire-and-forget, and safe to call on every save: emit() is keyed by the
+   * owner id, so the first save ever made starts one drip (+1d / +3d / +7d from
+   * that moment) and every later save is refused as a duplicate rather than
+   * scheduling a second. The drip's own stillRelevant check stops it the moment
+   * the owner pays for an order, so emitting for one that has already ordered
+   * simply no-ops.
+   *
+   * Mirrors each sweep, which uses the same owner-id occurrence key, so the
+   * automatic timer here and the admin backfill can never double-send.
+   */
+  private startWishlistNoOrderDrip(owner: {
+    brandId?: string | null;
+    agencyId?: string | null;
+  }): void {
+    if (owner.brandId) {
+      void this.events.emit('brand-wishlist-no-order', {
+        entityId: owner.brandId,
+      });
+    }
+    if (owner.agencyId) {
+      void this.events.emit('agency-wishlist-no-order', {
+        entityId: owner.agencyId,
+      });
+    }
+  }
 
   /**
    * The catalog name behind the on-location shoot slug — one lookup per
@@ -417,6 +449,9 @@ export class WishlistsService {
           meta: params.meta,
         });
       }
+      if (params.dto.creatorIds?.length) {
+        this.startWishlistNoOrderDrip(actor);
+      }
       return { id: wishlist.id };
     } catch (err: any) {
       if (err?.code === 'P2002') {
@@ -532,6 +567,12 @@ export class WishlistsService {
       throw err;
     }
 
+    // Emit after the write commits — a drip for a save that rolled back would
+    // nudge about something that never happened.
+    if (params.dto.creatorIds?.length) {
+      this.startWishlistNoOrderDrip(existing);
+    }
+
     return this.getWishlistDetail({
       actorUserId: params.actorUserId,
       brandProfileId: params.brandProfileId,
@@ -620,6 +661,10 @@ export class WishlistsService {
     // browse ranking: un-saving deletes it, so a creator saved and dropped a
     // hundred times reads as never saved at all.
     void this.engagement.record(params.creatorId, 'wishlist_add');
+
+    // A brand or agency saving a creator is the moment the "never ordered"
+    // drip starts.
+    this.startWishlistNoOrderDrip(wishlist);
   }
 
   async removeCreator(params: {
@@ -826,6 +871,7 @@ export class WishlistsService {
           },
           select: { id: true },
         });
+        this.startWishlistNoOrderDrip(actor);
         return {
           wishlistId: created.id,
           addedCount: creatorIds.length,
@@ -859,6 +905,7 @@ export class WishlistsService {
         })),
         skipDuplicates: true,
       });
+      this.startWishlistNoOrderDrip(actor);
     }
 
     return {

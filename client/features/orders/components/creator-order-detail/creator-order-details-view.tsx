@@ -40,10 +40,8 @@ import { useGetOrderRatingReviewQuery } from "../../hooks/use-get-order-rating-r
 
 import { ReasonPromptDialog } from "../reason-prompt-dialog";
 import { RaiseDisputeButton } from "../raise-dispute-button";
-import {
-  DeliveryDeadlineDisplay,
-  getDeliveryDeadlineFieldLabel,
-} from "../delivery-deadline-display";
+import { DeliveryDeadlineDisplay } from "../delivery-deadline-display";
+import { DeliveryCountdown } from "../delivery-countdown";
 import { DisputeResolvedBanner } from "../dispute-resolved-banner";
 import { OrderChatWidget } from "@/features/orders/components/order-chat-widget";
 import { BriefSummaryCard } from "../brand-order-detail/brief-summary-card";
@@ -860,17 +858,7 @@ export function CreatorOrderDetailsView({
             description="Upload your video(s) here for the brand to review."
             canUpload
             emptyLabel="No content uploaded yet — add your files to get started."
-            footer={
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">
-                  {getDeliveryDeadlineFieldLabel(order)}
-                </span>
-                <DeliveryDeadlineDisplay
-                  order={order}
-                  dateClassName="text-sm font-semibold text-foreground"
-                />
-              </div>
-            }
+            footer={<DeliveryCountdown order={order} />}
           />
         );
       case "revision":
@@ -882,17 +870,7 @@ export function CreatorOrderDetailsView({
             canUpload
             withNote
             banner={<RevisionNotesBanner order={order} />}
-            footer={
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">
-                  {getDeliveryDeadlineFieldLabel(order)}
-                </span>
-                <DeliveryDeadlineDisplay
-                  order={order}
-                  dateClassName="text-sm font-semibold text-foreground"
-                />
-              </div>
-            }
+            footer={<DeliveryCountdown order={order} />}
           />
         );
       case "delivered":

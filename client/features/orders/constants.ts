@@ -104,6 +104,15 @@ export const ADMIN_ORDER_STAGE_SECTIONS: readonly OrderStageSectionDef[] = [
     title: "Overview",
     items: [
       { key: "all", label: "All Orders", statuses: [] },
+      // The last day a creator can deliver on time. A date window like Grace
+      // and Overdue, not a status group, so it carries no statuses and its
+      // badge comes from its own API field.
+      //
+      // The three are disjoint by construction, split at IST day boundaries:
+      // due today, then past the due date but not past grace, then past
+      // grace. An order moves Due Today -> Grace Period -> Overdue at
+      // midnight, never part-way through the date the page is showing it.
+      { key: "dueToday", label: "Due Today", statuses: [] },
       { key: "grace", label: "Grace Period", statuses: [] },
       // Past the grace deadline with the delivery still owed. A date
       // window like Grace, not a status group, so it carries no statuses

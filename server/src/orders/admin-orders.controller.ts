@@ -64,6 +64,7 @@ export class AdminOrdersController {
       brandId: query.brandId,
       agencyId: query.agencyId,
       statuses: query.statuses,
+      dueToday: query.dueToday,
       inGracePeriod: query.inGracePeriod,
       overdue: query.overdue,
       awaitingProductShipment: query.awaitingProductShipment,

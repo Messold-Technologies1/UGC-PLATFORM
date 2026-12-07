@@ -109,29 +109,83 @@ export function deliveryReminderKeyForDaysUntil(
  * 9am and one at 9pm on the same date are both "today".
  */
 export function kolkataCalendarDaysUntil(deadline: Date, now: Date): number {
-  const isoDate = (d: Date): string =>
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(d);
-  const today = Date.parse(`${isoDate(now)}T00:00:00Z`);
-  const due = Date.parse(`${isoDate(deadline)}T00:00:00Z`);
+  const today = Date.parse(`${kolkataIsoDate(now)}T00:00:00Z`);
+  const due = Date.parse(`${kolkataIsoDate(deadline)}T00:00:00Z`);
   return Math.round((due - today) / 86_400_000);
 }
 
+/** The IST calendar date an instant falls on, as YYYY-MM-DD. */
+function kolkataIsoDate(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(at);
+}
+
 /**
- * Orders past the promised due date but still inside the grace window, with
- * the delivery still owed.
+ * Midnight IST at the start of the calendar day an instant falls on.
+ *
+ * The anchor every delivery-stage window below is built from, so the stages
+ * answer the question an admin is actually asking — "is this order due TODAY?"
+ * — in the same timezone the page renders every deadline in. Comparing against
+ * `now` instead would split the due date in half: an order due at 1:19pm would
+ * read as due in the morning and overdue in the afternoon, on the one date the
+ * UI is showing as its due date.
+ *
+ * IST is a fixed +05:30 with no daylight saving, so the offset literal is
+ * exact for every date and the next boundary is always 24h later.
+ */
+export function kolkataDayStart(at: Date): Date {
+  return new Date(`${kolkataIsoDate(at)}T00:00:00+05:30`);
+}
+
+const ONE_DAY_MS = 86_400_000;
+
+/**
+ * Orders whose promised due date falls on today's IST date, delivery still
+ * owed — the last day a creator can deliver without eating into grace.
+ *
+ * Disjoint from {@link inGracePeriodWhere} and {@link isOverdueWhere} by
+ * construction: the three windows partition the due-date timeline at IST day
+ * boundaries, so no order is ever counted in two stages at once.
+ */
+export function dueTodayWhere(now: Date = new Date()): Prisma.OrderWhereInput {
+  const dayStart = kolkataDayStart(now);
+  return {
+    status: { in: CREATOR_OWES_DELIVERY_STATUSES },
+    deliveryDueAt: {
+      gte: dayStart,
+      lt: new Date(dayStart.getTime() + ONE_DAY_MS),
+    },
+  };
+}
+
+/**
+ * Orders past the promised due DATE but still inside the grace window, with
+ * the delivery still owed: today is after the due date and on or before the
+ * grace deadline's date.
+ *
+ * Bounded by IST day, not by the deadline instants. Against `now`, an order
+ * due today at 1:19pm entered grace at 1:19pm — on the date the admin list and
+ * the creator's own countdown both still label as its due date — and an order
+ * whose grace ran out at 1:19pm today jumped to Overdue halfway through the
+ * day it was told it had. Both read as the page contradicting itself.
+ *
+ * The reminder clock already counts in IST days
+ * ({@link kolkataCalendarDaysUntil} drives the 2-day / 1-day / due-today
+ * nudges), so this brings the stage windows into step with the notices
+ * creators are already getting.
  */
 export function inGracePeriodWhere(
   now: Date = new Date(),
 ): Prisma.OrderWhereInput {
+  const dayStart = kolkataDayStart(now);
   return {
     status: { in: CREATOR_OWES_DELIVERY_STATUSES },
-    deliveryDueAt: { lte: now },
-    deliveryGraceDeadlineAt: { gt: now },
+    deliveryDueAt: { lt: dayStart },
+    deliveryGraceDeadlineAt: { gte: dayStart },
   };
 }
 
@@ -150,7 +204,9 @@ export function inGracePeriodWhere(
 export function isOverdueWhere(now: Date = new Date()): Prisma.OrderWhereInput {
   return {
     status: { in: CREATOR_OWES_DELIVERY_STATUSES },
-    deliveryGraceDeadlineAt: { lte: now },
+    // Day-bounded like the two windows above: a creator keeps the whole of the
+    // grace deadline's date, rather than losing the afternoon of it.
+    deliveryGraceDeadlineAt: { lt: kolkataDayStart(now) },
   };
 }
 

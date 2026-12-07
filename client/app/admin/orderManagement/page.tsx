@@ -153,17 +153,23 @@ export default function OrderManagement() {
   // mirrored alongside it so the term survives the trip to an order and back.
   const [search, setSearchValue] = useState(() => searchParams.get("q") ?? "");
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+  const [dueTodayCount, setDueTodayCount] = useState(0);
   const [gracePeriodCount, setGracePeriodCount] = useState(0);
   const [overdueCount, setOverdueCount] = useState(0);
   const [awaitingShipmentCount, setAwaitingShipmentCount] = useState(0);
 
   // Filter and paginate the list on the server. Tab badges use statusCounts /
   // gracePeriodCount, which are aggregates over every order (not this page).
+  const isDueTodayTab = activeTab === "dueToday";
   const isGraceTab = activeTab === "grace";
   const isOverdueTab = activeTab === "overdue";
   const isAwaitingShippingTab = activeTab === "awaitingShipping";
   const activeStatuses =
-    isGraceTab || isOverdueTab || isAwaitingShippingTab || activeTab === "all"
+    isDueTodayTab ||
+    isGraceTab ||
+    isOverdueTab ||
+    isAwaitingShippingTab ||
+    activeTab === "all"
       ? []
       : (ADMIN_ORDER_STAGE_GROUPS[activeTab] ?? []);
   const trimmedSearch = search.trim();
@@ -171,6 +177,7 @@ export default function OrderManagement() {
     page,
     limit,
     statuses: activeStatuses.length > 0 ? activeStatuses.join(",") : undefined,
+    dueToday: isDueTodayTab ? true : undefined,
     inGracePeriod: isGraceTab ? true : undefined,
     overdue: isOverdueTab ? true : undefined,
     awaitingProductShipment: isAwaitingShippingTab ? true : undefined,
@@ -179,6 +186,9 @@ export default function OrderManagement() {
 
   useEffect(() => {
     if (data?.statusCounts) setStatusCounts(data.statusCounts);
+    if (typeof data?.dueTodayCount === "number") {
+      setDueTodayCount(data.dueTodayCount);
+    }
     if (typeof data?.gracePeriodCount === "number") {
       setGracePeriodCount(data.gracePeriodCount);
     }
@@ -190,6 +200,7 @@ export default function OrderManagement() {
     }
   }, [
     data?.statusCounts,
+    data?.dueTodayCount,
     data?.gracePeriodCount,
     data?.overdueCount,
     data?.awaitingProductShipmentCount,
@@ -205,11 +216,18 @@ export default function OrderManagement() {
     );
     // These three cut across statuses rather than being one, so each badge
     // comes from its own API aggregate instead of the per-status counts.
+    counts.dueToday = dueTodayCount;
     counts.grace = gracePeriodCount;
     counts.overdue = overdueCount;
     counts.awaitingShipping = awaitingShipmentCount;
     return counts;
-  }, [statusCounts, gracePeriodCount, overdueCount, awaitingShipmentCount]);
+  }, [
+    statusCounts,
+    dueTodayCount,
+    gracePeriodCount,
+    overdueCount,
+    awaitingShipmentCount,
+  ]);
 
   function handleTabChange(tab: string) {
     // One write, not two: each writeParams builds its query from the current
@@ -319,13 +337,15 @@ export default function OrderManagement() {
                           ? `No orders match “${trimmedSearch}”${
                               activeTab === "all" ? "" : " in this stage"
                             }.`
-                          : isGraceTab
-                            ? "No orders are currently in their grace period."
-                            : isOverdueTab
-                              ? "No orders are past their grace deadline."
-                              : isAwaitingShippingTab
-                                ? "No orders are waiting on a product shipment."
-                                : "No orders are available yet."}
+                          : isDueTodayTab
+                            ? "No orders are due today."
+                            : isGraceTab
+                              ? "No orders are currently in their grace period."
+                              : isOverdueTab
+                                ? "No orders are past their grace deadline."
+                                : isAwaitingShippingTab
+                                  ? "No orders are waiting on a product shipment."
+                                  : "No orders are available yet."}
                       </td>
                     </tr>
                   )}

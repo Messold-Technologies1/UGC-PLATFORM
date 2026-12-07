@@ -14,9 +14,12 @@ interface OrderStageSidebarProps {
   searchTerm?: string;
 }
 
-/** "All" and "Grace Period" are not lifecycle statuses, so they have no pill. */
+/** "All", "Due Today" and "Grace Period" are date windows, not lifecycle
+ * statuses, so they have no status pill to borrow a colour from. */
 const NON_STATUS_DOT: Record<string, string> = {
   all: "bg-foreground/40",
+  // Informational, not yet a warning: the creator still has today.
+  dueToday: "bg-[#0aa2d4]",
   grace: "bg-[#c4811a]",
 };
 

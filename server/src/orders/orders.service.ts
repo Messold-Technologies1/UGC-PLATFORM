@@ -61,6 +61,7 @@ import {
   computeAutoAcceptAt,
   computeDeliveryDeadlines,
   computeRevisionDeadlines,
+  dueTodayWhere,
   inGracePeriodWhere,
   isOverdueWhere,
   awaitingProductShipmentWhere,
@@ -5996,6 +5997,7 @@ export class OrdersService {
     brandId?: string;
     agencyId?: string;
     statuses?: OrderStatus[];
+    dueToday?: boolean;
     inGracePeriod?: boolean;
     overdue?: boolean;
     awaitingProductShipment?: boolean;
@@ -6006,6 +6008,7 @@ export class OrdersService {
     const limit = Math.min(params.limit ?? 20, 50);
     const skip = (page - 1) * limit;
     const now = new Date();
+    const dueTodayWhereClause = dueTodayWhere(now);
     const graceWhere = inGracePeriodWhere(now);
     const overdueWhere = isOverdueWhere(now);
     const awaitingShipmentWhere = awaitingProductShipmentWhere();
@@ -6023,8 +6026,9 @@ export class OrdersService {
     const searchWhere = buildAdminOrdersSearchWhere(params.search);
     if (searchWhere) baseWhere = { ...baseWhere, ...searchWhere };
 
-    // Grace Period tab is a date-window filter, not a lifecycle status — it
-    // takes precedence over statuses. Other tabs still narrow by status group.
+    // Due Today / Grace Period / Overdue are date-window filters, not
+    // lifecycle statuses, so they take precedence over statuses. Other tabs
+    // still narrow by status group.
     let listWhere: Prisma.OrderWhereInput | undefined = baseWhere;
     if (params.awaitingProductShipment) {
       listWhere = { ...baseWhere, ...awaitingShipmentWhere };
@@ -6032,6 +6036,11 @@ export class OrdersService {
       // Ahead of inGracePeriod: the two windows cannot overlap, but asking for
       // both should answer the narrower question rather than silently pick one.
       listWhere = { ...baseWhere, ...overdueWhere };
+    } else if (params.dueToday) {
+      // Between overdue and grace in precedence, matching how late an order
+      // is: the three windows are disjoint, so the order here only decides
+      // which question gets answered when a caller asks more than one.
+      listWhere = { ...baseWhere, ...dueTodayWhereClause };
     } else if (params.inGracePeriod) {
       listWhere = { ...baseWhere, ...graceWhere };
     } else if (params.statuses && params.statuses.length > 0) {
@@ -6051,6 +6060,11 @@ export class OrdersService {
       orderBy: { status: 'asc' },
       _count: { _all: true },
     });
+
+    const dueTodayCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      ...dueTodayWhereClause,
+    };
 
     const gracePeriodCountWhere: Prisma.OrderWhereInput = {
       ...baseWhere,
@@ -6073,6 +6087,7 @@ export class OrdersService {
       total,
       rows,
       grouped,
+      dueTodayCount,
       gracePeriodCount,
       overdueCount,
       awaitingProductShipmentCount,
@@ -6147,6 +6162,7 @@ export class OrdersService {
         },
       }),
       statusCountsQuery,
+      this.prisma.order.count({ where: dueTodayCountWhere }),
       this.prisma.order.count({ where: gracePeriodCountWhere }),
       this.prisma.order.count({ where: overdueCountWhere }),
       this.prisma.order.count({
@@ -6197,6 +6213,7 @@ export class OrdersService {
       page,
       limit,
       statusCounts,
+      dueTodayCount,
       gracePeriodCount,
       overdueCount,
       awaitingProductShipmentCount,

@@ -29,10 +29,20 @@ export class AdminOrdersListResponseDto {
   statusCounts!: Record<string, number>;
 
   @ApiProperty({
+    example: 3,
     description:
-      'Orders currently in the delivery grace window (due date passed, grace ' +
-      'deadline not yet reached, still undelivered). Independent of the active ' +
-      'status tab and pagination so the Grace Period badge stays accurate.',
+      'Orders whose promised due date falls on today (IST) with the delivery ' +
+      'still owed. Counted over the whole scope, not just this page, so the ' +
+      'badge is the stage total however the list is filtered.',
+  })
+  dueTodayCount!: number;
+
+  @ApiProperty({
+    description:
+      'Orders in the delivery grace window: today (IST) is after the promised ' +
+      'due date and on or before the grace deadline, delivery still owed. ' +
+      'Independent of the active status tab and pagination so the Grace ' +
+      'Period badge stays accurate.',
     example: 2,
   })
   gracePeriodCount!: number;

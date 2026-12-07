@@ -87,9 +87,23 @@ export class ListOrdersQueryDto {
   @ApiPropertyOptional({
     example: true,
     description:
-      'When true, list only orders currently in the delivery grace period ' +
-      '(promised due date has passed, grace deadline has not, and content is ' +
-      'still undelivered). Takes precedence over statuses.',
+      'When true, list only orders whose promised due date falls on today ' +
+      "(IST) with the delivery still owed. Today's date, not the remaining " +
+      'hours: an order due at 1:19pm is due today all day. Takes precedence ' +
+      'over inGracePeriod and statuses.',
+  })
+  @IsOptional()
+  @Transform(({ value }) => toOptionalBoolean(value))
+  @IsBoolean()
+  dueToday?: boolean;
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'When true, list only orders currently in the delivery grace period: ' +
+      'today (IST) is after the promised due date and on or before the ' +
+      'grace deadline, with the delivery still owed. Takes precedence over ' +
+      'statuses.',
   })
   @IsOptional()
   @Transform(({ value }) => toOptionalBoolean(value))
@@ -99,9 +113,9 @@ export class ListOrdersQueryDto {
   @ApiPropertyOptional({
     example: true,
     description:
-      'When true, list only orders whose grace deadline has passed with the ' +
-      'delivery still owed by the creator. Takes precedence over ' +
-      'inGracePeriod and statuses.',
+      'When true, list only orders whose grace deadline date is already past ' +
+      '(IST) with the delivery still owed by the creator. Takes precedence ' +
+      'over dueToday, inGracePeriod and statuses.',
   })
   @IsOptional()
   @Transform(({ value }) => toOptionalBoolean(value))
@@ -113,7 +127,7 @@ export class ListOrdersQueryDto {
     description:
       'When true, list only orders whose brief is accepted and which need a ' +
       'physical product the brand has not marked shipped yet. Takes ' +
-      'precedence over overdue, inGracePeriod and statuses.',
+      'precedence over overdue, dueToday, inGracePeriod and statuses.',
   })
   @IsOptional()
   @Transform(({ value }) => toOptionalBoolean(value))

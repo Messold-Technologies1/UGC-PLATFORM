@@ -55,14 +55,29 @@ jobs:
         # the log below — so a build can never silently fall back to the
         # localhost defaults in lib/env.ts, which is what shipped once already.
         #
-        # Nothing secret is involved: every NEXT_PUBLIC_ value is compiled into
-        # the bundle browsers download, which is why they live in the repo.
+        # The Clarity project id comes from a repository secret instead, because
+        # this repo is public and that file is not the place for it. Note that
+        # this keeps it out of the SOURCE only: like every NEXT_PUBLIC_ value it
+        # is compiled into the bundle and readable by anyone who views source on
+        # the site. A client-side analytics tag cannot be hidden from the client.
+        env:
+          CLARITY_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_CLARITY_PROJECT_ID }}
         run: |
           set -a
           . ./.env.production
           set +a
+          # After sourcing, never before: sourcing assigns, so a stray blank
+          # line in .env.production would otherwise wipe the secret out.
+          export NEXT_PUBLIC_CLARITY_PROJECT_ID="$CLARITY_PROJECT_ID"
           echo "building with:"
           grep -E '^NEXT_PUBLIC_' .env.production | sed 's/^/  /'
+          # The value itself is never echoed. GitHub masks secrets in these
+          # logs, but a public repo's logs are public and this is cheap.
+          if [ -n "$NEXT_PUBLIC_CLARITY_PROJECT_ID" ]; then
+            echo "  NEXT_PUBLIC_CLARITY_PROJECT_ID=(set from repository secret)"
+          else
+            echo "  NEXT_PUBLIC_CLARITY_PROJECT_ID=(empty — Clarity disabled)"
+          fi
           npm run build
 
       - name: Assert the production URLs were compiled in

@@ -26,9 +26,19 @@ Add `{...CLARITY_MASK}` to any new element that renders user PII.
 
 | Variable | Where | Purpose |
 |---|---|---|
-| `NEXT_PUBLIC_CLARITY_PROJECT_ID` | client | Clarity project ID (e.g. `xk7yl8ttic`). Empty = Clarity disabled. |
+| `NEXT_PUBLIC_CLARITY_PROJECT_ID` | client, **build time** | Clarity project ID, 10 characters. Empty = Clarity disabled. |
 
-Set it in your hosting/deployment env config (Vercel project settings, `.env.local`, etc.). It is a public value by design (it ships to the browser), but it lives in env config rather than being hardcoded so it can be swapped or disabled per environment.
+**In production it comes from the repository secret of the same name**, which `deploy-client.yml` exports during the build. It is deliberately not in `client/.env.production`: this repo is public, and that file is committed.
+
+That keeps the id out of the source. It does **not** make it secret — like every `NEXT_PUBLIC_` value it is compiled into the bundle and readable by anyone who views source on the site. A client-side analytics tag cannot be hidden from the client. Treat it as "not advertised", not as a credential.
+
+For local development, put it in `client/.env.local` (gitignored).
+
+### It is read at BUILD time, not at runtime
+
+`next build` replaces `process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID` with a string literal inside the client bundle. Setting it on the host — in `/etc/gocollab/client.env`, in the pm2 config, or in the shell — has **no effect**: the browser runs a bundle that was compiled in CI, long before that file is read. `deploy-client.sh` says the same thing in a comment above its `source`.
+
+Changing the id therefore needs a **rebuild and redeploy**, not a restart.
 
 ## Removal
 

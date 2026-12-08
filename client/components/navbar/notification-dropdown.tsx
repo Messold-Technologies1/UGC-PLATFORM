@@ -67,8 +67,14 @@ export function NotificationDropdown() {
         )}
       </button>
 
-      <div className="absolute top-full right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pt-4 pointer-events-none opacity-0 translate-y-2 group-hover:pointer-events-auto group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 z-50">
-        <div className="w-[340px] sm:w-[380px] rounded-[2rem] bg-[#f7f7f7] shadow-[0_4px_20px_rgba(0,0,0,0.05)] dark:bg-slate-950 border border-border/50 overflow-hidden flex flex-col">
+      {/* Always right-anchored. Centring it on the bell (`sm:left-1/2`) pushed
+          a 380px panel past the right edge of the document on every page from
+          640px up — the panel still takes layout space while hidden, so it
+          grew the document and put a horizontal scrollbar on the whole site.
+          The bell lives at the right end of the navbar, so right-aligned is
+          also where the panel belongs. */}
+      <div className="absolute top-full right-0 pt-4 pointer-events-none opacity-0 translate-y-2 group-hover:pointer-events-auto group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 z-50">
+        <div className="w-[min(380px,calc(100vw-2rem))] rounded-[2rem] bg-[#f7f7f7] shadow-[0_4px_20px_rgba(0,0,0,0.05)] dark:bg-slate-950 border border-border/50 overflow-hidden flex flex-col">
           <div className="flex items-center justify-between px-6 py-4">
             <span className="font-semibold text-base text-foreground">
               Notifications

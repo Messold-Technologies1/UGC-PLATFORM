@@ -72,10 +72,13 @@ function CustomMatchFilterButton({ className }: { className?: string }) {
       )}
     >
       <Sparkles className="size-[15px] shrink-0" aria-hidden />
-      <span className="hidden min-[1400px]:inline">
+      {/* The long label only appears where the whole bar still fits on one
+          line with it; below that the short one keeps the bar on one line for
+          another ~250px. */}
+      <span className="hidden min-[1650px]:inline">
         Can&apos;t find a fit? We&apos;ll match you
       </span>
-      <span className="min-[1400px]:hidden">We&apos;ll match you</span>
+      <span className="min-[1650px]:hidden">We&apos;ll match you</span>
       <span className="text-muted-foreground" aria-hidden>
         →
       </span>
@@ -896,10 +899,18 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
         )}
       >
         <div className="flex flex-col gap-2.5">
-          {/* One row: mode + search + filters + CTA.
+          {/* Mode + search + filters + CTA. One row when the viewport can hold
+              all of it, otherwise the filter buttons drop to a second row.
+              It used to be `flex-nowrap` with the filter group `shrink-0`,
+              which meant the row could not give way: from 1024px (where the
+              group appears) to ~1400px the group ran straight off the right of
+              the page — 200px of horizontal scroll at 1024px — and above that
+              it stayed on the line only by squeezing the search field down to
+              a bare magnifier. Wrapping keeps every control reachable and the
+              search field usable at every width.
               Do NOT use overflow-x-auto here — it clips FilterPopover panels
               (overflow-x non-visible forces overflow-y to compute to auto). */}
-          <div className="flex min-w-0 flex-nowrap items-center gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-start gap-2.5">
             <div className="flex shrink-0 items-center">
             <div
               className="inline-flex gap-[3px] rounded-[13px] border border-gray-200 bg-gray-100/80 p-1"
@@ -933,8 +944,14 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
           </div>
 
             <>
-              <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
-                <div className="relative min-w-0 flex-1 overflow-hidden">
+              {/* A floor on the search field: it is the control people reach
+                  for first, and without one flex handed every spare pixel to
+                  the buttons beside it and left the input too narrow to read
+                  what you had typed — 74px on a 360px phone, barely wider than
+                  its own magnifier. The floor is also what tells a row when to
+                  wrap, here and in the row above. */}
+              <div className="flex min-w-[min(100%,220px)] flex-1 flex-wrap items-center gap-2.5">
+                <div className="relative min-w-[min(100%,220px)] flex-1 overflow-hidden">
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
                   <Input
                     type="search"
@@ -1226,10 +1243,12 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   </FilterPopover>
 
                   {/* Delivery & Language only go inline once the whole bar
-                      still fits on one line with them (~1700px); below that
-                      they live inside "More filters" so the bar doesn't gain a
-                      second row just to hold two extra buttons. */}
-                  <div className="hidden min-[1700px]:contents">
+                      still fits on one line with them; below that they live
+                      inside "More filters" so the bar doesn't gain a second row
+                      just to hold two extra buttons. The old 1700px threshold
+                      predated the search field having a minimum width, and sat
+                      ~230px short of what the two buttons actually need. */}
+                  <div className="hidden min-[1920px]:contents">
                     <FilterPopover
                       id="delivery"
                       openId={openPopover}
@@ -1301,8 +1320,8 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   >
                     <div className="max-h-[60vh] overflow-y-auto overscroll-y-contain pr-1 [scrollbar-width:thin]">
                       {/* Delivery & Language are surfaced here on narrower
-                          desktops; past ~1700px they have inline buttons. */}
-                      <div className="mb-4 min-[1700px]:hidden">
+                          desktops; past ~1920px they have inline buttons. */}
+                      <div className="mb-4 min-[1920px]:hidden">
                         <DeliveryWithinBody
                           maxDeliveryDays={filters.maxDeliveryDays}
                           onChange={(value) =>
@@ -1311,7 +1330,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                         />
                       </div>
 
-                      <div className="mb-4 min-[1700px]:hidden">
+                      <div className="mb-4 min-[1920px]:hidden">
                         <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
                           Language
                         </h5>

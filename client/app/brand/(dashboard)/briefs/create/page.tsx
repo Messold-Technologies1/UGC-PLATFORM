@@ -1249,7 +1249,12 @@ function CreateBriefPageContent() {
           </div>
         )}
 
-        <div className="mx-auto flex w-full flex-col items-stretch gap-4 pb-8 pt-0 md:flex-row md:items-start md:gap-6 md:pb-6">
+        {/* Two columns only from 1024px. The saved-briefs panel has a 320px
+            floor, so at 768px it left the form roughly 330px of usable width —
+            narrower than the form gets on a phone, and every inner two-up row
+            inside it collapsed. Under 1024px the form takes the full line and
+            the panel is reached through its drawer button. */}
+        <div className="mx-auto flex w-full flex-col items-stretch gap-4 pb-8 pt-0 lg:flex-row lg:items-start lg:gap-6 lg:pb-6">
           <section className="flex min-w-0 flex-[2] flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-white shadow-sm dark:bg-card">
             <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-4 sm:px-6 sm:py-5">
               <div className="grid size-[38px] shrink-0 place-items-center rounded-[11px] bg-primary/12 text-primary">

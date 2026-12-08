@@ -7,6 +7,7 @@ import {
   LISTED_PROFILE_REQUIREMENTS,
   OTP_VERIFICATION_REQUIREMENT,
   PAYOUT_DETAILS_REQUIREMENT,
+  VOICE_SAMPLE_REQUIREMENT,
   isIdentitySectionComplete,
   MIN_PORTFOLIO_VIDEOS,
   REQUIRED_FACET_DIMENSIONS,
@@ -36,6 +37,7 @@ function completeInput(): ProfileCompletenessInput {
     publicVideoCount: MIN_PORTFOLIO_VIDEOS,
     mandatoryAddOnsPriced: true,
     instagramConnected: true,
+    hasVoiceSample: true,
   };
 }
 
@@ -155,6 +157,16 @@ describe('evaluateProfileCompleteness', () => {
   });
 });
 
+  it('requires a voice sample', () => {
+    const result = evaluateProfileCompleteness({
+      ...completeInput(),
+      hasVoiceSample: false,
+    });
+
+    expect(result.complete).toBe(false);
+    expect(result.missing).toContain('Voice sample');
+  });
+
 describe('GO_LIVE_REQUIREMENTS catalog', () => {
   it('has a stable entry for every label a fully-empty profile reports', () => {
     // The building-profile analytics tally `missing` labels back to catalog
@@ -178,6 +190,7 @@ describe('GO_LIVE_REQUIREMENTS catalog', () => {
       packageCount: 0,
       publicVideoCount: 0,
       mandatoryAddOnsPriced: false,
+      hasVoiceSample: false,
       instagramConnected: false,
     });
 
@@ -362,9 +375,24 @@ describe('evaluateListedProfileCompleteness', () => {
     expect(withPayout).toEqual(withoutPayout);
   });
 
-  it('extends the go-live catalog with OTP verification and payout details', () => {
+  it('does not re-check the voice sample once a creator is listed', () => {
+    // It post-dates the whole listed base; re-checking it would mark every
+    // existing creator incomplete and gate their payouts — money a brand has
+    // already approved — on a recording that did not exist when they joined.
+    const { complete, missing } = evaluateListedProfileCompleteness(
+      { ...listedInput(), hasVoiceSample: false },
+      WITH_PAYOUT,
+    );
+
+    expect(missing).not.toContain(VOICE_SAMPLE_REQUIREMENT.label);
+    expect(complete).toBe(true);
+  });
+
+  it('carries the go-live catalog minus the voice sample, plus OTP and payout', () => {
     expect(LISTED_PROFILE_REQUIREMENTS).toEqual([
-      ...GO_LIVE_REQUIREMENTS,
+      ...GO_LIVE_REQUIREMENTS.filter(
+        (requirement) => requirement.key !== VOICE_SAMPLE_REQUIREMENT.key,
+      ),
       OTP_VERIFICATION_REQUIREMENT,
       PAYOUT_DETAILS_REQUIREMENT,
     ]);
@@ -393,6 +421,7 @@ describe('evaluateListedProfileCompleteness', () => {
         publicVideoCount: 0,
         mandatoryAddOnsPriced: false,
         instagramConnected: false,
+        hasVoiceSample: false,
       },
       WITH_PAYOUT,
     );

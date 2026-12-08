@@ -1,5 +1,6 @@
 export type StorageUploadKind =
   | 'creator_intro_video'
+  | 'creator_voice_sample'
   | 'creator_profile_image'
   | 'creator_portfolio_video'
   | 'creator_portfolio_thumbnail'

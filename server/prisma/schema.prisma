@@ -411,6 +411,20 @@ model CreatorProfile {
   /// the effective source changes (intro added/removed, first portfolio video
   /// deleted/reordered) and no-ops when it hasn't. Status mirrors the watermark
   /// pipeline's state machine (pending | processing | ready | failed | dead).
+  /// Mandatory portfolio voice sample: the creator reads one of the platform
+  /// scripts aloud so brands can hear the voice they are booking, and so an
+  /// admin reviewing the profile has a live-recorded artefact that a scraped or
+  /// resold profile cannot supply. Audio only (webm/opus, m4a, mp3, ogg, wav).
+  /// `voiceSampleScriptId` records WHICH script was read — see
+  /// `creator-voice-sample-scripts.ts`; the copy of a script may be rewritten
+  /// without invalidating recordings, so only the id is stored.
+  voiceSampleKey               String?
+  voiceSampleUrl               String?
+  voiceSampleScriptId          String?
+  /// Clip length in whole seconds, as measured in the browser at record time.
+  voiceSampleDurationSeconds   Int?
+  /// When the stored clip was recorded. Re-recording moves it forward.
+  voiceSampleRecordedAt        DateTime?
   previewVideoKey              String?
   previewVideoUrl              String?
   previewVideoSourceKey        String?

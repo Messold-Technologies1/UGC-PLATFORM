@@ -16,6 +16,14 @@ export type UpdateCreatorProfilePayload = {
   phone?: string;
   profileImageKey?: string;
   introVideoKey?: string;
+  /**
+   * Voice sample S3 key from presign, or `""` to clear. The script id and the
+   * measured duration travel with it: the server stamps all three onto the
+   * recording together, so sending the key alone is rejected.
+   */
+  voiceSampleKey?: string;
+  voiceSampleScriptId?: string;
+  voiceSampleDurationSeconds?: number;
   countryName?: string;
   stateName?: string;
   city?: string;

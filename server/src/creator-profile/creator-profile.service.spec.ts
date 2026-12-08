@@ -839,6 +839,7 @@ describe('CreatorProfileService', () => {
       gender: CreatorGender.FEMALE,
       dateOfBirth: new Date('1995-04-15'),
       shippingAddress: '221B Baker Street',
+      voiceSampleKey: 'creator-profile/c1/voice-sample/clip.webm',
       isListed: true,
       user: { phoneOtpLastStatus: 'approved' },
       payoutDetails: null,

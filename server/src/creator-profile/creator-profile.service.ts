@@ -23,6 +23,7 @@ import type { CreateCreatorProfileAtSignupInput } from './dto/create-creator-pro
 import { CreatorPackageService } from '../creator-package/creator-package.service';
 import { ListCreatorsQueryDto } from './dto/list-creators-query.dto';
 import { UpdateCreatorProfileDto } from './dto/update-creator-profile.dto';
+import { PresignVoiceSampleUploadDto } from './dto/presign-voice-sample-upload.dto';
 import { DEFAULT_PUBLIC_PAGE_TEMPLATE_ID } from './public-page-templates';
 import { StorageService } from '../storage/storage.service';
 import { PresignProfileIntroVideoUploadDto } from './dto/presign-profile-intro-video-upload.dto';
@@ -457,6 +458,81 @@ export class CreatorProfileService {
     });
   }
 
+  async presignVoiceSampleUpload(
+    actingUserId: string,
+    dto: PresignVoiceSampleUploadDto,
+  ) {
+    const creatorProfileId = await this.resolveUploadTargetProfileId(
+      actingUserId,
+      dto.creatorProfileId,
+      'voice sample',
+    );
+
+    const key = this.storage.buildObjectKey({
+      kind: 'creator_voice_sample',
+      userId: actingUserId,
+      creatorProfileId,
+      contentType: dto.contentType,
+    });
+
+    return this.storage.createPresignedPutUpload({
+      key,
+      contentType: dto.contentType,
+      contentLength: dto.contentLength,
+    });
+  }
+
+  /**
+   * Resolves which creator profile an upload is for, and checks the caller may
+   * upload for it: the owner, or an admin passing the id explicitly.
+   */
+  private async resolveUploadTargetProfileId(
+    actingUserId: string,
+    explicitProfileId: string | undefined,
+    assetLabel: string,
+  ): Promise<string> {
+    const explicitId = explicitProfileId?.trim();
+
+    if (explicitId) {
+      const profile = await this.prisma.creatorProfile.findUnique({
+        where: { id: explicitId },
+        select: { userId: true },
+      });
+      if (!profile) {
+        throw new NotFoundException('Creator profile not found');
+      }
+      const ownsProfile = profile.userId === actingUserId;
+      const isAdmin = await this.isAdminUser(actingUserId);
+      if (!ownsProfile && !isAdmin) {
+        throw new ForbiddenException(
+          `Not allowed to upload a ${assetLabel} for this creator profile.`,
+        );
+      }
+      return explicitId;
+    }
+
+    const profile = await this.prisma.creatorProfile.findUnique({
+      where: { userId: actingUserId },
+      select: { id: true },
+    });
+    if (!profile?.id) {
+      throw new BadRequestException(
+        `Creator profile not found. Pass creatorProfileId when uploading a ${assetLabel} on behalf of another creator (e.g. as admin), or finish profile setup first.`,
+      );
+    }
+    return profile.id;
+  }
+
+  private assertVoiceSampleKeyOwner(
+    creatorProfileId: string,
+    key: string,
+  ): void {
+    const prefix = `creator-profile/${creatorProfileId}/voice-sample/`;
+    if (!key.startsWith(prefix)) {
+      throw new BadRequestException('Invalid voiceSampleKey');
+    }
+  }
+
   private assertIntroVideoKeyOwner(
     creatorProfileId: string,
     key: string,
@@ -531,6 +607,10 @@ export class CreatorProfileService {
       phoneVerified: mapped.user?.phoneVerified ?? false,
       phoneOtpLastStatus: mapped.user?.phoneOtpLastStatus ?? null,
       introVideoUrl: mapped.introVideoUrl ?? null,
+      voiceSampleUrl: mapped.voiceSampleUrl ?? null,
+      voiceSampleScriptId: mapped.voiceSampleScriptId ?? null,
+      voiceSampleDurationSeconds: mapped.voiceSampleDurationSeconds ?? null,
+      voiceSampleRecordedAt: mapped.voiceSampleRecordedAt ?? null,
       profileImageUrl: mapped.profileImageUrl ?? null,
       countryName: mapped.countryName ?? null,
       stateName: mapped.stateName ?? null,
@@ -2903,6 +2983,7 @@ export class CreatorProfileService {
         gender: true,
         dateOfBirth: true,
         shippingAddress: true,
+        voiceSampleKey: true,
         facetSelections: {
           select: { rank: true, option: { select: { dimension: true } } },
         },
@@ -2973,6 +3054,7 @@ export class CreatorProfileService {
           profile.addOns.some((addOn) => addOn.name === name),
         ),
         instagramConnected: profile.socialConnections.length > 0,
+        hasVoiceSample: Boolean(profile.voiceSampleKey),
       });
 
       for (const label of missing) {
@@ -3548,6 +3630,23 @@ export class CreatorProfileService {
             }
           }
 
+          // The voice sample is a single object per creator, replaced in
+          // place on a re-record. `voiceSampleKey: ""` clears it, matching how
+          // the intro video and profile image are cleared.
+          let nextVoiceSampleKey: string | null | undefined = undefined;
+          let nextVoiceSampleUrl: string | null | undefined = undefined;
+          if (dto.voiceSampleKey !== undefined) {
+            const trimmed = dto.voiceSampleKey?.trim();
+            if (trimmed) {
+              this.assertVoiceSampleKeyOwner(creatorProfileId, trimmed);
+              nextVoiceSampleKey = trimmed;
+              nextVoiceSampleUrl = this.storage.buildCdnUrl(trimmed);
+            } else {
+              nextVoiceSampleKey = null;
+              nextVoiceSampleUrl = null;
+            }
+          }
+
           let nextProfileImageKey: string | null | undefined = undefined;
           let nextProfileImageUrl: string | null | undefined = undefined;
           if (dto.profileImageKey !== undefined) {
@@ -3636,6 +3735,22 @@ export class CreatorProfileService {
           if (nextProfileImageKey !== undefined) {
             data.profileImageKey = nextProfileImageKey;
             data.profileImageUrl = nextProfileImageUrl;
+          }
+          if (nextVoiceSampleKey !== undefined) {
+            data.voiceSampleKey = nextVoiceSampleKey;
+            data.voiceSampleUrl = nextVoiceSampleUrl;
+            // The script id and duration describe THIS recording, so they are
+            // stamped with it rather than being independently settable: a
+            // clear wipes them, and a new clip carries its own pair. The
+            // client sends all three together; a missing script id on a set is
+            // rejected by the DTO, so the fallback here is only for safety.
+            data.voiceSampleScriptId = nextVoiceSampleKey
+              ? (dto.voiceSampleScriptId ?? null)
+              : null;
+            data.voiceSampleDurationSeconds = nextVoiceSampleKey
+              ? (dto.voiceSampleDurationSeconds ?? null)
+              : null;
+            data.voiceSampleRecordedAt = nextVoiceSampleKey ? new Date() : null;
           }
 
           // Go Live carries the creator's acceptance of the Go-Live policies

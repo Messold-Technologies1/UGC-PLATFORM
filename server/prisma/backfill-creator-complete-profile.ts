@@ -117,6 +117,12 @@ async function main(): Promise<void> {
       // backfill must NOT retroactively delist already-complete/listed creators
       // just because they connected Instagram before it was required.
       instagramConnected: true,
+      // Satisfied here for the same reason as Instagram above: the voice
+      // sample post-dates every profile this one-off backfill looks at, so
+      // enforcing it would delist creators who completed their profile before
+      // the requirement existed. Runtime (recomputeCreatorListingState) is
+      // where it is enforced, for creators still completing their profile.
+      hasVoiceSample: true,
     });
 
     const isListed =

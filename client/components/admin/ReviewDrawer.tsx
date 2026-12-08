@@ -20,6 +20,10 @@ import {
 } from "@/features/creators/components/instagram-insights/instagram-insights";
 import type { PortfolioVideoApi } from "@/features/creator-portfolio/api/types";
 import type { CreatorProfileItemApi } from "@/features/creators/api/types";
+import {
+  findVoiceSampleScript,
+  formatVoiceSampleDuration,
+} from "@/features/creators/lib/creator-voice-sample-scripts";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Spinner } from "@/components/ui/spinner";
 import { Instagram, RefreshCw } from "lucide-react";
@@ -285,6 +289,12 @@ function ReviewProfileSections({
     (video) => video.visibilityStatus === "public",
   );
 
+  // Only the script's id is stored, so the title is resolved from the current
+  // catalog; a recording whose script has since been retired shows no title
+  // rather than a stale one.
+  const voiceSampleScriptTitle =
+    findVoiceSampleScript(profile.voiceSampleScriptId)?.title ?? null;
+
   const [activeTab, setActiveTab] = React.useState<"profile" | "instagram">(
     "profile",
   );
@@ -430,6 +440,34 @@ function ReviewProfileSections({
               </div>
             </ReviewSection>
           ) : null}
+
+          {/* The voice sample is a Go-Live requirement, so a profile reaching
+              review should always have one; the null branch is for profiles
+              that completed before the requirement existed. */}
+          <ReviewSection title="Voice sample">
+            {profile.voiceSampleUrl ? (
+              <div className="flex flex-col gap-2">
+                <audio
+                  src={profile.voiceSampleUrl}
+                  className="h-10 w-full"
+                  controls
+                  preload="metadata"
+                />
+                <p className="m-0 text-[11.5px] text-muted-foreground">
+                  {voiceSampleScriptTitle
+                    ? `Read "${voiceSampleScriptTitle}"`
+                    : "Script not recorded"}
+                  {profile.voiceSampleDurationSeconds
+                    ? ` · ${formatVoiceSampleDuration(profile.voiceSampleDurationSeconds)}`
+                    : ""}
+                </p>
+              </div>
+            ) : (
+              <p className="m-0 text-[12.5px] text-muted-foreground">
+                No voice sample on file — this profile predates the requirement.
+              </p>
+            )}
+          </ReviewSection>
 
           <ReviewSection title="Contact & identity">
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">

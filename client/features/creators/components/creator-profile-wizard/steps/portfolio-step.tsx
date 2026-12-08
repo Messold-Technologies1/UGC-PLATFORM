@@ -10,6 +10,8 @@ import {
 } from "@/features/creators/components/creator-profile-update/portfolio-components";
 import type { PortfolioVideoApi } from "@/features/creator-portfolio/api/types";
 import { InstagramConnectPitch } from "@/features/instagram-import/components/instagram-connect-pitch";
+
+import { VoiceSampleField } from "./voice-sample-field";
 import { cn } from "@/lib/utils";
 
 import { BIO_MIN_CHARS, BIO_MAX_CHARS } from "../wizard-config";
@@ -63,7 +65,14 @@ export type PortfolioStepProps = {
   onDismissAiNotice: () => void;
   confirmed: boolean;
   onConfirmedChange: (value: boolean) => void;
-  errors?: { bio?: string; confirmed?: string };
+  /** Mandatory voice sample — the creator reads one of the platform scripts. */
+  voiceSampleScriptId: string;
+  onVoiceSampleScriptIdChange: (scriptId: string) => void;
+  voiceSampleUrl: string | null;
+  voiceSampleDurationSeconds: number | null;
+  uploadingVoiceSample: boolean;
+  onVoiceSampleRecorded: (blob: Blob, durationSeconds: number) => void;
+  errors?: { bio?: string; confirmed?: string; voiceSample?: string };
 };
 
 export function PortfolioStep({
@@ -89,6 +98,12 @@ export function PortfolioStep({
   onDismissAiNotice,
   confirmed,
   onConfirmedChange,
+  voiceSampleScriptId,
+  onVoiceSampleScriptIdChange,
+  voiceSampleUrl,
+  voiceSampleDurationSeconds,
+  uploadingVoiceSample,
+  onVoiceSampleRecorded,
   errors = {},
 }: PortfolioStepProps) {
   const bioLen = bio.trim().length;
@@ -270,6 +285,21 @@ export function PortfolioStep({
           />
         </>
       )}
+
+      <CwHr />
+
+      <VoiceSampleField
+        disabled={disabled}
+        scriptId={voiceSampleScriptId}
+        onScriptIdChange={onVoiceSampleScriptIdChange}
+        audioUrl={voiceSampleUrl}
+        durationSeconds={voiceSampleDurationSeconds}
+        uploading={uploadingVoiceSample}
+        onRecorded={onVoiceSampleRecorded}
+        error={errors.voiceSample}
+      />
+
+      <CwHr />
 
       <CwConfirm
         checked={confirmed}

@@ -32,6 +32,8 @@ export const ENDPOINTS = {
       "/api/creators/profile/uploads/presign-profile-image",
     PROFILE_INTRO_VIDEO_PRESIGN:
       "/api/creators/profile/uploads/presign-intro-video",
+    PROFILE_VOICE_SAMPLE_PRESIGN:
+      "/api/creators/profile/uploads/presign-voice-sample",
     GENERATE_BIO: "/api/creators/profile/generate-bio",
     RESOLVE_FACET_OTHER: "/api/creators/facets/resolve-other",
     FACET_OPTIONS: "/api/creators/facet-options",

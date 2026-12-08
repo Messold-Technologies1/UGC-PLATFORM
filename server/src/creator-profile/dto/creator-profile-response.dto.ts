@@ -216,6 +216,33 @@ export class CreatorProfileResponseDto {
 
   @ApiPropertyOptional({
     example:
+      'https://cdn.example.com/creator-profile/<id>/voice-sample/<uuid>.webm',
+    description:
+      'CDN URL for the creator voice sample — the platform script they read aloud during profile completion.',
+  })
+  voiceSampleUrl?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'honest-intro',
+    description:
+      'Id of the platform script read in the voice sample. See creator-voice-sample-scripts.ts; only the id is stored, so script copy can be rewritten freely.',
+  })
+  voiceSampleScriptId?: string | null;
+
+  @ApiPropertyOptional({
+    example: 31,
+    description: 'Voice sample length in whole seconds.',
+  })
+  voiceSampleDurationSeconds?: number | null;
+
+  @ApiPropertyOptional({
+    example: '2026-12-08T10:15:00.000Z',
+    description: 'When the stored voice sample was recorded.',
+  })
+  voiceSampleRecordedAt?: Date | string | null;
+
+  @ApiPropertyOptional({
+    example:
       'https://cdn.example.com/creator-profile/<id>/profile-image/<uuid>.jpg',
     description: 'CDN URL for the creator profile image (optional).',
   })

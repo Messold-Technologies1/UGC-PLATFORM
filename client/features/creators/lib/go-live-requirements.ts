@@ -63,6 +63,11 @@ export interface GoLiveSnapshot {
   policiesAccepted: boolean;
   /** Whether the creator has an active Instagram connection (OAuth). */
   instagramConnected: boolean;
+  /**
+   * Whether a portfolio voice sample is on file — the creator read one of the
+   * platform scripts aloud. Required to go live.
+   */
+  hasVoiceSample: boolean;
 }
 
 function blank(value: string | null | undefined): boolean {
@@ -110,10 +115,14 @@ export function computeGoLiveMissing(snapshot: GoLiveSnapshot): string[] {
     missing.push(`At least ${MIN_PORTFOLIO_VIDEOS} portfolio videos`);
   }
 
+  if (!snapshot.hasVoiceSample) missing.push("Voice sample");
+
   if (!snapshot.instagramConnected) missing.push("Instagram connected");
 
   if (!snapshot.policiesAccepted) {
-    missing.push("Policy acceptance (AI Content, Usage Rights, Payout, Creator Guidelines)");
+    missing.push(
+      "Policy acceptance (AI Content, Usage Rights, Payout, Creator Guidelines)",
+    );
   }
 
   return missing;

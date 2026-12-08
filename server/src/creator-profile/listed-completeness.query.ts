@@ -42,6 +42,7 @@ export function listedCompletenessSelect() {
     gender: true,
     dateOfBirth: true,
     shippingAddress: true,
+    voiceSampleKey: true,
     isListed: true,
     user: { select: { phoneOtpLastStatus: true } },
     payoutDetails: { select: { accountNumber: true, ifsc: true, upiId: true } },
@@ -120,6 +121,7 @@ export function toListedCompletenessInput(
       profile.addOns.some((addOn) => addOn.name === name),
     ),
     instagramConnected: profile.socialConnections.length > 0,
+    hasVoiceSample: Boolean(profile.voiceSampleKey),
     phoneOtpLastStatus: profile.user?.phoneOtpLastStatus ?? null,
     // Payable means a full bank account or a UPI ID — the same rule the
     // creator's own masked endpoint reports as "configured".

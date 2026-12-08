@@ -137,6 +137,12 @@ export type CreatorProfileItemApi = {
   phoneOtpLastStatus?: string | null;
   profileImageUrl?: string | null;
   introVideoUrl?: string | null;
+  /** The platform script the creator read aloud, as a CDN audio URL. */
+  voiceSampleUrl?: string | null;
+  /** Which script they read — see `creator-voice-sample-scripts.ts`. */
+  voiceSampleScriptId?: string | null;
+  voiceSampleDurationSeconds?: number | null;
+  voiceSampleRecordedAt?: string | null;
   /** Server-generated card preview (faststart + downscaled), when available. */
   previewVideoUrl?: string | null;
   city?: string | null;

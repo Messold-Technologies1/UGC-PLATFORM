@@ -104,6 +104,7 @@ export async function recomputeCreatorListingState(
       gender: true,
       dateOfBirth: true,
       shippingAddress: true,
+      voiceSampleKey: true,
       completeProfile: true,
       isListed: true,
       creatorApproval: { select: { status: true } },
@@ -189,6 +190,7 @@ export async function recomputeCreatorListingState(
       publicVideoCount,
       mandatoryAddOnsPriced,
       instagramConnected: instagramConnectionCount > 0,
+      hasVoiceSample: Boolean(profile.voiceSampleKey),
     });
 
     completeProfile = complete;

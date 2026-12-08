@@ -68,6 +68,7 @@ import type { UpdateCreatorProfilePayload } from "@/features/creators/api/update
 
 import { useCreatorProfileImage } from "@/features/creators/hooks/use-creator-profile-image";
 import { useCreatorIntroVideo } from "@/features/creators/hooks/use-creator-intro-video";
+import { useCreatorVoiceSample } from "@/features/creators/hooks/use-creator-voice-sample";
 import { useCreatorPayoutForm } from "@/features/creators/hooks/use-creator-payout-form";
 import { useCreatorLocationForm } from "@/features/creators/hooks/use-creator-location-form";
 import { useCreatorFacetsForm } from "@/features/creators/hooks/use-creator-facets-form";
@@ -304,6 +305,11 @@ export function CreatorProfileWizard({
     initialProfile,
   });
   const introVideo = useCreatorIntroVideo({
+    mode: "update",
+    profileId,
+    initialProfile,
+  });
+  const voiceSample = useCreatorVoiceSample({
     mode: "update",
     profileId,
     initialProfile,
@@ -813,6 +819,11 @@ export function CreatorProfileWizard({
       publicVideoCount: publicPortfolioCount,
       policiesAccepted: areAllGoLivePoliciesAccepted(goLivePolicies),
       instagramConnected,
+      // A just-recorded take counts: it is already in S3, and the step save
+      // that follows carries its key.
+      hasVoiceSample: Boolean(
+        voiceSample.pendingVoiceSampleKey || initialProfile.voiceSampleUrl,
+      ),
     };
   }, [
     facets.selectedFacets,
@@ -836,7 +847,18 @@ export function CreatorProfileWizard({
     publicPortfolioCount,
     goLivePolicies,
     instagramConnected,
+    voiceSample.pendingVoiceSampleKey,
+    initialProfile.voiceSampleUrl,
   ]);
+
+  /**
+   * Whether the Portfolio step's voice sample requirement is met: a clip saved
+   * on the profile, or a fresh take already uploaded and waiting for this
+   * step's save to attach it.
+   */
+  const hasSavedOrPendingVoiceSample = Boolean(
+    voiceSample.pendingVoiceSampleKey || initialProfile.voiceSampleUrl,
+  );
 
   const goLiveMissing = useMemo(
     () => computeGoLiveMissing(goLiveSnapshot),
@@ -897,6 +919,7 @@ export function CreatorProfileWizard({
           return (
             publicPortfolioCount >= MIN_PORTFOLIO_VIDEOS &&
             bio.trim().length >= BIO_MIN_CHARS &&
+            hasSavedOrPendingVoiceSample &&
             portfolioConfirmed
           );
         case "intro-video":
@@ -928,6 +951,7 @@ export function CreatorProfileWizard({
       addOns.mandatoryAddOnsPriced,
       publicPortfolioCount,
       portfolioConfirmed,
+      hasSavedOrPendingVoiceSample,
       bio,
       introVideo.introVideoPreviewUrl,
       payout.configured,
@@ -995,6 +1019,18 @@ export function CreatorProfileWizard({
           : introVideo.introVideoRemoved
             ? { introVideoKey: "" }
             : {}),
+        // Only sent when there is a NEW take. The script id and duration
+        // travel with the key because the server stamps all three together —
+        // they describe that recording, not the profile.
+        ...(voiceSample.pendingVoiceSampleKey
+          ? {
+              voiceSampleKey: voiceSample.pendingVoiceSampleKey,
+              voiceSampleScriptId: voiceSample.scriptId,
+              ...(voiceSample.durationSeconds
+                ? { voiceSampleDurationSeconds: voiceSample.durationSeconds }
+                : {}),
+            }
+          : {}),
       };
 
       if (includePackages) {
@@ -1026,6 +1062,9 @@ export function CreatorProfileWizard({
       profileImage.pendingProfileImageKey,
       introVideo.pendingIntroVideoKey,
       introVideo.introVideoRemoved,
+      voiceSample.pendingVoiceSampleKey,
+      voiceSample.scriptId,
+      voiceSample.durationSeconds,
       packages,
       addOns,
     ],
@@ -1069,6 +1108,12 @@ export function CreatorProfileWizard({
       } else if (id === "portfolio") {
         if (bio.trim().length < BIO_MIN_CHARS)
           missing.push(`a bio of at least ${BIO_MIN_CHARS} characters`);
+        // The recording is uploaded the moment it is captured, so "still
+        // uploading" is a real state the creator can try to save through.
+        if (voiceSample.uploadingVoiceSample)
+          missing.push("your voice sample to finish uploading");
+        else if (!hasSavedOrPendingVoiceSample)
+          missing.push("a recording of your voice");
         if (!portfolioConfirmed)
           missing.push("the portfolio video confirmation");
       } else if (id === "intro-video") {
@@ -1112,6 +1157,8 @@ export function CreatorProfileWizard({
       facets.secondaryNiches,
       identityHasBlankOther,
       bio,
+      hasSavedOrPendingVoiceSample,
+      voiceSample.uploadingVoiceSample,
       portfolioConfirmed,
       introVideo.introVideoPreviewUrl,
       introConfirmed,
@@ -1153,9 +1200,7 @@ export function CreatorProfileWizard({
             phone:
               !adminMode && !phoneVerified
                 ? "Verify your mobile number with OTP to continue."
-                : adminMode &&
-                    phone.trim() &&
-                    !isValidE164Phone(phone.trim())
+                : adminMode && phone.trim() && !isValidE164Phone(phone.trim())
                   ? "Enter a valid phone number, starting with the country code."
                   : undefined,
             instagram: !instagramConnected
@@ -1216,6 +1261,11 @@ export function CreatorProfileWizard({
             confirmed: !portfolioConfirmed
               ? "Confirm your portfolio videos meet the requirements."
               : undefined,
+            voiceSample: voiceSample.uploadingVoiceSample
+              ? "Your recording is still uploading — give it a moment."
+              : !hasSavedOrPendingVoiceSample
+                ? "Record yourself reading one of the scripts above."
+                : undefined,
           }
         : {},
       "intro-video": tried["intro-video"]
@@ -1272,6 +1322,8 @@ export function CreatorProfileWizard({
     identityHasBlankOther,
     bio,
     portfolioConfirmed,
+    hasSavedOrPendingVoiceSample,
+    voiceSample.uploadingVoiceSample,
     introVideo.introVideoPreviewUrl,
     introConfirmed,
     payout.fieldErrors,
@@ -1713,7 +1765,9 @@ export function CreatorProfileWizard({
           </CwMobileStepperCopy>
           <CwMobileNav
             disabled={
-              savingAnything || uploadingMedia || activeIndex >= steps.length - 1
+              savingAnything ||
+              uploadingMedia ||
+              activeIndex >= steps.length - 1
             }
             onClick={handleMobileNext}
             aria-label="Next step"
@@ -1884,7 +1938,11 @@ export function CreatorProfileWizard({
           {awaitingReview ? (
             <CwReviewBanner>
               <CwReviewBannerCopy>
-                <Clock size={18} aria-hidden className="mt-0.5 shrink-0 text-primary" />
+                <Clock
+                  size={18}
+                  aria-hidden
+                  className="mt-0.5 shrink-0 text-primary"
+                />
                 <div>
                   <CwReviewBannerTitle>
                     Your profile is submitted and under review.
@@ -2156,6 +2214,12 @@ export function CreatorProfileWizard({
                   onDismissAiNotice={() => setShowBioAiNotice(false)}
                   confirmed={portfolioConfirmed}
                   onConfirmedChange={setPortfolioConfirmed}
+                  voiceSampleScriptId={voiceSample.scriptId}
+                  onVoiceSampleScriptIdChange={voiceSample.setScriptId}
+                  voiceSampleUrl={voiceSample.voiceSampleUrl}
+                  voiceSampleDurationSeconds={voiceSample.durationSeconds}
+                  uploadingVoiceSample={voiceSample.uploadingVoiceSample}
+                  onVoiceSampleRecorded={voiceSample.handleRecorded}
                   errors={stepErrors.portfolio}
                 />
               ) : activeStep.id === "pricing" ? (

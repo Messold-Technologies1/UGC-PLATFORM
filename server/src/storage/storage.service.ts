@@ -110,7 +110,8 @@ function validateContentType(
   }
   if (
     kind === 'brand_pronunciation_audio' ||
-    kind === 'order_chat_voice_message'
+    kind === 'order_chat_voice_message' ||
+    kind === 'creator_voice_sample'
   ) {
     if (!isAudio) throw new Error('Unsupported audio content type');
     return;
@@ -268,6 +269,14 @@ export class StorageService {
         throw new Error('creatorProfileId is required');
       }
       return `creator-profile/${creatorId}/intro/${id}.${ext}`;
+    }
+
+    if (input.kind === 'creator_voice_sample') {
+      const creatorId = input.creatorProfileId;
+      if (!creatorId) {
+        throw new Error('creatorProfileId is required');
+      }
+      return `creator-profile/${creatorId}/voice-sample/${id}.${ext}`;
     }
 
     if (input.kind === 'creator_profile_image') {

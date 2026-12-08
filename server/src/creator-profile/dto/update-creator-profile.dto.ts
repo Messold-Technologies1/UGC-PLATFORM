@@ -1,4 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+
+import {
+  VOICE_SAMPLE_MAX_SECONDS,
+  VOICE_SAMPLE_MIN_SECONDS,
+  VOICE_SAMPLE_SCRIPT_IDS,
+} from '../creator-voice-sample-scripts';
 import { CreatorContentVolumeBucket, CreatorGender } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
@@ -14,6 +20,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
@@ -67,6 +74,39 @@ export class UpdateCreatorProfileDto {
   @IsOptional()
   @IsString()
   introVideoKey?: string;
+
+  @ApiPropertyOptional({
+    example: 'creator-profile/<profileId>/voice-sample/<uuid>.webm',
+    description:
+      'Voice sample S3 key under creator-profile/<id>/voice-sample/ from presign, or empty string to remove. Send voiceSampleScriptId and voiceSampleDurationSeconds alongside it; both are stamped onto the recording and cleared with it.',
+  })
+  @IsOptional()
+  @IsString()
+  voiceSampleKey?: string;
+
+  @ApiPropertyOptional({
+    example: VOICE_SAMPLE_SCRIPT_IDS[0],
+    enum: VOICE_SAMPLE_SCRIPT_IDS,
+    description:
+      'Which platform script the creator read. Required whenever voiceSampleKey sets a recording; ignored when clearing.',
+  })
+  @ValidateIf((dto: UpdateCreatorProfileDto) =>
+    Boolean(dto.voiceSampleKey?.trim()),
+  )
+  @IsIn(VOICE_SAMPLE_SCRIPT_IDS)
+  voiceSampleScriptId?: string;
+
+  @ApiPropertyOptional({
+    example: 31,
+    description: `Clip length in whole seconds as measured in the browser (${VOICE_SAMPLE_MIN_SECONDS}-${VOICE_SAMPLE_MAX_SECONDS}). Required whenever voiceSampleKey sets a recording.`,
+  })
+  @ValidateIf((dto: UpdateCreatorProfileDto) =>
+    Boolean(dto.voiceSampleKey?.trim()),
+  )
+  @IsInt()
+  @Min(VOICE_SAMPLE_MIN_SECONDS)
+  @Max(VOICE_SAMPLE_MAX_SECONDS)
+  voiceSampleDurationSeconds?: number;
 
   @ApiPropertyOptional({
     example: 'creator-profile/<profileId>/profile-image/<uuid>.jpg',

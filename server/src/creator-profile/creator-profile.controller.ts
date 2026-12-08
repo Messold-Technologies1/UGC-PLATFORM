@@ -55,6 +55,7 @@ import {
   PresignProfileImageUploadDto,
   PresignProfileImageUploadResponseDto,
 } from './dto/presign-profile-image-upload.dto';
+import { PresignVoiceSampleUploadDto } from './dto/presign-voice-sample-upload.dto';
 import { CreatorSuggestionItemDto } from './dto/creator-suggestion-item.dto';
 import { CreatorFacetOptionsResponseDto } from './dto/creator-facet-options-response.dto';
 import { CreatorLanguageOptionsResponseDto } from './dto/creator-language-options-response.dto';
@@ -179,6 +180,23 @@ export class CreatorProfileController {
       req.user.id,
       dto,
     );
+  }
+
+  @Post('profile/uploads/presign-voice-sample')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Presigned URL for a creator voice sample upload',
+    description:
+      'Returns a presigned PUT upload for the mandatory portfolio voice sample; key is under creator-profile/<id>/voice-sample/. Audio content types only. Pass creatorProfileId when acting as admin (JWT user has no creator row). Owners may omit it and their profile is resolved from the JWT.',
+  })
+  @ApiCreatedResponse({ type: PresignUploadResponseDto })
+  async presignVoiceSampleUpload(
+    @Body() dto: PresignVoiceSampleUploadDto,
+    @Req()
+    req: Request & { user: { id: string } },
+  ): Promise<PresignUploadResponseDto> {
+    return this.creatorProfileService.presignVoiceSampleUpload(req.user.id, dto);
   }
 
   @Post('profile/uploads/presign-profile-image')

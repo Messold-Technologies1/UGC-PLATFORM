@@ -58,6 +58,13 @@ export interface ProfileCompletenessInput {
    * go live so brands see a verified handle and reach.
    */
   instagramConnected: boolean;
+  /**
+   * Whether a portfolio voice sample is on file — the creator read one of the
+   * platform scripts aloud (`CreatorProfile.voiceSampleKey`). Required to go
+   * live: brands hear the voice they are booking, and a reviewing admin gets a
+   * live-recorded artefact a resold or scraped profile cannot supply.
+   */
+  hasVoiceSample: boolean;
 }
 
 export interface ProfileCompletenessResult {
@@ -107,6 +114,7 @@ export const GO_LIVE_REQUIREMENTS: readonly GoLiveRequirement[] = [
     key: 'portfolioVideos',
     label: `At least ${MIN_PORTFOLIO_VIDEOS} portfolio videos`,
   },
+  { key: 'voiceSample', label: 'Voice sample' },  // VOICE_SAMPLE_REQUIREMENT
   { key: 'instagram', label: 'Instagram connected' },
 ] as const;
 
@@ -191,6 +199,8 @@ export function evaluateProfileCompleteness(
     missing.push(`At least ${MIN_PORTFOLIO_VIDEOS} portfolio videos`);
   }
 
+  if (!input.hasVoiceSample) missing.push(VOICE_SAMPLE_REQUIREMENT.label);
+
   // Connected accounts — an active Instagram connection is required to go live.
   if (!input.instagramConnected) missing.push('Instagram connected');
 
@@ -205,6 +215,26 @@ export function evaluateProfileCompleteness(
 export const INTRO_VIDEO_REQUIREMENT: GoLiveRequirement = {
   key: 'introVideo',
   label: 'Intro video',
+};
+
+/**
+ * The portfolio voice sample. A Go-Live requirement, and deliberately NOT part
+ * of the LISTED re-evaluation below.
+ *
+ * It post-dates every creator already on the platform, so counting it there
+ * would, on the day it ships, mark the entire listed base incomplete: the
+ * admin "Listed · incomplete" segment would fill with creators who have no
+ * real gap, and the creator-facing payout gate would put a new recording step
+ * between a creator and money a brand has already approved. Neither is what a
+ * new profile requirement is for.
+ *
+ * Instagram sits the other way round (it IS re-evaluated when listed) because
+ * a connection can lapse after listing and genuinely go missing. A recording
+ * on file does not lapse.
+ */
+export const VOICE_SAMPLE_REQUIREMENT: GoLiveRequirement = {
+  key: 'voiceSample',
+  label: 'Voice sample',
 };
 
 /** Listed-admin only: phone must have completed OTP (`User.phoneOtpLastStatus`). */
@@ -285,7 +315,11 @@ export function evaluateListedProfileCompleteness(
   input: ListedProfileCompletenessInput,
   options: ListedCompletenessOptions,
 ): ProfileCompletenessResult {
-  const { missing } = evaluateProfileCompleteness(input);
+  // See VOICE_SAMPLE_REQUIREMENT: Go-Live only, never re-evaluated once
+  // listed, so shipping it does not mark every existing creator incomplete.
+  const missing = evaluateProfileCompleteness(input).missing.filter(
+    (label) => label !== VOICE_SAMPLE_REQUIREMENT.label,
+  );
 
   if (input.phoneOtpLastStatus !== 'approved') {
     missing.push(OTP_VERIFICATION_REQUIREMENT.label);
@@ -318,7 +352,9 @@ export function requirementForLabel(label: string): GoLiveRequirement {
  * that label, and `requirementForLabel` has to resolve it.
  */
 export const LISTED_PROFILE_REQUIREMENTS: readonly GoLiveRequirement[] = [
-  ...GO_LIVE_REQUIREMENTS,
+  ...GO_LIVE_REQUIREMENTS.filter(
+    (requirement) => requirement.key !== VOICE_SAMPLE_REQUIREMENT.key,
+  ),
   OTP_VERIFICATION_REQUIREMENT,
   PAYOUT_DETAILS_REQUIREMENT,
 ];

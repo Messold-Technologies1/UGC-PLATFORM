@@ -1,8 +1,5 @@
 import { useCallback } from "react";
-import {
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { toast } from "sonner";
 import { authMeQueryKey } from "@/features/auth/hooks/use-me-query";
@@ -28,6 +25,11 @@ import {
   putProfileImageToPresignedUrl,
   type PresignProfileImageUploadResponse,
 } from "../api/presign-creator-profile-image";
+import {
+  presignCreatorVoiceSampleUpload,
+  putVoiceSampleToPresignedUrl,
+  type PresignVoiceSampleUploadResponse,
+} from "../api/presign-creator-voice-sample";
 import {
   generateCreatorBio,
   type GenerateCreatorBioPayload,
@@ -84,15 +86,13 @@ export function useUploadCreatorIntroVideoMutation(options: {
       mode,
       creatorProfileId ?? "self",
     ],
-    mutationFn: async (
-      {
-        file,
-        contentType,
-      }: {
-        file: File;
-        contentType: string;
-      },
-    ): Promise<PresignProfileIntroVideoUploadResponse | null> => {
+    mutationFn: async ({
+      file,
+      contentType,
+    }: {
+      file: File;
+      contentType: string;
+    }): Promise<PresignProfileIntroVideoUploadResponse | null> => {
       const presign = await presignCreatorProfileIntroVideoUpload({
         contentType,
         contentLength: file.size,
@@ -123,6 +123,55 @@ export function useUploadCreatorIntroVideoMutation(options: {
   });
 }
 
+export function useUploadCreatorVoiceSampleMutation(options: {
+  mode: CreatorProfileMode;
+  creatorProfileId?: string;
+}) {
+  const { mode, creatorProfileId } = options;
+  return useMutation({
+    mutationKey: [
+      "creators",
+      "profile",
+      "voice-sample-upload",
+      mode,
+      creatorProfileId ?? "self",
+    ],
+    mutationFn: async ({
+      blob,
+      contentType,
+    }: {
+      // A Blob, not a File: this comes straight out of MediaRecorder and
+      // nothing downstream reads a filename — the object key comes from the
+      // presign response.
+      blob: Blob;
+      contentType: string;
+    }): Promise<PresignVoiceSampleUploadResponse | null> => {
+      const presign = await presignCreatorVoiceSampleUpload({
+        contentType,
+        contentLength: blob.size,
+        ...(creatorProfileId ? { creatorProfileId } : {}),
+      });
+      await putVoiceSampleToPresignedUrl(blob, presign);
+      return presign;
+    },
+    onSuccess: (result) => {
+      if (!result) return;
+      toast.success(
+        mode === "update"
+          ? "Voice sample recorded — save your profile to apply."
+          : "Voice sample recorded — create your profile to apply.",
+      );
+    },
+    onError: (error) => {
+      if (isAxiosError(error) && error.response?.status === 403) {
+        toast.error("You do not have access to upload a voice sample.");
+        return;
+      }
+      toast.error("Could not upload your recording. Try again.");
+    },
+  });
+}
+
 export function useUploadCreatorProfileImageMutation(options: {
   mode: CreatorProfileMode;
   creatorProfileId?: string;
@@ -136,15 +185,13 @@ export function useUploadCreatorProfileImageMutation(options: {
       mode,
       creatorProfileId ?? "self",
     ],
-    mutationFn: async (
-      {
-        file,
-        contentType,
-      }: {
-        file: File;
-        contentType: string;
-      },
-    ): Promise<PresignProfileImageUploadResponse | null> => {
+    mutationFn: async ({
+      file,
+      contentType,
+    }: {
+      file: File;
+      contentType: string;
+    }): Promise<PresignProfileImageUploadResponse | null> => {
       const presign = await presignCreatorProfileImageUpload({
         contentType,
         contentLength: file.size,
@@ -191,15 +238,21 @@ export function useSubmitCreatorProfileMutation({
   const invalidateCreatorQueries = useCallback(async () => {
     // Saving can create a brand-new facet option (an accepted "Other" value), so
     // refresh the catalog too — otherwise the new chip never appears.
-    await queryClient.invalidateQueries({ queryKey: creatorFacetOptionsQueryKey });
+    await queryClient.invalidateQueries({
+      queryKey: creatorFacetOptionsQueryKey,
+    });
     if (adminMode) {
       await queryClient.invalidateQueries({ queryKey: ["creators", "list"] });
       if (profileId) {
-        await queryClient.invalidateQueries({ queryKey: ["creators", "profile", profileId] });
+        await queryClient.invalidateQueries({
+          queryKey: ["creators", "profile", profileId],
+        });
       }
     } else {
       await queryClient.invalidateQueries({ queryKey: authMeQueryKey });
-      await queryClient.invalidateQueries({ queryKey: creatorProfileMeQueryKey });
+      await queryClient.invalidateQueries({
+        queryKey: creatorProfileMeQueryKey,
+      });
     }
   }, [queryClient, adminMode, profileId]);
 
@@ -215,7 +268,10 @@ export function useSubmitCreatorProfileMutation({
 
         let profile: CreatorProfileItemApi | undefined;
         if (adminMode) {
-          await updateCreatorProfileAdmin(profileId, payload as UpdateCreatorProfilePayload);
+          await updateCreatorProfileAdmin(
+            profileId,
+            payload as UpdateCreatorProfilePayload,
+          );
         } else {
           profile = await updateCreatorProfile(
             profileId,
@@ -224,7 +280,7 @@ export function useSubmitCreatorProfileMutation({
         }
         return { status: "updated", goLive: payload.goLive === true, profile };
       }
-      
+
       throw new Error("Create mode is no longer supported.");
     },
     onSuccess: async (result) => {
@@ -251,14 +307,11 @@ export function useSubmitCreatorProfileMutation({
       await onSuccess?.(result);
     },
     onError: (error) => {
-      toast.error(
-        "Could not update profile",
-        {
-          description:
-            extractProfileErrorMessage(error) ??
-            "Check your connection and try again.",
-        },
-      );
+      toast.error("Could not update profile", {
+        description:
+          extractProfileErrorMessage(error) ??
+          "Check your connection and try again.",
+      });
     },
   });
 }
@@ -335,8 +388,7 @@ export function useGenerateCreatorBioMutation() {
     onError: (error) => {
       toast.error("Couldn't generate a bio", {
         description:
-          extractProfileErrorMessage(error) ??
-          "Please try again in a moment.",
+          extractProfileErrorMessage(error) ?? "Please try again in a moment.",
       });
     },
   });

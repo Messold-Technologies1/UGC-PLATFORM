@@ -172,6 +172,7 @@ describe('recomputeCreatorListingState — unmet Go-Live requirements', () => {
           gender: 'FEMALE',
           dateOfBirth: new Date('2000-01-01'),
           shippingAddress: '1 Test Road',
+          voiceSampleKey: 'creator-profile/c1/voice-sample/clip.webm',
           completeProfile: profile.completeProfile,
           isListed: profile.isListed,
           creatorApproval: { status: profile.approvalStatus },

@@ -65,7 +65,8 @@ export const WIZARD_STEPS: WizardStep[] = [
     id: "identity",
     label: "Identity",
     title: "Help brands discover you",
-    tagline: "The better your profile reflects your content, the easier brands can find you.",
+    tagline:
+      "The better your profile reflects your content, the easier brands can find you.",
     icon: Sparkles,
     ready: false,
   },
@@ -204,7 +205,8 @@ const STRENGTH_WEIGHTS = {
   packageDefaults: 2,
   mandatoryAddOns: 2,
   // Proof & reach
-  portfolio: 12,
+  portfolio: 10,
+  voiceSample: 2,
   instagram: 6,
   // Policies
   policies: 6,
@@ -270,6 +272,7 @@ export function computeProfileStrength(
   score +=
     Math.min(snapshot.publicVideoCount / MIN_PORTFOLIO_VIDEOS, 1) *
     STRENGTH_WEIGHTS.portfolio;
+  if (snapshot.hasVoiceSample) score += STRENGTH_WEIGHTS.voiceSample;
   if (snapshot.instagramConnected) score += STRENGTH_WEIGHTS.instagram;
   if (snapshot.policiesAccepted) score += STRENGTH_WEIGHTS.policies;
   if (listed && options.hasIntroVideo) score += STRENGTH_WEIGHTS.introVideo;
@@ -286,6 +289,8 @@ export function computeProfileStrength(
   let hint = "Your profile is looking strong. Keep it fresh to stay on top.";
   if (snapshot.publicVideoCount < MIN_PORTFOLIO_VIDEOS)
     hint = "Add portfolio videos to appear in more searches.";
+  if (!snapshot.hasVoiceSample)
+    hint = "Record your voice sample so brands can hear you.";
   if (!snapshot.policiesAccepted)
     hint = "Accept the go-live policies to publish your profile.";
   if (
@@ -296,12 +301,9 @@ export function computeProfileStrength(
     hint = "Finish your Identity step — niches and categories.";
   if (!snapshot.instagramConnected)
     hint = "Connect Instagram so brands can verify your reach.";
-  if (!snapshot.hasPackage)
-    hint = "Set up a package so brands can book you.";
-  if (isBlank(snapshot.bio))
-    hint = "Add a short bio brands can connect with.";
-  if (!snapshot.hasPhoto)
-    hint = "Add a profile photo to build instant trust.";
+  if (!snapshot.hasPackage) hint = "Set up a package so brands can book you.";
+  if (isBlank(snapshot.bio)) hint = "Add a short bio brands can connect with.";
+  if (!snapshot.hasPhoto) hint = "Add a profile photo to build instant trust.";
   if (isBlank(snapshot.displayName))
     hint = "Start with your name so brands know you.";
   // A listed creator can earn right away, so unpaid earnings outrank polish.

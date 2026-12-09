@@ -62,13 +62,9 @@ export function CreatorGrowthBanner({ className }: { className?: string }) {
     >
       <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.35fr_0.65fr] lg:gap-8">
         <div className="min-w-0">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-gc-brand-soft px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.1em] text-gc-brand">
-            GoCollab · Creators
-          </span>
-
           <h2
             id="creator-growth-banner-heading"
-            className="mt-3 text-[clamp(1.25rem,2.2vw,1.6rem)] font-extrabold leading-[1.15] tracking-[-0.02em] text-gc-ink text-pretty"
+            className="text-[clamp(1.25rem,2.2vw,1.6rem)] font-extrabold leading-[1.15] tracking-[-0.02em] text-gc-ink text-pretty"
           >
             Not getting any orders yet?{" "}
             <span className="whitespace-nowrap text-gc-brand">

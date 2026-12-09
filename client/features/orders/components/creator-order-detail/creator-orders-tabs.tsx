@@ -19,6 +19,13 @@ import type { CreatorOrderListItem } from "../../api/get-creator-orders";
  * can only be asked for on something already delivered, so reading the tabs
  * left to right now follows the order rather than jumping back a step.
  *
+ * Product Shipped and Product Received are stages of their own rather than
+ * three statuses bundled under Brief Accepted. Both are real, server-persisted
+ * statuses with their own transitions, and on an order that needs a physical
+ * product they are the stretch a creator is actually waiting on — folded into
+ * Brief Accepted, "is the product here yet" was a question the list could not
+ * answer. Orders that need no shipment simply never enter either tab.
+ *
  * The `id`s are deliberately unchanged. They are the `?tab=` value in the URL
  * and the `data-tour` hook the onboarding tour targets, so renaming them would
  * break shared links and silently detach the tour.
@@ -33,7 +40,17 @@ export const TAB_DEFINITIONS = [
   {
     id: "active",
     label: "Brief Accepted",
-    statuses: ["BRIEF_ACCEPTED", "PRODUCT_SHIPPED", "PRODUCT_RECEIVED"],
+    statuses: ["BRIEF_ACCEPTED"],
+  },
+  {
+    id: "product-shipped",
+    label: "Product Shipped",
+    statuses: ["PRODUCT_SHIPPED"],
+  },
+  {
+    id: "product-received",
+    label: "Product Received",
+    statuses: ["PRODUCT_RECEIVED"],
   },
   {
     id: "delivered",

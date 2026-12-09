@@ -448,7 +448,7 @@ const CREATOR_ROUTES: TourRoute[] = [
           icon: "🎬",
           title: "Brief Accepted",
           content:
-            "Briefs you've accepted and are working on — from product receipt through content creation.",
+            "Briefs you've accepted. Orders needing a physical product then move through Product Shipped and Product Received.",
           selector: CREATOR_ORDERS_TAB.active,
           side: "bottom-left",
         },

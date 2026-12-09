@@ -35,7 +35,7 @@ const NAV = {
   brandWishlists: '[data-tour="nav-brand-wishlists"]',
   creatorOrders: '[data-tour="nav-creator-orders"]',
   creatorMessages: '[data-tour="nav-creator-messages"]',
-  creatorPortfolio: '[data-tour="nav-creator-portfolio"]',
+  creatorProfile: '[data-tour="nav-creator-profile"]',
 } as const;
 
 const CREATOR_ORDERS_TABS = '[data-tour="creator-orders-tabs"]';
@@ -392,10 +392,11 @@ const CREATOR_ROUTES: TourRoute[] = [
           side: "bottom",
         },
         {
-          icon: "🎬",
-          title: "Showcase your work",
-          content: "Build a portfolio that helps brands discover you.",
-          selector: NAV.creatorPortfolio,
+          icon: "🙋",
+          title: "Your profile",
+          content:
+            "Your public profile and portfolio — what brands see when they find you.",
+          selector: NAV.creatorProfile,
           side: "bottom",
         },
         {
@@ -518,70 +519,6 @@ const CREATOR_ROUTES: TourRoute[] = [
           side: "bottom",
           pointerPadding: 10,
           pointerRadius: 14,
-        },
-      ],
-    },
-  },
-  {
-    match: (p) => p.startsWith("/creator/portfolio/upload"),
-    definition: {
-      tour: "creator-portfolio-upload",
-      steps: [
-        {
-          icon: "⬆️",
-          title: "Add to your portfolio",
-          content:
-            "Upload media and add details to showcase this piece of work.",
-          selector: NAV.creatorPortfolio,
-          side: "bottom",
-        },
-      ],
-    },
-  },
-  {
-    match: (p) => p.startsWith("/creator/portfolio"),
-    definition: {
-      tour: "creator-portfolio-v2",
-      steps: [
-        {
-          icon: "🎬",
-          title: "Your portfolio",
-          content:
-            "Upload and organize your best work here so brands can see what you create.",
-          selector: '[data-tour="creator-portfolio-header"]',
-          side: "bottom-left",
-        },
-        {
-          icon: "➕",
-          title: "Add new work",
-          content:
-            "Upload videos and tag them by industry so the right brands can find you.",
-          selector: '[data-tour="creator-portfolio-upload"]',
-          side: "bottom-left",
-        },
-        {
-          icon: "⚡️",
-          title: "Boost your visibility",
-          content:
-            "Creators with 10+ portfolio pieces get more inbound orders. Use this card to see progress and add more work quickly.",
-          selector: '[data-tour="creator-portfolio-boost"]',
-          side: "left",
-        },
-        {
-          icon: "🗂️",
-          title: "Portfolio cards",
-          content:
-            "These are the videos brands will browse. Keep your best work at the top and tag each piece clearly.",
-          selector: '[data-tour="creator-portfolio-cards"]',
-          side: "top",
-        },
-        {
-          icon: "💡",
-          title: "Tips to get more orders",
-          content:
-            "Follow these quick tips to increase your chances of getting booked.",
-          selector: '[data-tour="creator-portfolio-tips"]',
-          side: "left",
         },
       ],
     },

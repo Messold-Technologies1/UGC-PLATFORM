@@ -45,7 +45,6 @@ const CREATOR_UNDER_REVIEW_PATH = "/creator/under-review";
 const CREATOR_NAV_GATED_HREFS = new Set([
   "/creator/orders",
   "/creator/messages",
-  "/creator/portfolio",
   // An unlisted creator has no audience — the brand feed filters them out —
   // so sending them to the under-review page beats letting them post into
   // nothing.
@@ -182,10 +181,10 @@ const roleConfigs: Record<string, NavItem[]> = {
       tourId: "nav-creator-messages",
     },
     {
-      href: "/creator/portfolio",
-      label: "Portfolio",
-      icon: Briefcase,
-      tourId: "nav-creator-portfolio",
+      href: "/creator/account",
+      label: "Profile",
+      icon: User,
+      tourId: "nav-creator-profile",
     },
     {
       href: "/creator/events",

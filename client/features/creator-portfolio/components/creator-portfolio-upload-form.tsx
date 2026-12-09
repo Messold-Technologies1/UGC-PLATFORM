@@ -2,9 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/dashboard/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,12 +17,10 @@ import {
 } from "../lib/upload-portfolio-video";
 import { convertHeicIfNeeded } from "@/lib/heic-to-web-image";
 export function CreatorPortfolioUploadForm({
-  isOverlay = false,
   adminMode = false,
   adminCreatorId,
   onSuccess,
 }: {
-  isOverlay?: boolean;
   adminMode?: boolean;
   adminCreatorId?: string;
   onSuccess?: () => void;
@@ -80,26 +76,7 @@ export function CreatorPortfolioUploadForm({
   }
 
   return (
-    <div className={isOverlay ? "space-y-4" : "space-y-8"}>
-      {!isOverlay && (
-        <>
-          <div>
-            <Link
-              href="/creator/portfolio"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <ArrowLeft className="size-4" aria-hidden />
-              Back to portfolio
-            </Link>
-          </div>
-
-          <PageHeader
-            title="Add portfolio video"
-            description="Upload a video and optional thumbnail."
-          />
-        </>
-      )}
-
+    <div className="space-y-4">
       <Card>
         <CardContent className="pt-6">
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">

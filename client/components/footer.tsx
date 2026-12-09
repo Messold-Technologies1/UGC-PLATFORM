@@ -128,6 +128,9 @@ export const Footer = memo(function Footer() {
               <li>
                 <FooterLink href="/contact">Contact Us</FooterLink>
               </li>
+              <li>
+                <FooterLink href="/blog">Blog</FooterLink>
+              </li>
             </ul>
             <p className="text-sm font-semibold text-foreground">{SITE_NAME}</p>
             <p className="mt-1 text-xs text-muted-foreground">

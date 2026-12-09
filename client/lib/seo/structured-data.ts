@@ -81,3 +81,69 @@ export function faqPageSchema(faqs: readonly FaqItem[]): JsonLdSchema {
     })),
   };
 }
+
+/**
+ * Article rich result for a blog post.
+ *
+ * `BlogPosting` rather than the broader `Article`: it is the type Google
+ * documents for a blog entry, and it inherits every field `Article` offers.
+ * `mainEntityOfPage` is what ties the markup to the canonical URL, so a copy
+ * of the post syndicated elsewhere still credits this page.
+ */
+export function blogPostingSchema(post: {
+  slug: string;
+  heading: string;
+  description: string;
+  image: string;
+  publishedAt: string;
+  updatedAt: string;
+}): JsonLdSchema {
+  const url = `${SITE_URL}/blog/${post.slug}`;
+  return {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.heading,
+    description: post.description,
+    image: `${SITE_URL}${post.image}`,
+    datePublished: post.publishedAt,
+    dateModified: post.updatedAt,
+    inLanguage: "en-IN",
+    mainEntityOfPage: { "@type": "WebPage", "@id": url },
+    url,
+    author: {
+      "@type": "Organization",
+      name: "Gocollab",
+      url: `${SITE_URL}/`,
+    },
+    publisher: {
+      "@type": "Organization",
+      name: "Gocollab",
+      url: `${SITE_URL}/`,
+      logo: {
+        "@type": "ImageObject",
+        url: `${SITE_URL}/brand-logo.png`,
+      },
+    },
+  };
+}
+
+/**
+ * Breadcrumb trail.
+ *
+ * `position` is 1-based and must run unbroken from the site root, which is why
+ * callers pass the whole trail rather than just the current page.
+ */
+export function breadcrumbSchema(
+  crumbs: readonly { name: string; path: string }[],
+): JsonLdSchema {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: crumbs.map((crumb, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: crumb.name,
+      item: `${SITE_URL}${crumb.path}`,
+    })),
+  };
+}

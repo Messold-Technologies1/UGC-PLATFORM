@@ -16,7 +16,13 @@ export default function AboutPage() {
             </div>
             <h1 className="font-heading mb-6 text-4xl md:text-[3.25rem] md:leading-[1.1] font-bold tracking-tight">
               Every brand has a story.{" "}
-              <span className="relative inline-block whitespace-nowrap">
+              {/*
+                `z-0` is load-bearing: it makes this span a stacking context so
+                the `-z-10` highlight below paints behind the words but still
+                in front of the page background. Without it the highlight is
+                painted behind that background and is never visible.
+              */}
+              <span className="relative z-0 inline-block whitespace-nowrap">
                 Every creator
                 <span className="absolute inset-x-0 bottom-[0.2em] -z-10 h-[0.3em] -rotate-1 rounded-sm bg-lime/85"></span>
               </span>{" "}

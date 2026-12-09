@@ -579,10 +579,10 @@ export function CreatorAccountProfileView({
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-bold">Top Portfolio</h3>
                 <Link
-                  href="/creator/portfolio"
+                  href="/creator/settings/profile?step=portfolio"
                   className="text-sm font-semibold text-primary transition-colors hover:underline"
                 >
-                  View All Portfolio
+                  Manage Portfolio
                 </Link>
               </div>
 

@@ -1,4 +1,3 @@
-import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { toast } from "sonner";
@@ -73,11 +72,8 @@ function getUploadErrorMessage(error: unknown): string {
   return "Something went wrong";
 }
 
-export function useCreatePortfolioVideoFlowMutation(options?: {
-  preventRedirect?: boolean;
-}) {
+export function useCreatePortfolioVideoFlowMutation() {
   const queryClient = useQueryClient();
-  const router = useRouter();
 
   return useMutation({
     mutationKey: ["creator-portfolio", "create-video-flow"],
@@ -156,9 +152,6 @@ export function useCreatePortfolioVideoFlowMutation(options?: {
       await queryClient.invalidateQueries({
         queryKey: portfolioMyVideosQueryKey,
       });
-      if (!options?.preventRedirect) {
-        router.push("/creator/portfolio");
-      }
     },
     onError: (error) => {
       toast.error("Upload failed", {

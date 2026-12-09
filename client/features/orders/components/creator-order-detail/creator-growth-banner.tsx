@@ -12,17 +12,6 @@ import { ArrowRight, Send, TrendingUp } from "lucide-react";
  * than holding the top of the viewport.
  */
 
-/**
- * The team's WhatsApp number in international format, digits only, no `+`,
- * no spaces — e.g. a Delhi mobile reads `9198XXXXXXXX`.
- *
- * Empty is the kill switch: the banner renders nothing at all, which is
- * deliberate. A "Connect with the GoCollab Team" button that opens WhatsApp
- * with no recipient is worse than no banner, and this way the feature cannot
- * ship half-wired.
- */
-export const GOCOLLAB_TEAM_WHATSAPP_NUMBER = "";
-
 /** Prefilled so the team can see which surface the creator came from. */
 const WHATSAPP_MESSAGE =
   "Hi GoCollab team, I'm not getting orders yet and would like help with a video script and ads.";
@@ -52,8 +41,24 @@ function Mark({
   );
 }
 
-export function CreatorGrowthBanner({ className }: { className?: string }) {
-  if (!GOCOLLAB_TEAM_WHATSAPP_NUMBER) return null;
+export function CreatorGrowthBanner({
+  whatsappNumber,
+  className,
+}: {
+  /**
+   * Digits only, already normalized by `env.gocollabTeamWhatsappNumber`. Comes
+   * down as a prop rather than being read here because this is a client
+   * component: reading it on the server is what makes the number changeable
+   * without a rebuild.
+   *
+   * Empty is the kill switch — the banner renders nothing at all, which is
+   * deliberate. A "Connect with the GoCollab Team" button that opens WhatsApp
+   * with no recipient is worse than no banner.
+   */
+  whatsappNumber: string;
+  className?: string;
+}) {
+  if (!whatsappNumber) return null;
 
   return (
     <section
@@ -79,7 +84,7 @@ export function CreatorGrowthBanner({ className }: { className?: string }) {
           </p>
 
           <Link
-            href={whatsappHref(GOCOLLAB_TEAM_WHATSAPP_NUMBER)}
+            href={whatsappHref(whatsappNumber)}
             target="_blank"
             rel="noopener noreferrer"
             className="mt-4 inline-flex items-center gap-2 rounded-full bg-gc-brand px-5 py-2.5 text-[13.5px] font-bold text-white transition-colors hover:bg-gc-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gc-brand"

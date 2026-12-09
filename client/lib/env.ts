@@ -8,6 +8,21 @@ function normalizeBaseUrl(url: string): string {
   return url.replace(/\/$/, "");
 }
 
+/**
+ * WhatsApp's wa.me links take digits only: country code first, no `+`, no
+ * spaces, no dashes. Normalizing here means whoever sets the env var can paste
+ * the number however they have it — "+91 98765 43210", "0091-98765-43210" —
+ * and the link still works.
+ *
+ * A leading `00` is the other way of writing `+`, so it is dropped too.
+ * Anything left that is not a plausible international number (7-15 digits, as
+ * E.164 allows) is treated as unset rather than shipped as a broken link.
+ */
+function normalizeWhatsappNumber(raw: string | undefined): string {
+  const digits = (raw ?? "").replace(/\D/g, "").replace(/^00/, "");
+  return digits.length >= 7 && digits.length <= 15 ? digits : "";
+}
+
 function normalizeCookieDomain(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
   if (!trimmed) return undefined;
@@ -82,6 +97,25 @@ export const env = {
    * to enable: it is compiled in at build time, not read on the instance.
    */
   clarityProjectId: process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim() || "",
+  /**
+   * WhatsApp number the creator growth banner's CTA opens a chat with.
+   *
+   * Read through a getter, and read server-side, so it is a RUNTIME value: set
+   * GOCOLLAB_TEAM_WHATSAPP_NUMBER in /etc/gocollab/client.env and restart the
+   * service — no rebuild. NEXT_PUBLIC_GOCOLLAB_TEAM_WHATSAPP_NUMBER is also
+   * accepted for local .env files, but that one is compiled in at build time
+   * like every other NEXT_PUBLIC_ var, so changing it needs a new build.
+   *
+   * Empty is the kill switch: the banner renders nothing. A "Connect with the
+   * GoCollab Team" button that opens WhatsApp with no recipient is worse than
+   * no banner.
+   */
+  get gocollabTeamWhatsappNumber(): string {
+    return normalizeWhatsappNumber(
+      process.env.GOCOLLAB_TEAM_WHATSAPP_NUMBER ??
+        process.env.NEXT_PUBLIC_GOCOLLAB_TEAM_WHATSAPP_NUMBER,
+    );
+  },
   get creatorOnboardingMode(): CreatorOnboardingMode {
     return readCreatorOnboardingMode();
   },

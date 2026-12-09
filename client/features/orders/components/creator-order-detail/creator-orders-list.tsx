@@ -47,7 +47,11 @@ import {
   isCreatorOrdersTab,
 } from "./creator-orders-tabs";
 
-function CreatorOrdersListInner() {
+function CreatorOrdersListInner({
+  growthBannerWhatsappNumber,
+}: {
+  growthBannerWhatsappNumber: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -119,7 +123,7 @@ function CreatorOrdersListInner() {
 
   return (
     <div className="w-full mx-auto space-y-8 pb-4 pt-4 lg:pt-5">
-      <CreatorGrowthBanner />
+      <CreatorGrowthBanner whatsappNumber={growthBannerWhatsappNumber} />
 
       <CreatorOrdersTabs
         activeTab={activeTab}
@@ -527,7 +531,16 @@ function CreatorOrdersListInner() {
   );
 }
 
-export function CreatorOrdersList() {
+export function CreatorOrdersList({
+  growthBannerWhatsappNumber,
+}: {
+  /**
+   * Read from the environment by the server component that renders this list,
+   * so the number can be changed with a restart instead of a rebuild. Empty
+   * hides the growth banner entirely.
+   */
+  growthBannerWhatsappNumber: string;
+}) {
   return (
     <Suspense
       fallback={
@@ -541,7 +554,9 @@ export function CreatorOrdersList() {
         </div>
       }
     >
-      <CreatorOrdersListInner />
+      <CreatorOrdersListInner
+        growthBannerWhatsappNumber={growthBannerWhatsappNumber}
+      />
     </Suspense>
   );
 }

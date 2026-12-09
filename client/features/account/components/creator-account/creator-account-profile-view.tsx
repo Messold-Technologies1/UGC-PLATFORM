@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, Fragment } from "react";
+import { useCallback, useState, Fragment } from "react";
+import { toast } from "sonner";
 import { AnimatePresence, motion, type Variants } from "framer-motion";
 import {
   CalendarDays,
   CheckCircle,
   ClipboardList,
+  Copy,
   ExternalLink,
+  LayoutTemplate,
   Video,
   Instagram,
   MessageSquareText,
@@ -50,7 +53,11 @@ import { PortfolioCard } from "./portfolio-card";
 import { DashboardPayoutDetails } from "./dashboard-payout-details";
 import { CreatorAvailabilityDialog } from "./creator-availability-dialog";
 import { CreatorReviewsCard } from "./creator-reviews-card";
-import { creatorPublicProfilePathForProfile } from "@/features/creators/lib/creator-public-profile-url";
+import {
+  creatorPublicProfileDisplayUrlForProfile,
+  creatorPublicProfilePathForProfile,
+  creatorPublicProfileUrlForProfile,
+} from "@/features/creators/lib/creator-public-profile-url";
 import { formatContentPreferenceLabel } from "@/features/creators/lib/format-content-preference-label";
 import { useCreatorUnavailabilityQuery } from "@/features/creators/hooks/use-creator-unavailability";
 
@@ -87,6 +94,21 @@ export function CreatorAccountProfileView({
   // approved, so only expose the preview once the profile is APPROVED.
   const isApproved = profile.approvalStatus === "APPROVED";
   const canPreviewPublicProfile = Boolean(publicProfilePath) && isApproved;
+  // The link the creator hands out. Only shown once it actually resolves for a
+  // visitor, for the same reason the preview is gated.
+  const publicProfileDisplayUrl =
+    creatorPublicProfileDisplayUrlForProfile(profile);
+
+  const handleCopyPublicProfileLink = useCallback(async () => {
+    const url = creatorPublicProfileUrlForProfile(profile);
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Profile link copied");
+    } catch {
+      toast.error("Could not copy link");
+    }
+  }, [profile]);
 
   let displayVideos: DisplayVideo[] = [...videos];
   if (profile.introVideoUrl) {
@@ -372,17 +394,17 @@ export function CreatorAccountProfileView({
                           className="w-full gap-2 sm:flex-1 xl:w-auto xl:flex-none"
                           asChild
                         >
-                          {/* Opens the full-page preview, where the creator can
-                              also switch the design, in a new tab. */}
+                          {/* The creator's live public page, exactly as a
+                              brand sees it. Picking a template is a separate
+                              action, in the profile-link card. */}
                           <Link
-                            href="/creator/public-page-design"
+                            href={publicProfilePath ?? "#"}
                             target="_blank"
                             rel="noopener noreferrer"
                             data-tour="creator-profile-preview"
                           >
-                            <Pencil className="size-3.5" />
-                            Preview Public Profile
-                            <ExternalLink className="size-3.5 opacity-60" />
+                            <ExternalLink className="size-3.5" />
+                            View Public Profile
                           </Link>
                         </Button>
                       ) : (
@@ -403,9 +425,8 @@ export function CreatorAccountProfileView({
                                   aria-disabled
                                   className="pointer-events-none w-full gap-2 opacity-50"
                                 >
-                                  <Pencil className="size-3.5" />
-                                  Preview Public Profile
-                                  <ExternalLink className="size-3.5 opacity-60" />
+                                  <ExternalLink className="size-3.5" />
+                                  View Public Profile
                                 </Button>
                               </span>
                             </TooltipTrigger>
@@ -636,6 +657,69 @@ export function CreatorAccountProfileView({
           variants={staggerContainer}
           aria-label="Profile sidebar"
         >
+          {/*
+            First in the sidebar on purpose: handing this link out is the one
+            thing on this page that brings the creator more work, so it sits
+            above the package and the socials rather than under them.
+          */}
+          <motion.section
+            variants={fadeInUp}
+            className="rounded-lg border border-border bg-card p-5 shadow-sm"
+            aria-label="Your profile link"
+            data-tour="creator-profile-link"
+          >
+            <h3 className="text-base font-bold">Your profile link</h3>
+            <p className="mt-1 text-xs leading-[1.5] text-muted-foreground">
+              Put this in your Instagram bio. Brands who find you there can see
+              your work and rates straight away — and send you more
+              opportunities.
+            </p>
+
+            <div className="mt-4 flex items-center gap-2">
+              <div className="min-w-0 flex-1 truncate rounded-lg border border-border/50 bg-muted px-3 py-2 text-xs font-medium text-primary">
+                {publicProfileDisplayUrl ?? "Link coming once you're approved"}
+              </div>
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    {/* Wrapping span keeps the tooltip reachable while the
+                        button itself is disabled. */}
+                    <span tabIndex={canPreviewPublicProfile ? undefined : 0}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-9 shrink-0 border-primary/20 bg-primary/5 text-primary hover:bg-primary/10 hover:text-primary disabled:pointer-events-none"
+                        onClick={() => void handleCopyPublicProfileLink()}
+                        disabled={!canPreviewPublicProfile}
+                        aria-label="Copy profile link"
+                      >
+                        <Copy className="size-4" />
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  {!canPreviewPublicProfile && (
+                    <TooltipContent>
+                      Available once your profile is approved
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              </TooltipProvider>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3 w-full gap-2"
+              asChild
+            >
+              <Link href="/creator/public-page-design">
+                <LayoutTemplate className="size-3.5" />
+                Choose template
+              </Link>
+            </Button>
+          </motion.section>
+
           <motion.section
             variants={fadeInUp}
             className="rounded-lg border border-border bg-card p-5 shadow-sm"

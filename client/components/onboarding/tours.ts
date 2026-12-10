@@ -43,6 +43,8 @@ const CREATOR_ORDERS_TAB = {
   all: '[data-tour="creator-orders-tab-all"]',
   new: '[data-tour="creator-orders-tab-new"]',
   active: '[data-tour="creator-orders-tab-active"]',
+  productShipped: '[data-tour="creator-orders-tab-product-shipped"]',
+  productReceived: '[data-tour="creator-orders-tab-product-received"]',
   revisions: '[data-tour="creator-orders-tab-revisions"]',
   delivered: '[data-tour="creator-orders-tab-delivered"]',
   completed: '[data-tour="creator-orders-tab-completed"]',
@@ -449,8 +451,24 @@ const CREATOR_ROUTES: TourRoute[] = [
           icon: "🎬",
           title: "Brief Accepted",
           content:
-            "Briefs you've accepted. Orders needing a physical product then move through Product Shipped and Product Received.",
+            "Briefs you've said yes to. If a product is coming, this is where the order waits for the brand to send it.",
           selector: CREATOR_ORDERS_TAB.active,
+          side: "bottom-left",
+        },
+        {
+          icon: "📦",
+          title: "Product Shipped",
+          content:
+            "The brand has dispatched the product. Confirm it when it arrives — that is what starts your delivery clock.",
+          selector: CREATOR_ORDERS_TAB.productShipped,
+          side: "bottom-left",
+        },
+        {
+          icon: "📬",
+          title: "Product Received",
+          content:
+            "You have the product and the clock is running. Film, then upload here.",
+          selector: CREATOR_ORDERS_TAB.productReceived,
           side: "bottom-left",
         },
         {

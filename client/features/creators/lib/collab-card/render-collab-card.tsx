@@ -32,6 +32,19 @@ const LIME_SOFT = "#ddff8f";
 const DEEP_PINK = "#B3123F";
 const PINK = "#ff5da2";
 
+/**
+ * The headline reads as a credential, not a pitch.
+ *
+ * The card is only ever generated for an APPROVED creator, and the rest of it
+ * already does the selling — an OPEN FOR COLLABS pill, the orders-delivered
+ * and rating chips, a BOOK ME ON footer. What it lacked was a reason for the
+ * creator to want to post it. Getting onto GoCollab is something they passed,
+ * so the headline says that, and the card becomes theirs to be proud of
+ * rather than an advert they are asked to hand out.
+ */
+const HEADLINE_TOP = "Officially a";
+const HEADLINE_BOTTOM = "GoCollab Creator.";
+
 export const COLLAB_CARD_WIDTH = 1080;
 export const COLLAB_CARD_HEIGHT = 1350;
 
@@ -324,7 +337,7 @@ export async function renderCollabCard(data: CollabCardData) {
               lineHeight: 1.05,
             }}
           >
-            Let&rsquo;s make something
+            {HEADLINE_TOP}
           </div>
           <div
             style={{
@@ -336,7 +349,7 @@ export async function renderCollabCard(data: CollabCardData) {
               lineHeight: 1.05,
             }}
           >
-            brands remember.
+            {HEADLINE_BOTTOM}
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, Fragment } from "react";
+import { useCallback, useMemo, useState, Fragment } from "react";
 import { toast } from "sonner";
 import { AnimatePresence, motion, type Variants } from "framer-motion";
 import {
@@ -60,11 +60,14 @@ import {
   creatorPublicProfilePathForProfile,
   creatorPublicProfileUrlForProfile,
 } from "@/features/creators/lib/creator-public-profile-url";
+import {
+  COLLAB_CARD_TOKEN_PARAM,
+  collabCardCacheToken,
+  collabCardDataFromProfile,
+} from "@/features/creators/lib/collab-card/collab-card-data";
 import { formatContentPreferenceLabel } from "@/features/creators/lib/format-content-preference-label";
 import { useCreatorUnavailabilityQuery } from "@/features/creators/hooks/use-creator-unavailability";
 
-/** Inline preview; short-cached server side. */
-const COLLAB_CARD_PREVIEW_SRC = "/api/creator/collab-card";
 /** Same image, served as a download and never cached. */
 const COLLAB_CARD_DOWNLOAD_SRC = "/api/creator/collab-card?download=1";
 
@@ -105,6 +108,15 @@ export function CreatorAccountProfileView({
   // visitor, for the same reason the preview is gated.
   const publicProfileDisplayUrl =
     creatorPublicProfileDisplayUrlForProfile(profile);
+  // Key the preview on the card's own contents so the browser can hold on to
+  // it indefinitely: a new photo, a delivered order or a fresh review changes
+  // the token, and with it the URL, so the update is immediate rather than
+  // waiting out a cache.
+  const collabCardPreviewSrc = useMemo(() => {
+    const data = collabCardDataFromProfile(profile);
+    if (!data) return null;
+    return `/api/creator/collab-card?${COLLAB_CARD_TOKEN_PARAM}=${collabCardCacheToken(data)}`;
+  }, [profile]);
 
   const handleCopyPublicProfileLink = useCallback(async () => {
     const url = creatorPublicProfileUrlForProfile(profile);
@@ -803,7 +815,7 @@ export function CreatorAccountProfileView({
                       would re-optimize an image that is already exactly the
                       size it is drawn at. */}
                   <img
-                    src={COLLAB_CARD_PREVIEW_SRC}
+                    src={collabCardPreviewSrc ?? undefined}
                     alt="Your collab card"
                     width={1080}
                     height={1350}

@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 
 import {
-  renderCollabCard,
-  type CollabCardData,
-} from "@/features/creators/lib/collab-card/render-collab-card";
-import { creatorPublicProfileDisplayUrlForProfile } from "@/features/creators/lib/creator-public-profile-url";
+  COLLAB_CARD_TOKEN_PARAM,
+  collabCardCacheToken,
+  collabCardDataFromProfile,
+} from "@/features/creators/lib/collab-card/collab-card-data";
+import { renderCollabCard } from "@/features/creators/lib/collab-card/render-collab-card";
 import type { CreatorProfileItemApi } from "@/features/creators/api/types";
 import { ENDPOINTS } from "@/lib/endpoints";
 import { env } from "@/lib/env";
@@ -39,8 +40,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Profile unavailable" }, { status: 502 });
   }
 
-  const profileUrl = creatorPublicProfileDisplayUrlForProfile(profile);
-  if (!profileUrl) {
+  const data = collabCardDataFromProfile(profile);
+  if (!data) {
     // No public slug yet means no link to put on the card, and a card whose
     // whole point is the link is worth nothing without one.
     return NextResponse.json(
@@ -49,30 +50,12 @@ export async function GET(request: Request) {
     );
   }
 
-  const niche = profile.facetSelections
-    ?.filter((facet) => facet.dimension === "CONTENT_CATEGORY")
-    .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))[0]?.label;
-
-  // The API sends avgRating as a decimal string, not a number.
-  const rating = profile.avgRating ? Number(profile.avgRating) : null;
-
-  const data: CollabCardData = {
-    name: profile.displayName,
-    profileUrl,
-    photoUrl: profile.profileImageUrl,
-    completedOrders: profile.completedOrders,
-    rating: Number.isFinite(rating) ? rating : null,
-    reviewCount: profile.reviewCount,
-    city: profile.city,
-    languages: (profile.profileLanguages ?? []).map((item) => item.label),
-    niche,
-  };
-
+  const params = new URL(request.url).searchParams;
   const image = await renderCollabCard(data);
 
   const headers = new Headers(image.headers);
 
-  if (new URL(request.url).searchParams.has("download")) {
+  if (params.has("download")) {
     // The file the creator keeps. Never cached: someone who changes their
     // photo and downloads again must not be handed yesterday's card.
     headers.set("cache-control", "no-store");
@@ -80,11 +63,23 @@ export async function GET(request: Request) {
       "content-disposition",
       'attachment; filename="gocollab-collab-card.png"',
     );
+  } else if (
+    params.get(COLLAB_CARD_TOKEN_PARAM) === collabCardCacheToken(data)
+  ) {
+    // The inline preview, requested at the URL for exactly this card. Drawing
+    // it is Satori plus a photo re-encode, and the result cannot change while
+    // the token holds — anything that would change it changes the token, and
+    // with it the URL. So cache it for as long as a browser will: a creator
+    // who has already seen their card never pays to draw it again, and an
+    // edit still shows up on the next page load rather than when a timer
+    // happens to run out. Stays `private`: the card carries a name and a face,
+    // and the response is tied to the session that asked for it.
+    headers.set("cache-control", "private, max-age=31536000, immutable");
   } else {
-    // The inline preview. Rendering is Satori plus a photo re-encode, so a
-    // short private cache keeps moving around the dashboard from paying for
-    // it on every visit; it is still short enough that an edit shows up.
-    headers.set("cache-control", "private, max-age=300");
+    // No token, or one from a card that has since changed. The URL says
+    // nothing about what is behind it, so it only gets a cache long enough to
+    // absorb a double render — the page will ask again under the right token.
+    headers.set("cache-control", "private, max-age=60");
   }
 
   return new Response(image.body, { status: image.status, headers });

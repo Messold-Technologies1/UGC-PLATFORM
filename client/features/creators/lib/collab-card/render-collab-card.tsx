@@ -147,8 +147,8 @@ function Chip({
         border: `3px solid ${INK}`,
         borderRadius: 999,
         boxShadow: `4px 4px 0 ${INK}`,
-        padding: "12px 24px",
-        fontSize: 28,
+        padding: "12px 22px",
+        fontSize: 26,
         fontWeight: 700,
         color: INK,
       }}
@@ -175,7 +175,13 @@ export async function renderCollabCard(data: CollabCardData) {
 
   const wordmarkSrc = `data:image/png;base64,${wordmark.toString("base64")}`;
 
+  /*
+   * Niche leads, always: it is the one thing every profile has and the first
+   * thing a brand reads. It used to sit under the name in the nameplate, which
+   * printed it twice on a new creator's card.
+   */
   const chips: { key: string; label: string; star?: boolean }[] = [];
+  if (data.niche) chips.push({ key: "niche", label: data.niche });
   if (data.completedOrders && data.completedOrders > 0) {
     chips.push({
       key: "orders",
@@ -191,15 +197,14 @@ export async function renderCollabCard(data: CollabCardData) {
   }
 
   /*
-   * Track record first — but a creator who just joined has neither orders nor
-   * reviews, and they are exactly who needs this card most. Rather than print
-   * "0 orders" or leave a hole in the layout, fall back to what every profile
-   * has from signup: niche, languages, city. The row keeps its shape on day
-   * one, and a brand still learns the three things it filters on.
+   * A creator who just joined has neither orders nor reviews, and they are
+   * exactly who needs this card most. Rather than print "0 orders" or leave a
+   * hole in the row, fall back to the rest of what every profile has from
+   * signup: languages and city. Three chips either way, so the card is the
+   * same shape on day one as it is after fifty orders.
    */
-  if (chips.length === 0) {
+  if (chips.length < 2) {
     const languages = (data.languages ?? []).filter(Boolean).slice(0, 2);
-    if (data.niche) chips.push({ key: "niche", label: data.niche });
     if (languages.length > 0) {
       chips.push({ key: "languages", label: languages.join(" · ") });
     }
@@ -434,19 +439,6 @@ export async function renderCollabCard(data: CollabCardData) {
             >
               {data.name}
             </div>
-            {data.niche ? (
-              <div
-                style={{
-                  display: "flex",
-                  fontSize: 27,
-                  fontWeight: 700,
-                  color: DEEP_PINK,
-                  marginTop: 2,
-                }}
-              >
-                {data.niche} creator
-              </div>
-            ) : null}
           </div>
         </div>
 

@@ -8,12 +8,14 @@ import {
   CheckCircle,
   ClipboardList,
   Copy,
+  Download,
   ExternalLink,
   LayoutTemplate,
   Video,
   Instagram,
   MessageSquareText,
   Pencil,
+  Share2,
   ShoppingBag,
   Star,
   Wallet,
@@ -61,6 +63,11 @@ import {
 import { formatContentPreferenceLabel } from "@/features/creators/lib/format-content-preference-label";
 import { useCreatorUnavailabilityQuery } from "@/features/creators/hooks/use-creator-unavailability";
 
+/** Inline preview; short-cached server side. */
+const COLLAB_CARD_PREVIEW_SRC = "/api/creator/collab-card";
+/** Same image, served as a download and never cached. */
+const COLLAB_CARD_DOWNLOAD_SRC = "/api/creator/collab-card?download=1";
+
 const staggerContainer: Variants = {
   hidden: { opacity: 0 },
   visible: {
@@ -107,6 +114,57 @@ export function CreatorAccountProfileView({
       toast.success("Profile link copied");
     } catch {
       toast.error("Could not copy link");
+    }
+  }, [profile]);
+
+  const [isSharingCollabCard, setIsSharingCollabCard] = useState(false);
+
+  /**
+   * Share the card as a file through the OS share sheet, which is what puts it
+   * straight into Instagram or WhatsApp. Where that is not available — most
+   * desktop browsers — fall back to WhatsApp with the link.
+   */
+  const handleShareCollabCard = useCallback(async () => {
+    const url = creatorPublicProfileUrlForProfile(profile);
+    if (!url) return;
+
+    const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
+      `Collab with me on GoCollab — ${url}`,
+    )}`;
+
+    // Decided before any await: a window.open that follows one is a popup the
+    // browser will block.
+    if (typeof navigator.canShare !== "function") {
+      window.open(whatsappHref, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    setIsSharingCollabCard(true);
+    try {
+      const res = await fetch(COLLAB_CARD_DOWNLOAD_SRC);
+      if (!res.ok) throw new Error(`Card request failed: ${res.status}`);
+      const file = new File([await res.blob()], "gocollab-collab-card.png", {
+        type: "image/png",
+      });
+
+      if (!navigator.canShare({ files: [file] })) {
+        toast.error(
+          "Sharing images isn't supported here — download it instead",
+        );
+        return;
+      }
+
+      await navigator.share({
+        files: [file],
+        text: `Collab with me on GoCollab — ${url}`,
+      });
+    } catch (error) {
+      // Dismissing the share sheet rejects with AbortError. That is the
+      // creator changing their mind, not a failure to report.
+      if ((error as Error)?.name === "AbortError") return;
+      toast.error("Could not share your card — try downloading it");
+    } finally {
+      setIsSharingCollabCard(false);
     }
   }, [profile]);
 
@@ -718,6 +776,66 @@ export function CreatorAccountProfileView({
                 Choose template
               </Link>
             </Button>
+          </motion.section>
+
+          {/*
+            Sits right under the link card: the card is the link, dressed up
+            for a feed. Gated on the same approval, because it carries that
+            link and the public page 404s for visitors until then.
+          */}
+          <motion.section
+            variants={fadeInUp}
+            className="rounded-lg border border-border bg-card p-5 shadow-sm"
+            aria-label="Collab card"
+            data-tour="creator-collab-card"
+          >
+            <h3 className="text-base font-bold">Collab card</h3>
+            <p className="mt-1 text-xs leading-[1.5] text-muted-foreground">
+              A ready-made post with your photo, your work and your link on it.
+              Put it on your Instagram story or send it to a brand on WhatsApp.
+            </p>
+
+            {canPreviewPublicProfile ? (
+              <>
+                <div className="mt-4 overflow-hidden rounded-lg border border-border/60 bg-muted">
+                  {/* eslint-disable-next-line @next/next/no-img-element --
+                      a server-rendered PNG at a fixed aspect ratio; next/image
+                      would re-optimize an image that is already exactly the
+                      size it is drawn at. */}
+                  <img
+                    src={COLLAB_CARD_PREVIEW_SRC}
+                    alt="Your collab card"
+                    width={1080}
+                    height={1350}
+                    loading="lazy"
+                    className="block w-full"
+                  />
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <Button variant="outline" size="sm" className="gap-2" asChild>
+                    <a href={COLLAB_CARD_DOWNLOAD_SRC} download>
+                      <Download className="size-3.5" />
+                      Download
+                    </a>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => void handleShareCollabCard()}
+                    disabled={isSharingCollabCard}
+                  >
+                    <Share2 className="size-3.5" />
+                    {isSharingCollabCard ? "Preparing…" : "Share"}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="mt-4 rounded-lg border border-dashed border-border/70 bg-muted/50 px-3 py-4 text-center text-xs text-muted-foreground">
+                Your card is ready once your profile is approved.
+              </p>
+            )}
           </motion.section>
 
           <motion.section

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { ImageResponse } from "next/og";
 import sharp from "sharp";
@@ -62,12 +62,22 @@ export type CollabCardData = {
 };
 
 /**
- * Read with `fs`, not `fetch`: a `file:` URL is not something undici will
- * fetch. The `new URL(..., import.meta.url)` form is still what tells the
- * bundler to trace these files into the standalone output.
+ * Where the font and logo files sit, relative to the project root.
+ *
+ * Resolved against `process.cwd()` rather than `import.meta.url`, which points
+ * at the compiled chunk in `.next/server/chunks` and so finds nothing once the
+ * app is built. Nothing imports these files as modules either, so tracing
+ * cannot infer them: `outputFileTracingIncludes` in next.config.ts copies them
+ * into the standalone release at this same path, and must be kept in step
+ * with it.
+ *
+ * `cwd` is the release root in production (pm2 runs server.js there) and the
+ * project root under `next dev` and `next start`, so one path covers all three.
  */
-async function loadAsset(path: string): Promise<Buffer> {
-  return readFile(fileURLToPath(new URL(path, import.meta.url)));
+const ASSET_DIR = "features/creators/lib/collab-card";
+
+async function loadAsset(name: string): Promise<Buffer> {
+  return readFile(join(process.cwd(), ASSET_DIR, name));
 }
 
 /**
@@ -166,10 +176,10 @@ function Chip({
 export async function renderCollabCard(data: CollabCardData) {
   const [satoshi400, satoshi700, satoshi900, wordmark, photo] =
     await Promise.all([
-      loadAsset("./fonts/Satoshi-400.ttf"),
-      loadAsset("./fonts/Satoshi-700.ttf"),
-      loadAsset("./fonts/Satoshi-900.ttf"),
-      loadAsset("./brand-logo-wordmark.png"),
+      loadAsset("fonts/Satoshi-400.ttf"),
+      loadAsset("fonts/Satoshi-700.ttf"),
+      loadAsset("fonts/Satoshi-900.ttf"),
+      loadAsset("brand-logo-wordmark.png"),
       loadPhoto(data.photoUrl),
     ]);
 

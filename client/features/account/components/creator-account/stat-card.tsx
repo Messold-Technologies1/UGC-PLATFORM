@@ -19,7 +19,7 @@ export function StatCard({ stat }: { stat: StatItem }) {
   return (
     <motion.div
       whileHover={{ y: -2, transition: { duration: 0.2 } }}
-      className="group flex items-start gap-3 p-4 transition-colors bg-card sm:gap-4 sm:p-6"
+      className="group flex items-start gap-3 p-4 transition-colors sm:gap-4 sm:p-6"
     >
       <div
         className={cn(
@@ -32,8 +32,12 @@ export function StatCard({ stat }: { stat: StatItem }) {
         {stat.icon}
       </div>
       <div className="flex flex-col">
-        <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
-        <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground">{stat.value}</p>
+        <p className="text-sm font-medium text-muted-foreground">
+          {stat.label}
+        </p>
+        <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground">
+          {stat.value}
+        </p>
         {stat.linkUrl ? (
           <Link
             href={stat.linkUrl}

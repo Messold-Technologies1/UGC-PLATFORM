@@ -26,9 +26,42 @@ Add `{...CLARITY_MASK}` to any new element that renders user PII.
 
 | Variable | Where | Purpose |
 |---|---|---|
-| `NEXT_PUBLIC_CLARITY_PROJECT_ID` | client | Clarity project ID (e.g. `xk7yl8ttic`). Empty = Clarity disabled. |
+| `NEXT_PUBLIC_CLARITY_PROJECT_ID` | client, **build time** | Clarity project ID, 10 characters. Empty = Clarity disabled. |
 
-Set it in your hosting/deployment env config (Vercel project settings, `.env.local`, etc.). It is a public value by design (it ships to the browser), but it lives in env config rather than being hardcoded so it can be swapped or disabled per environment.
+Set in `client/.env.production`, which `deploy-client.yml` sources into the build. For local work use `client/.env.local` (gitignored).
+
+### It is read at BUILD time, not at runtime
+
+This one catches people on a self-hosted box. `next build` replaces
+`process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID` with a string literal inside the
+client bundle:
+
+```js
+clarityProjectId:"xxxxxxxxxx".trim()||""
+```
+
+`ClarityInit` runs in the browser, from that bundle. There is no `process.env`
+lookup left for anything to answer, so putting the variable in
+`/etc/gocollab/client.env`, in the pm2 config or in the instance's shell has
+**no effect whatsoever**. `deploy-client.sh` says the same in a comment above
+its `source` line.
+
+The env file on the instance is for server-side values — `API_URL` and the
+like, which survive the build as a real `process.env` read and are resolved
+when the process starts.
+
+Changing the Clarity id means a **rebuild and redeploy**, not a restart.
+
+(One subtlety, in case it ever matters: a `NEXT_PUBLIC_` variable read from a
+*server* component does keep a runtime lookup in the server build. That value
+still never reaches the browser unless something passes it down as a prop, and
+Clarity does not — it initialises client-side.)
+
+### It is not a secret
+
+The id is compiled into the bundle, so anyone who views source on the site can
+read it. Keeping it out of this repo would not change that; a client-side
+analytics tag is handed to the client by definition.
 
 ## Removal
 

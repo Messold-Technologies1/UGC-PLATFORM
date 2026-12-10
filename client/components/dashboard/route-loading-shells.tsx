@@ -55,27 +55,6 @@ export function CreatorsBrowserLoadingShell() {
   );
 }
 
-export function PortfolioLoadingShell() {
-  return (
-    <div className="space-y-8">
-      <DashboardPageHeaderSkeleton />
-      <div>
-        <Skeleton className="h-9 w-28 rounded-lg" />
-      </div>
-      <div className="grid justify-items-center gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {Array.from({ length: 8 }, (_, i) => (
-          <div
-            key={i}
-            className="w-full max-w-75 overflow-hidden rounded-2xl border border-border bg-card"
-          >
-            <Skeleton className="h-105 w-full rounded-none sm:h-115" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function AccountProfileLoadingShell() {
   return (
     <div className="space-y-8">

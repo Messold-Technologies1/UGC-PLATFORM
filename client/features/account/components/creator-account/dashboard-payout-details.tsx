@@ -46,7 +46,10 @@ const payoutSchema = z.discriminatedUnion("method", [
     accountNumber: z
       .string()
       .trim()
-      .regex(ACCOUNT_NUMBER_REGEX, "Account number must be between 9 and 18 digits"),
+      .regex(
+        ACCOUNT_NUMBER_REGEX,
+        "Account number must be between 9 and 18 digits",
+      ),
     ifsc: z
       .string()
       .trim()
@@ -120,14 +123,12 @@ export function DashboardPayoutDetails() {
   return (
     <div
       id="payment-details"
-      className="rounded-lg border border-border bg-card p-5 shadow-sm"
+      className="overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
       {...CLARITY_MASK}
     >
       <div className="flex flex-col">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-foreground">
-            Payout Details
-          </h3>
+        <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gradient-to-br from-primary/10 via-primary/5 to-primary/[0.02] px-5 py-3.5">
+          <h3 className="text-sm font-bold text-gc-ink">Payout Details</h3>
           <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>
               <button className="text-sm font-semibold text-primary transition-colors hover:underline">
@@ -139,8 +140,8 @@ export function DashboardPayoutDetails() {
                 <DialogTitle>Update Payment Details</DialogTitle>
                 <DialogDescription>
                   Provide new payment details below. For your security, current
-                  details are masked. Submitting new details will override the old
-                  ones securely.
+                  details are masked. Submitting new details will override the
+                  old ones securely.
                 </DialogDescription>
               </DialogHeader>
 
@@ -198,7 +199,9 @@ export function DashboardPayoutDetails() {
                           variant="ghost"
                           size="sm"
                           className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent text-muted-foreground hover:text-foreground"
-                          onClick={() => setShowAccountNumber(!showAccountNumber)}
+                          onClick={() =>
+                            setShowAccountNumber(!showAccountNumber)
+                          }
                           aria-label={
                             showAccountNumber
                               ? "Hide account number"
@@ -279,7 +282,10 @@ export function DashboardPayoutDetails() {
                     </Button>
                     <Button type="submit" disabled={mutation.isPending}>
                       {mutation.isPending && (
-                        <Spinner className="mr-2 size-4 opacity-70" aria-hidden />
+                        <Spinner
+                          className="mr-2 size-4 opacity-70"
+                          aria-hidden
+                        />
                       )}
                       Save securely
                     </Button>
@@ -289,12 +295,12 @@ export function DashboardPayoutDetails() {
             </DialogContent>
           </Dialog>
         </div>
-        
+
         {/* <p className="mt-1.5 text-sm text-muted-foreground">
           Update your Bank Details or UPI ID for payouts.
         </p> */}
 
-        <div className="mt-4 flex flex-col overflow-hidden rounded-xl border border-border/70 bg-background/40 divide-y divide-border/50">
+        <div className="m-5 flex flex-col overflow-hidden rounded-gc-md border border-gc-line bg-gc-surface/50 divide-y divide-gc-line">
           <div className="flex items-start gap-3 p-3.5">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
               <Building2 className="size-4" />
@@ -313,22 +319,30 @@ export function DashboardPayoutDetails() {
               {payoutDetails.hasBankDetails ? (
                 <div className="text-xs text-muted-foreground space-y-0.5 pt-1">
                   <p>
-                    <span className="font-medium mr-1 text-foreground">Bank Name:</span>
+                    <span className="font-medium mr-1 text-foreground">
+                      Bank Name:
+                    </span>
                     {payoutDetails.accountHolderName}
                   </p>
                   <p>
-                    <span className="font-medium mr-1 text-foreground">A/c:</span>
+                    <span className="font-medium mr-1 text-foreground">
+                      A/c:
+                    </span>
                     XXXX {payoutDetails.accountNumberLast4}
                   </p>
                   {payoutDetails.ifsc && (
                     <p>
-                      <span className="font-medium mr-1 text-foreground">IFSC:</span>
+                      <span className="font-medium mr-1 text-foreground">
+                        IFSC:
+                      </span>
                       {payoutDetails.ifsc}
                     </p>
                   )}
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground pt-0.5">Not configured</p>
+                <p className="text-xs text-muted-foreground pt-0.5">
+                  Not configured
+                </p>
               )}
             </div>
           </div>
@@ -353,7 +367,9 @@ export function DashboardPayoutDetails() {
                   {payoutDetails.upiMasked}
                 </p>
               ) : (
-                <p className="text-xs text-muted-foreground pt-0.5">Not configured</p>
+                <p className="text-xs text-muted-foreground pt-0.5">
+                  Not configured
+                </p>
               )}
             </div>
           </div>

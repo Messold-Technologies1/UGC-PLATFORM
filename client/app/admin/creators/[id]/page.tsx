@@ -84,7 +84,6 @@ export default function AdminCreatorEditPage() {
           <DialogContent className="max-h-[90vh] w-[70vw] max-w-[70vw] overflow-y-auto sm:max-w-[70vw]">
             <DialogTitle className="sr-only">Add Portfolio Video</DialogTitle>
             <CreatorPortfolioUploadForm
-              isOverlay
               adminMode
               adminCreatorId={profile.id}
               onSuccess={() => setIsUploadOverlayOpen(false)}

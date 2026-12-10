@@ -333,9 +333,7 @@ export function CreatorProfileWizard({
     staleTime: 2 * 60_000,
   });
   const portfolioQuery = adminMode ? adminPortfolioQuery : myPortfolioQuery;
-  const createPortfolioMutation = useCreatePortfolioVideoFlowMutation({
-    preventRedirect: true,
-  });
+  const createPortfolioMutation = useCreatePortfolioVideoFlowMutation();
   const replacePortfolioMutation = useReplacePortfolioVideoFlowMutation();
   const deletePortfolioMutation = useDeletePortfolioVideoMutation();
   const retryMirrorMutation = useRetryPortfolioMirrorMutation(

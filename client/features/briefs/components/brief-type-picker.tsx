@@ -16,13 +16,18 @@ export function BriefTypePicker({ value, onChange }: BriefTypePickerProps) {
   const selected = BRIEF_TYPE_COPY[value];
 
   return (
-    <div className="mb-[22px]">
+    <div className="@container mb-[22px]">
       <p className="mb-3.5 text-sm font-semibold text-zinc-700 dark:text-zinc-300">
         What would you like the creator to promote?
       </p>
 
+      {/* Measured against this block, not the viewport. The picker sits in the
+          brief form's column, which is a fraction of the window — a `sm:`
+          (viewport) rule put the two cards side by side in a ~330px column,
+          where the artwork overlapped the heading and the blurb broke to one
+          word a line. */}
       <div
-        className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2"
+        className="mb-3 grid grid-cols-1 gap-3 @min-[440px]:grid-cols-2"
         role="radiogroup"
       >
         <button

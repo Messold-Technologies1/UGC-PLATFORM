@@ -443,7 +443,9 @@
   color: var(--foreground);
 }
 
-@media (max-width: 767px) {
+/* Matches the page switching to two columns at 1024px: below that the saved
+   briefs live in the drawer, so the form keeps the whole line. */
+@media (max-width: 1023px) {
   .rightPanel {
     display: none;
   }

@@ -45,7 +45,6 @@ const CREATOR_UNDER_REVIEW_PATH = "/creator/under-review";
 const CREATOR_NAV_GATED_HREFS = new Set([
   "/creator/orders",
   "/creator/messages",
-  "/creator/portfolio",
   // An unlisted creator has no audience — the brand feed filters them out —
   // so sending them to the under-review page beats letting them post into
   // nothing.
@@ -182,10 +181,10 @@ const roleConfigs: Record<string, NavItem[]> = {
       tourId: "nav-creator-messages",
     },
     {
-      href: "/creator/portfolio",
-      label: "Portfolio",
-      icon: Briefcase,
-      tourId: "nav-creator-portfolio",
+      href: "/creator/account",
+      label: "Profile",
+      icon: User,
+      tourId: "nav-creator-profile",
     },
     {
       href: "/creator/events",
@@ -364,9 +363,30 @@ export function Navbar({ className }: { className?: string } = {}) {
     item.href && item.href === creditsHref && creditsBalance
       ? `${item.label} (${formatCredits(creditsBalance.availablePaise)})`
       : item.label;
-  // Admin carries the most destinations of any role (nine, against four or
-  // five elsewhere), so the pill that fits the others squeezes its labels.
+  // Admin carries the most destinations of any role (nine, against eight for
+  // brand and agency and four for a creator), so the pill that fits the others
+  // squeezes its labels.
   const isAdminNav = (pathname || "").split("/")[1] === "admin";
+
+  // How wide the viewport must be before every destination fits on one line
+  // beside the logo and the account block. Brand and agency carry eight
+  // destinations (~740px of links); with the logo and the account menu that
+  // needs ~1150px, so they only go horizontal at `xl`. Creator carries four
+  // and the guest nav two, which fit from `lg`. Below the switch the same
+  // links are reached through the hamburger, as they always were under 1024px.
+  // These have to be whole literal class strings so Tailwind keeps them.
+  const wideNav = navItems.length > 5 && !isAdminNav;
+  const desktopNavClass = wideNav ? "hidden xl:flex" : "hidden lg:flex";
+  const desktopRowClass = wideNav
+    ? "hidden items-center gap-2 xl:flex"
+    : "hidden items-center gap-2 lg:flex";
+  const mobileRowClass = wideNav
+    ? "flex items-center gap-1 xl:hidden"
+    : "flex items-center gap-1 lg:hidden";
+  const mobilePanelClass = wideNav ? "xl:hidden" : "lg:hidden";
+  const pillShapeClass = wideNav
+    ? "rounded-[24px] xl:rounded-full"
+    : "rounded-[24px] lg:rounded-full";
 
   const [hidden, setHidden] = useState(false);
   const { scrollY } = useScroll();
@@ -398,18 +418,31 @@ export function Navbar({ className }: { className?: string } = {}) {
       animate={hidden ? "hidden" : "visible"}
       className={cn(
         "sticky top-4 z-50 mx-auto mb-10 w-[90%]",
-        isAdminNav ? "xl:w-[92%] 2xl:w-[88%]" : "xl:w-[75%]",
+        // A nav with eight destinations needs nearly the full line; the
+        // marketing nav (two links) keeps the narrow, centred pill.
+        isAdminNav
+          ? "xl:w-[92%] 2xl:w-[88%]"
+          : wideNav
+            ? "xl:w-[94%] 2xl:w-[88%]"
+            : "xl:w-[75%]",
         className,
       )}
     >
       <div
         className={cn(
           "flex flex-col overflow-visible border border-border/50 bg-[#f7f7f7cc] shadow-sm backdrop-blur-md backdrop-saturate-125 transition-all duration-300 dark:bg-background/60",
-          mobileOpen ? "rounded-2xl" : "rounded-[24px] lg:rounded-full",
+          mobileOpen ? "rounded-2xl" : pillShapeClass,
         )}
       >
-        <div className="relative flex h-12 w-full items-center justify-between overflow-visible px-4 sm:px-6">
-          <div className="flex shrink-0 items-center gap-6 overflow-visible lg:gap-8">
+        {/* Three columns in normal flow. The links used to be an
+            `absolute left-1/2 -translate-x-1/2` layer, which took no space:
+            on anything narrower than ~1600px they were painted straight over
+            the logo on one side and the notifications bell and account menu
+            on the other. In flow they push instead of overlap, and the outer
+            columns share the spare space evenly (`flex-1`) so the links still
+            sit centred whenever there is room to spare. */}
+        <div className="relative flex h-12 w-full items-center gap-2 overflow-visible px-4 sm:px-6">
+          <div className="flex flex-1 items-center gap-6 overflow-visible lg:gap-8">
             <Link
               href="/"
               prefetch={false}
@@ -430,8 +463,16 @@ export function Navbar({ className }: { className?: string } = {}) {
           </div>
 
           {navItems.length > 0 && !isAdminNav ? (
-            <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">
-              <nav className="hidden lg:flex items-center gap-1">
+            <div className="z-20 flex shrink-0 items-center">
+              {/* Tighter between `xl` and `2xl`, where the row has the least
+                  room to spare: at `2xl` the pill is wide enough for the
+                  roomier spacing. */}
+              <nav
+                className={cn(
+                  desktopNavClass,
+                  "items-center gap-0.5 2xl:gap-1",
+                )}
+              >
                 {navItems.map((item) => {
                   const isActive = isNavItemActive(pathname || "", item);
 
@@ -440,13 +481,13 @@ export function Navbar({ className }: { className?: string } = {}) {
                       <div key={item.label} className="group relative">
                         <button
                           className={cn(
-                            "relative flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-xs font-medium transition-colors rounded-full font-heading",
+                            "relative flex items-center gap-1.5 whitespace-nowrap px-2 py-1.5 text-xs font-medium transition-colors rounded-full font-heading 2xl:px-2.5",
                             isActive
                               ? "text-primary bg-primary/10"
                               : "text-muted-foreground hover:bg-accent hover:text-foreground",
                           )}
                         >
-                          <item.icon className="size-4" />
+                          <item.icon className="size-4 shrink-0" />
                           <span>{item.label}</span>
                           <ChevronDown className="size-3 opacity-50 transition-transform group-hover:rotate-180" />
                         </button>
@@ -485,25 +526,36 @@ export function Navbar({ className }: { className?: string } = {}) {
                       prefetch
                       data-tour={item.tourId}
                       className={cn(
-                        "relative flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-xs font-medium transition-colors rounded-full font-heading",
+                        "relative flex items-center gap-1.5 whitespace-nowrap px-2 py-1.5 text-xs font-medium transition-colors rounded-full font-heading 2xl:px-2.5",
                         isActive
                           ? "text-primary bg-primary/10"
                           : "text-muted-foreground hover:bg-accent hover:text-foreground",
                       )}
                     >
-                      <item.icon className="size-4" />
-                      <span>{navLabel(item)}</span>
+                      <item.icon className="size-4 shrink-0" />
+                      {/* Credits is the one label that carries a number, and a
+                          balance has no upper bound — "Credits (₹1,00,00,000)"
+                          is half as wide again as the row was measured for. Cap
+                          it so a large wallet cannot push the account menu out
+                          of the pill; ordinary balances stay well inside it. */}
+                      <span
+                        className={cn(
+                          item.href === creditsHref && "max-w-[120px] truncate",
+                        )}
+                      >
+                        {navLabel(item)}
+                      </span>
                     </Link>
                   );
                 })}
               </nav>
             </div>
           ) : !isAuthenticated && !isLoading && mounted ? (
-            <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">
-              <GuestAudienceNav className="hidden lg:flex" />
+            <div className="z-20 flex shrink-0 items-center">
+              <GuestAudienceNav className={desktopNavClass} />
             </div>
           ) : null}
-          <div className="hidden items-center gap-2 lg:flex shrink-0">
+          <div className={cn(desktopRowClass, "flex-1 justify-end")}>
             {!mounted || isLoading ? (
               <div className="h-7 w-20 animate-pulse rounded-lg bg-muted" />
             ) : isAuthenticated ? (
@@ -537,7 +589,7 @@ export function Navbar({ className }: { className?: string } = {}) {
             )}
           </div>
 
-          <div className="flex items-center gap-1 lg:hidden">
+          <div className={cn(mobileRowClass, "flex-1 justify-end")}>
             {isPendingCreator && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -579,7 +631,8 @@ export function Navbar({ className }: { className?: string } = {}) {
           role="navigation"
           aria-label="Mobile navigation"
           className={cn(
-            "grid transition-[grid-template-rows] duration-300 lg:hidden",
+            "grid transition-[grid-template-rows] duration-300",
+            mobilePanelClass,
             mobileOpen
               ? "grid-rows-[1fr] border-t border-border/60"
               : "grid-rows-[0fr] border-t-0",

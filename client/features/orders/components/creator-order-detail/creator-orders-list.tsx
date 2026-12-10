@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { CreatorContentPolicyNote } from "./creator-content-policy-note";
+import { CreatorGrowthEmptyState } from "./creator-growth-empty-state";
 import { useGetCreatorOrdersQuery } from "../../hooks/use-get-creator-orders-query";
 import type { CreatorOrderListItem } from "../../api/get-creator-orders";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -47,7 +47,11 @@ import {
   isCreatorOrdersTab,
 } from "./creator-orders-tabs";
 
-function CreatorOrdersListInner() {
+function CreatorOrdersListInner({
+  growthWhatsappNumber,
+}: {
+  growthWhatsappNumber: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -117,10 +121,19 @@ function CreatorOrdersListInner() {
   const paginatedItems = filteredItems.slice((page - 1) * limit, page * limit);
   const displayItems = paginatedItems;
 
+  // A creator with no orders at all gets the growth offer in place of the
+  // list, not above it. The tab strip is dropped with it: every tab reads zero,
+  // so it is a row of noise over an empty box.
+  if (!isLoading && allItems.length === 0 && growthWhatsappNumber) {
+    return (
+      <div className="w-full mx-auto pb-4 pt-6 lg:pt-12">
+        <CreatorGrowthEmptyState whatsappNumber={growthWhatsappNumber} />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full mx-auto space-y-8 pb-4 pt-4 lg:pt-5">
-      <CreatorContentPolicyNote />
-
       <CreatorOrdersTabs
         activeTab={activeTab}
         onTabChange={handleTabChange}
@@ -185,10 +198,14 @@ function CreatorOrdersListInner() {
                   STATUS_COLORS[order.status as string] ||
                   "bg-muted text-muted-foreground";
 
+                // Only BRIEF_ACCEPTED: at PRODUCT_SHIPPED the brand has
+                // dispatched, so "Awaiting Shipment" is no longer true — and
+                // now that Product Shipped is a tab of its own, it put a row
+                // under a tab that contradicted its own badge. The status
+                // label is right from there on.
                 if (
                   order.requiresPhysicalProductShipment &&
-                  (order.status === "BRIEF_ACCEPTED" ||
-                    order.status === "PRODUCT_SHIPPED")
+                  order.status === "BRIEF_ACCEPTED"
                 ) {
                   badgeLabel = "Awaiting Shipment";
                   badgeColor =
@@ -527,7 +544,16 @@ function CreatorOrdersListInner() {
   );
 }
 
-export function CreatorOrdersList() {
+export function CreatorOrdersList({
+  growthWhatsappNumber,
+}: {
+  /**
+   * Read from the environment by the server component that renders this list,
+   * so the number can be changed with a restart instead of a rebuild. Empty
+   * falls back to the plain "No orders yet" box.
+   */
+  growthWhatsappNumber: string;
+}) {
   return (
     <Suspense
       fallback={
@@ -541,7 +567,7 @@ export function CreatorOrdersList() {
         </div>
       }
     >
-      <CreatorOrdersListInner />
+      <CreatorOrdersListInner growthWhatsappNumber={growthWhatsappNumber} />
     </Suspense>
   );
 }

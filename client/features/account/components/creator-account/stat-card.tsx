@@ -19,11 +19,11 @@ export function StatCard({ stat }: { stat: StatItem }) {
   return (
     <motion.div
       whileHover={{ y: -2, transition: { duration: 0.2 } }}
-      className="group flex items-start gap-3 p-4 transition-colors bg-card sm:gap-4 sm:p-6"
+      className="group flex flex-col gap-2.5 p-4 transition-colors sm:flex-row sm:items-start sm:gap-4 sm:p-6"
     >
       <div
         className={cn(
-          "flex size-12 shrink-0 items-center justify-center rounded-2xl",
+          "flex size-10 shrink-0 items-center justify-center rounded-2xl sm:size-12",
           stat.iconBg,
           stat.iconColor,
         )}
@@ -31,13 +31,17 @@ export function StatCard({ stat }: { stat: StatItem }) {
       >
         {stat.icon}
       </div>
-      <div className="flex flex-col">
-        <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
-        <p className="mt-0.5 text-2xl font-bold tracking-tight text-foreground">{stat.value}</p>
+      <div className="flex min-w-0 flex-col">
+        <p className="text-[13px] font-medium leading-snug text-muted-foreground sm:text-sm">
+          {stat.label}
+        </p>
+        <p className="mt-0.5 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+          {stat.value}
+        </p>
         {stat.linkUrl ? (
           <Link
             href={stat.linkUrl}
-            className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-primary transition-colors hover:underline w-fit"
+            className="mt-2 flex w-fit items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-primary transition-colors hover:underline sm:mt-3"
             aria-label={`${stat.linkText} for ${stat.label}`}
           >
             {stat.linkText}
@@ -45,7 +49,7 @@ export function StatCard({ stat }: { stat: StatItem }) {
           </Link>
         ) : (
           <button
-            className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-primary transition-colors hover:underline w-fit"
+            className="mt-2 flex w-fit items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-primary transition-colors hover:underline sm:mt-3"
             aria-label={`${stat.linkText} for ${stat.label}`}
           >
             {stat.linkText}

@@ -9,6 +9,19 @@ const nextConfig: NextConfig = {
   // (they are meant to be served from a CDN), so the deploy has to copy them
   // alongside — without that the site renders with no CSS and no images.
   output: 'standalone',
+  // The collab card is drawn by Satori in a route handler, which needs the
+  // font and logo files as bytes at request time. Nothing imports them as
+  // modules, so tracing cannot see them and they never reach the standalone
+  // bundle — the route then 500s in production while working under
+  // `next start`, which still has the source tree beside it. Listing them
+  // here copies them into the release at the same project-relative path the
+  // route reads from `process.cwd()`.
+  outputFileTracingIncludes: {
+    "/api/creator/collab-card": [
+      "./features/creators/lib/collab-card/fonts/*.ttf",
+      "./features/creators/lib/collab-card/brand-logo-wordmark.png",
+    ],
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   experimental: {

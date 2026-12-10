@@ -1,16 +1,21 @@
 "use client";
 
-import { useState, Fragment } from "react";
+import { useCallback, useState, Fragment } from "react";
+import { toast } from "sonner";
 import { AnimatePresence, motion, type Variants } from "framer-motion";
 import {
   CalendarDays,
   CheckCircle,
   ClipboardList,
+  Copy,
+  Download,
   ExternalLink,
+  LayoutTemplate,
   Video,
   Instagram,
   MessageSquareText,
   Pencil,
+  Share2,
   ShoppingBag,
   Star,
   Wallet,
@@ -50,9 +55,18 @@ import { PortfolioCard } from "./portfolio-card";
 import { DashboardPayoutDetails } from "./dashboard-payout-details";
 import { CreatorAvailabilityDialog } from "./creator-availability-dialog";
 import { CreatorReviewsCard } from "./creator-reviews-card";
-import { creatorPublicProfilePathForProfile } from "@/features/creators/lib/creator-public-profile-url";
+import {
+  creatorPublicProfileDisplayUrlForProfile,
+  creatorPublicProfilePathForProfile,
+  creatorPublicProfileUrlForProfile,
+} from "@/features/creators/lib/creator-public-profile-url";
 import { formatContentPreferenceLabel } from "@/features/creators/lib/format-content-preference-label";
 import { useCreatorUnavailabilityQuery } from "@/features/creators/hooks/use-creator-unavailability";
+
+/** Inline preview; short-cached server side. */
+const COLLAB_CARD_PREVIEW_SRC = "/api/creator/collab-card";
+/** Same image, served as a download and never cached. */
+const COLLAB_CARD_DOWNLOAD_SRC = "/api/creator/collab-card?download=1";
 
 const staggerContainer: Variants = {
   hidden: { opacity: 0 },
@@ -87,6 +101,72 @@ export function CreatorAccountProfileView({
   // approved, so only expose the preview once the profile is APPROVED.
   const isApproved = profile.approvalStatus === "APPROVED";
   const canPreviewPublicProfile = Boolean(publicProfilePath) && isApproved;
+  // The link the creator hands out. Only shown once it actually resolves for a
+  // visitor, for the same reason the preview is gated.
+  const publicProfileDisplayUrl =
+    creatorPublicProfileDisplayUrlForProfile(profile);
+
+  const handleCopyPublicProfileLink = useCallback(async () => {
+    const url = creatorPublicProfileUrlForProfile(profile);
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Profile link copied");
+    } catch {
+      toast.error("Could not copy link");
+    }
+  }, [profile]);
+
+  const [isSharingCollabCard, setIsSharingCollabCard] = useState(false);
+
+  /**
+   * Share the card as a file through the OS share sheet, which is what puts it
+   * straight into Instagram or WhatsApp. Where that is not available — most
+   * desktop browsers — fall back to WhatsApp with the link.
+   */
+  const handleShareCollabCard = useCallback(async () => {
+    const url = creatorPublicProfileUrlForProfile(profile);
+    if (!url) return;
+
+    const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
+      `Collab with me on GoCollab — ${url}`,
+    )}`;
+
+    // Decided before any await: a window.open that follows one is a popup the
+    // browser will block.
+    if (typeof navigator.canShare !== "function") {
+      window.open(whatsappHref, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    setIsSharingCollabCard(true);
+    try {
+      const res = await fetch(COLLAB_CARD_DOWNLOAD_SRC);
+      if (!res.ok) throw new Error(`Card request failed: ${res.status}`);
+      const file = new File([await res.blob()], "gocollab-collab-card.png", {
+        type: "image/png",
+      });
+
+      if (!navigator.canShare({ files: [file] })) {
+        toast.error(
+          "Sharing images isn't supported here — download it instead",
+        );
+        return;
+      }
+
+      await navigator.share({
+        files: [file],
+        text: `Collab with me on GoCollab — ${url}`,
+      });
+    } catch (error) {
+      // Dismissing the share sheet rejects with AbortError. That is the
+      // creator changing their mind, not a failure to report.
+      if ((error as Error)?.name === "AbortError") return;
+      toast.error("Could not share your card — try downloading it");
+    } finally {
+      setIsSharingCollabCard(false);
+    }
+  }, [profile]);
 
   let displayVideos: DisplayVideo[] = [...videos];
   if (profile.introVideoUrl) {
@@ -372,17 +452,17 @@ export function CreatorAccountProfileView({
                           className="w-full gap-2 sm:flex-1 xl:w-auto xl:flex-none"
                           asChild
                         >
-                          {/* Opens the full-page preview, where the creator can
-                              also switch the design, in a new tab. */}
+                          {/* The creator's live public page, exactly as a
+                              brand sees it. Picking a template is a separate
+                              action, in the profile-link card. */}
                           <Link
-                            href="/creator/public-page-design"
+                            href={publicProfilePath ?? "#"}
                             target="_blank"
                             rel="noopener noreferrer"
                             data-tour="creator-profile-preview"
                           >
-                            <Pencil className="size-3.5" />
-                            Preview Public Profile
-                            <ExternalLink className="size-3.5 opacity-60" />
+                            <ExternalLink className="size-3.5" />
+                            View Public Profile
                           </Link>
                         </Button>
                       ) : (
@@ -403,9 +483,8 @@ export function CreatorAccountProfileView({
                                   aria-disabled
                                   className="pointer-events-none w-full gap-2 opacity-50"
                                 >
-                                  <Pencil className="size-3.5" />
-                                  Preview Public Profile
-                                  <ExternalLink className="size-3.5 opacity-60" />
+                                  <ExternalLink className="size-3.5" />
+                                  View Public Profile
                                 </Button>
                               </span>
                             </TooltipTrigger>
@@ -636,6 +715,129 @@ export function CreatorAccountProfileView({
           variants={staggerContainer}
           aria-label="Profile sidebar"
         >
+          {/*
+            First in the sidebar on purpose: handing this link out is the one
+            thing on this page that brings the creator more work, so it sits
+            above the package and the socials rather than under them.
+          */}
+          <motion.section
+            variants={fadeInUp}
+            className="rounded-lg border border-border bg-card p-5 shadow-sm"
+            aria-label="Your profile link"
+            data-tour="creator-profile-link"
+          >
+            <h3 className="text-base font-bold">Your profile link</h3>
+            <p className="mt-1 text-xs leading-[1.5] text-muted-foreground">
+              Put this in your Instagram bio. Brands who find you there can see
+              your work and rates straight away — and send you more
+              opportunities.
+            </p>
+
+            <div className="mt-4 flex items-center gap-2">
+              <div className="min-w-0 flex-1 truncate rounded-lg border border-border/50 bg-muted px-3 py-2 text-xs font-medium text-primary">
+                {publicProfileDisplayUrl ?? "Link coming once you're approved"}
+              </div>
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    {/* Wrapping span keeps the tooltip reachable while the
+                        button itself is disabled. */}
+                    <span tabIndex={canPreviewPublicProfile ? undefined : 0}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-9 shrink-0 border-primary/20 bg-primary/5 text-primary hover:bg-primary/10 hover:text-primary disabled:pointer-events-none"
+                        onClick={() => void handleCopyPublicProfileLink()}
+                        disabled={!canPreviewPublicProfile}
+                        aria-label="Copy profile link"
+                      >
+                        <Copy className="size-4" />
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  {!canPreviewPublicProfile && (
+                    <TooltipContent>
+                      Available once your profile is approved
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              </TooltipProvider>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3 w-full gap-2"
+              asChild
+            >
+              <Link href="/creator/public-page-design">
+                <LayoutTemplate className="size-3.5" />
+                Choose template
+              </Link>
+            </Button>
+          </motion.section>
+
+          {/*
+            Sits right under the link card: the card is the link, dressed up
+            for a feed. Gated on the same approval, because it carries that
+            link and the public page 404s for visitors until then.
+          */}
+          <motion.section
+            variants={fadeInUp}
+            className="rounded-lg border border-border bg-card p-5 shadow-sm"
+            aria-label="Collab card"
+            data-tour="creator-collab-card"
+          >
+            <h3 className="text-base font-bold">Collab card</h3>
+            <p className="mt-1 text-xs leading-[1.5] text-muted-foreground">
+              A ready-made post with your photo, your work and your link on it.
+              Put it on your Instagram story or send it to a brand on WhatsApp.
+            </p>
+
+            {canPreviewPublicProfile ? (
+              <>
+                <div className="mt-4 overflow-hidden rounded-lg border border-border/60 bg-muted">
+                  {/* eslint-disable-next-line @next/next/no-img-element --
+                      a server-rendered PNG at a fixed aspect ratio; next/image
+                      would re-optimize an image that is already exactly the
+                      size it is drawn at. */}
+                  <img
+                    src={COLLAB_CARD_PREVIEW_SRC}
+                    alt="Your collab card"
+                    width={1080}
+                    height={1350}
+                    loading="lazy"
+                    className="block w-full"
+                  />
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <Button variant="outline" size="sm" className="gap-2" asChild>
+                    <a href={COLLAB_CARD_DOWNLOAD_SRC} download>
+                      <Download className="size-3.5" />
+                      Download
+                    </a>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => void handleShareCollabCard()}
+                    disabled={isSharingCollabCard}
+                  >
+                    <Share2 className="size-3.5" />
+                    {isSharingCollabCard ? "Preparing…" : "Share"}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="mt-4 rounded-lg border border-dashed border-border/70 bg-muted/50 px-3 py-4 text-center text-xs text-muted-foreground">
+                Your card is ready once your profile is approved.
+              </p>
+            )}
+          </motion.section>
+
           <motion.section
             variants={fadeInUp}
             className="rounded-lg border border-border bg-card p-5 shadow-sm"

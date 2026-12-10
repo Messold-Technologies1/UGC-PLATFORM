@@ -11,6 +11,7 @@ import {
   ExternalLink,
   LayoutTemplate,
   Mail,
+  Megaphone,
   Phone,
   Video,
   Pencil,
@@ -292,7 +293,7 @@ export function CreatorAccountProfileView({
         >
           <motion.section
             variants={fadeInUp}
-            className="relative overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+            className="relative overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-b from-gc-surface to-card shadow-sm"
             aria-label="Profile overview"
             data-tour="creator-profile-overview"
           >
@@ -533,7 +534,7 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="grid grid-cols-2 divide-x divide-y overflow-hidden rounded-xl border border-border bg-card shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
+            className="grid grid-cols-2 divide-x divide-y divide-gc-line overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
             aria-label="Performance metrics"
             data-tour="creator-profile-stats"
           >
@@ -554,58 +555,65 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="min-w-0 rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6"
+            className="min-w-0 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Top portfolio items"
             data-tour="creator-profile-portfolio"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">Top Portfolio</h3>
+            <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gc-surface px-5 py-3.5">
+              <h3 className="text-sm font-bold text-gc-ink">Top Portfolio</h3>
               <Link
                 href="/creator/settings/profile?step=portfolio"
-                className="text-sm font-semibold text-primary transition-colors hover:underline"
+                className="text-xs font-semibold text-primary transition-colors hover:underline"
               >
                 Manage Portfolio
               </Link>
             </div>
-
-            {topVideos.length > 0 ? (
-              <div
-                className={cn(
-                  "mt-5 grid gap-4",
-                  topVideos.length === 1 &&
-                    "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2",
-                  topVideos.length === 2 &&
-                    "grid-cols-1 sm:grid-cols-2 xl:grid-cols-2",
-                  topVideos.length === 3 &&
-                    "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-                  topVideos.length >= 4 &&
-                    "grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
-                )}
-              >
-                {topVideos.map((video) => (
-                  <PortfolioCard
-                    key={video.id}
-                    video={video}
-                    isIntro={video.isIntro}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="mt-5 flex flex-col items-center justify-center rounded-lg border border-dashed border-border py-10 bg-muted/30">
-                <Video className="size-8 text-muted-foreground/40 mb-3" />
-                <p className="text-sm font-medium text-foreground">
-                  No portfolio items
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Upload videos to showcase your work.
-                </p>
-              </div>
-            )}
+            <div className="p-5">
+              {topVideos.length > 0 ? (
+                <div
+                  className={cn(
+                    "mt-5 grid gap-4",
+                    topVideos.length === 1 &&
+                      "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2",
+                    topVideos.length === 2 &&
+                      "grid-cols-1 sm:grid-cols-2 xl:grid-cols-2",
+                    topVideos.length === 3 &&
+                      "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+                    topVideos.length >= 4 &&
+                      "grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
+                  )}
+                >
+                  {topVideos.map((video) => (
+                    <PortfolioCard
+                      key={video.id}
+                      video={video}
+                      isIntro={video.isIntro}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center rounded-gc-md border border-dashed border-gc-line py-10 bg-gc-surface/60">
+                  <Video className="size-8 text-muted-foreground/40 mb-3" />
+                  <p className="text-sm font-medium text-foreground">
+                    No portfolio items
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Upload videos to showcase your work.
+                  </p>
+                </div>
+              )}
+            </div>
           </motion.section>
 
+          {/*
+            Flex, not a two-column grid: the payout card renders nothing until
+            the creator has saved payout details, and a grid left its empty
+            column behind as a hole next to the reviews. Here the survivor
+            simply takes the full width.
+          */}
           <motion.div
             variants={fadeInUp}
-            className="grid grid-cols-1 gap-6 sm:grid-cols-2"
+            className="flex flex-col gap-6 sm:flex-row sm:flex-wrap [&>*]:min-w-0 [&>*]:flex-1"
           >
             <DashboardPayoutDetails />
             <CreatorReviewsCard reviews={profile.topReviews} />
@@ -629,18 +637,23 @@ export function CreatorAccountProfileView({
           */}
           <motion.section
             variants={fadeInUp}
-            className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+            className="overflow-hidden rounded-gc-lg border border-primary/30 bg-card shadow-md ring-4 ring-primary/5"
             aria-label="Share your profile"
             data-tour="creator-profile-link"
           >
-            <div className="p-5">
-              <h3 className="text-base font-bold">Share your profile</h3>
+            <div className="bg-gradient-to-br from-primary/10 via-primary/5 to-lime/25 p-5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-lime px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-gc-ink">
+                <Megaphone className="size-3" aria-hidden />
+                Get more orders
+              </span>
+
+              <h3 className="mt-2.5 text-base font-bold">Share your profile</h3>
               <p className="mt-1 text-xs leading-[1.5] text-muted-foreground">
                 Put the link in your Instagram bio, or post the card below.
                 Brands who find you can see your work and rates straight away.
               </p>
 
-              <div className="mt-4 flex items-center gap-2 rounded-xl border border-primary/25 bg-primary/5 py-1.5 pl-3 pr-1.5">
+              <div className="mt-4 flex items-center gap-2 rounded-xl border border-primary/30 bg-background py-1.5 pl-3 pr-1.5 shadow-sm">
                 <span className="min-w-0 flex-1 truncate text-xs font-semibold text-primary">
                   {publicProfileDisplayUrl ??
                     "Link coming once you're approved"}
@@ -675,7 +688,7 @@ export function CreatorAccountProfileView({
               <Button
                 variant="outline"
                 size="sm"
-                className="mt-2.5 w-full gap-2"
+                className="mt-2.5 w-full gap-2 border-primary/30 bg-background"
                 asChild
               >
                 <Link href="/creator/public-page-design">
@@ -689,7 +702,7 @@ export function CreatorAccountProfileView({
                 link, and the public page 404s for visitors until then. */}
             {canPreviewPublicProfile ? (
               <div
-                className="border-t border-border/60 bg-muted/40 p-4"
+                className="border-t border-primary/15 bg-muted/40 p-4"
                 data-tour="creator-collab-card"
               >
                 <div className="overflow-hidden rounded-lg border border-border/60 bg-background shadow-sm">
@@ -732,7 +745,7 @@ export function CreatorAccountProfileView({
                 </div>
               </div>
             ) : (
-              <p className="border-t border-border/60 bg-muted/40 px-5 py-4 text-center text-xs text-muted-foreground">
+              <p className="border-t border-primary/15 bg-muted/40 px-5 py-4 text-center text-xs text-muted-foreground">
                 Your shareable card is ready once your profile is approved.
               </p>
             )}
@@ -740,100 +753,113 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="rounded-lg border border-border bg-card p-5 shadow-sm"
+            className="overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Package pricing"
             data-tour="creator-profile-package"
           >
-            <h3 className="text-base font-bold">Package</h3>
-
-            {primaryPackage ? (
-              <div className="mt-4 space-y-3">
-                <div>
-                  <p className="text-sm font-medium text-foreground">
-                    {primaryPackage.name}
-                  </p>
-                  <p className="mt-1 text-2xl font-bold tracking-tight">
-                    {formatINR(Number(primaryPackage.priceAmount) || 0)}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {primaryPackage.deliveryDays} day delivery ·{" "}
-                    {primaryPackage.videoLengthSeconds}s video ·{" "}
-                    {primaryPackage.maxRevisions} revisions
-                  </p>
-                </div>
-
-                <div>
-                  <h4 className="text-sm font-semibold">Add-ons</h4>
-                  {(profile.addOns ?? []).length > 0 ? (
-                    <ul className="mt-2 space-y-2">
-                      {(profile.addOns ?? []).map((addOn) => (
-                        <li
-                          key={addOn.id}
-                          className="rounded-lg border border-border bg-muted/30 px-3 py-2"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-sm font-medium">
-                              {addOn.name}
-                            </span>
-                            <span className="shrink-0 text-sm font-semibold">
-                              {formatINR(Number(addOn.priceAmount) || 0)}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      No add-ons configured.
+            <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gc-surface px-5 py-3.5">
+              <h3 className="text-sm font-bold text-gc-ink">Package</h3>
+            </div>
+            <div className="p-5">
+              {primaryPackage ? (
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-sm font-medium text-foreground">
+                      {primaryPackage.name}
                     </p>
-                  )}
-                </div>
-
-                {packageEarningsPreview ? (
-                  <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2.5 text-sm">
-                    <p className="text-muted-foreground">
-                      Order value
-                      {packageEarningsPreview.addOnsTotal > 0
-                        ? " (package + add-ons)"
-                        : ""}
-                      :{" "}
-                      <span className="font-medium text-foreground">
-                        {formatINR(packageEarningsPreview.orderTotal)}
-                      </span>
+                    <p className="mt-1 text-2xl font-bold tracking-tight">
+                      {formatINR(Number(primaryPackage.priceAmount) || 0)}
                     </p>
-                    <p className="mt-1 text-muted-foreground">
-                      GoCollab fee ({platformFeePercent}%):{" "}
-                      <span className="font-medium text-foreground">
-                        {formatINR(packageEarningsPreview.platformFee)}
-                      </span>
-                    </p>
-                    <p className="mt-2 text-foreground">
-                      Estimated payout:{" "}
-                      <strong className="text-base">
-                        {formatINR(packageEarningsPreview.creatorEarnings)}
-                      </strong>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {primaryPackage.deliveryDays} day delivery ·{" "}
+                      {primaryPackage.videoLengthSeconds}s video ·{" "}
+                      {primaryPackage.maxRevisions} revisions
                     </p>
                   </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Set a valid package price to see your estimated payout.
-                  </p>
-                )}
 
-                <Button variant="outline" size="sm" className="w-full" asChild>
-                  <Link href="/creator/settings/profile">Edit package</Link>
-                </Button>
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  No package configured yet.
-                </p>
-                <Button variant="outline" size="sm" className="w-full" asChild>
-                  <Link href="/creator/settings/profile">Set up package</Link>
-                </Button>
-              </div>
-            )}
+                  <div>
+                    <h4 className="text-sm font-semibold">Add-ons</h4>
+                    {(profile.addOns ?? []).length > 0 ? (
+                      <ul className="mt-2 space-y-2">
+                        {(profile.addOns ?? []).map((addOn) => (
+                          <li
+                            key={addOn.id}
+                            className="rounded-lg border border-border bg-muted/30 px-3 py-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-sm font-medium">
+                                {addOn.name}
+                              </span>
+                              <span className="shrink-0 text-sm font-semibold">
+                                {formatINR(Number(addOn.priceAmount) || 0)}
+                              </span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        No add-ons configured.
+                      </p>
+                    )}
+                  </div>
+
+                  {packageEarningsPreview ? (
+                    <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2.5 text-sm">
+                      <p className="text-muted-foreground">
+                        Order value
+                        {packageEarningsPreview.addOnsTotal > 0
+                          ? " (package + add-ons)"
+                          : ""}
+                        :{" "}
+                        <span className="font-medium text-foreground">
+                          {formatINR(packageEarningsPreview.orderTotal)}
+                        </span>
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        GoCollab fee ({platformFeePercent}%):{" "}
+                        <span className="font-medium text-foreground">
+                          {formatINR(packageEarningsPreview.platformFee)}
+                        </span>
+                      </p>
+                      <p className="mt-2 text-foreground">
+                        Estimated payout:{" "}
+                        <strong className="text-base">
+                          {formatINR(packageEarningsPreview.creatorEarnings)}
+                        </strong>
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Set a valid package price to see your estimated payout.
+                    </p>
+                  )}
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    asChild
+                  >
+                    <Link href="/creator/settings/profile">Edit package</Link>
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    No package configured yet.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    asChild
+                  >
+                    <Link href="/creator/settings/profile">Set up package</Link>
+                  </Button>
+                </div>
+              )}
+            </div>
           </motion.section>
         </motion.aside>
       </div>

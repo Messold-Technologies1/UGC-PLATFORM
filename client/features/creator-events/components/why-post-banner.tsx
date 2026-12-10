@@ -85,7 +85,7 @@ export function WhyPostBanner() {
       >
         Brands check this feed before they go looking for creators.
       </h2>
-      <p className="mt-1 max-w-[62ch] text-[13px] leading-relaxed text-gc-muted">
+      <p className="mt-1 max-w-[62ch] text-[13px] leading-relaxed text-gc-muted sm:text-balance">
         A post is the fastest way to tell every brand on GoCollab what you are
         shooting next — and the quickest route to a brief that was never
         advertised.

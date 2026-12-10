@@ -30,7 +30,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import type { PortfolioVideoApi } from "@/features/creator-portfolio/api/types";
 
 /**
@@ -49,7 +48,7 @@ import {
 } from "@/features/creators/hooks/creator-profile-form-utils";
 import { VerifiedBadge } from "@/components/icons/status-icons";
 import { StatCard } from "./stat-card";
-import { PortfolioCard } from "./portfolio-card";
+import { PortfolioCarousel } from "./portfolio-carousel";
 import { DashboardPayoutDetails } from "./dashboard-payout-details";
 import { CreatorAvailabilityDialog } from "./creator-availability-dialog";
 import { CreatorReviewsCard } from "./creator-reviews-card";
@@ -194,8 +193,6 @@ export function CreatorAccountProfileView({
     ];
   }
 
-  const topVideos = displayVideos.slice(0, 4);
-
   const locationString = [profile.city, profile.stateName, profile.countryName]
     .filter(Boolean)
     .join(", ");
@@ -286,14 +283,14 @@ export function CreatorAccountProfileView({
       animate="visible"
     >
       <CreatorPayoutDetailsBanner />
-      <div className="flex flex-col items-start gap-6 xl:flex-row">
+      <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
         <motion.div
-          className="min-w-0 w-full flex-1 space-y-6"
+          className="contents xl:block xl:min-w-0 xl:w-full xl:flex-1 xl:space-y-6"
           variants={staggerContainer}
         >
           <motion.section
             variants={fadeInUp}
-            className="relative overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm"
+            className="order-2 relative overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm"
             aria-label="Profile overview"
             data-tour="creator-profile-overview"
           >
@@ -534,7 +531,7 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="grid grid-cols-2 divide-x divide-y divide-gc-line overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
+            className="order-3 grid grid-cols-2 divide-x divide-y divide-gc-line overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
             aria-label="Performance metrics"
             data-tour="creator-profile-stats"
           >
@@ -555,42 +552,21 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="min-w-0 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
+            className="order-4 min-w-0 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Top portfolio items"
             data-tour="creator-profile-portfolio"
           >
             <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gradient-to-br from-primary/10 via-primary/5 to-primary/[0.02] px-5 py-3.5">
               <h3 className="text-sm font-bold text-gc-ink">Top Portfolio</h3>
-              <Link
-                href="/creator/settings/profile?step=portfolio"
-                className="text-xs font-semibold text-primary transition-colors hover:underline"
-              >
-                Manage Portfolio
-              </Link>
+              <Button asChild size="sm">
+                <Link href="/creator/settings/profile?step=portfolio">
+                  Manage Portfolio
+                </Link>
+              </Button>
             </div>
             <div className="p-5">
-              {topVideos.length > 0 ? (
-                <div
-                  className={cn(
-                    "mt-5 grid gap-4",
-                    topVideos.length === 1 &&
-                      "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2",
-                    topVideos.length === 2 &&
-                      "grid-cols-1 sm:grid-cols-2 xl:grid-cols-2",
-                    topVideos.length === 3 &&
-                      "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-                    topVideos.length >= 4 &&
-                      "grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
-                  )}
-                >
-                  {topVideos.map((video) => (
-                    <PortfolioCard
-                      key={video.id}
-                      video={video}
-                      isIntro={video.isIntro}
-                    />
-                  ))}
-                </div>
+              {displayVideos.length > 0 ? (
+                <PortfolioCarousel videos={displayVideos} />
               ) : (
                 <div className="flex flex-col items-center justify-center rounded-gc-md border border-dashed border-gc-line py-10 bg-gc-surface/60">
                   <Video className="size-8 text-muted-foreground/40 mb-3" />
@@ -613,7 +589,7 @@ export function CreatorAccountProfileView({
           */}
           <motion.div
             variants={fadeInUp}
-            className="flex flex-col gap-6 sm:flex-row sm:flex-wrap [&>*]:min-w-0 [&>*]:flex-1"
+            className="order-5 flex flex-col gap-6 sm:flex-row sm:flex-wrap [&>*]:min-w-0 [&>*]:flex-1"
           >
             <DashboardPayoutDetails />
             <CreatorReviewsCard reviews={profile.topReviews} />
@@ -621,7 +597,7 @@ export function CreatorAccountProfileView({
         </motion.div>
 
         <motion.aside
-          className="w-full shrink-0 space-y-6 xl:w-[300px]"
+          className="contents xl:block xl:w-[300px] xl:shrink-0 xl:space-y-6"
           variants={staggerContainer}
           aria-label="Profile sidebar"
         >
@@ -637,12 +613,12 @@ export function CreatorAccountProfileView({
           */}
           <motion.section
             variants={fadeInUp}
-            className="overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
+            className="order-1 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Share your profile"
             data-tour="creator-profile-link"
           >
             <div className="bg-gradient-to-br from-primary/10 via-primary/5 to-primary/[0.02] p-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-lime px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-gc-ink">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary-foreground">
                 <Megaphone className="size-3" aria-hidden />
                 Get more orders
               </span>
@@ -753,7 +729,7 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
+            className="order-6 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Package pricing"
             data-tour="creator-profile-package"
           >

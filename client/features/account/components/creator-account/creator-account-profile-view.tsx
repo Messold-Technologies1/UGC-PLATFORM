@@ -283,14 +283,14 @@ export function CreatorAccountProfileView({
       animate="visible"
     >
       <CreatorPayoutDetailsBanner />
-      <div className="flex flex-col items-start gap-6 xl:flex-row">
+      <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
         <motion.div
-          className="min-w-0 w-full flex-1 space-y-6"
+          className="contents xl:block xl:min-w-0 xl:w-full xl:flex-1 xl:space-y-6"
           variants={staggerContainer}
         >
           <motion.section
             variants={fadeInUp}
-            className="relative overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm"
+            className="order-2 relative overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm"
             aria-label="Profile overview"
             data-tour="creator-profile-overview"
           >
@@ -531,7 +531,7 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="grid grid-cols-2 divide-x divide-y divide-gc-line overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
+            className="order-3 grid grid-cols-2 divide-x divide-y divide-gc-line overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-primary/[0.01] shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
             aria-label="Performance metrics"
             data-tour="creator-profile-stats"
           >
@@ -552,7 +552,7 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="min-w-0 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
+            className="order-4 min-w-0 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Top portfolio items"
             data-tour="creator-profile-portfolio"
           >
@@ -589,7 +589,7 @@ export function CreatorAccountProfileView({
           */}
           <motion.div
             variants={fadeInUp}
-            className="flex flex-col gap-6 sm:flex-row sm:flex-wrap [&>*]:min-w-0 [&>*]:flex-1"
+            className="order-5 flex flex-col gap-6 sm:flex-row sm:flex-wrap [&>*]:min-w-0 [&>*]:flex-1"
           >
             <DashboardPayoutDetails />
             <CreatorReviewsCard reviews={profile.topReviews} />
@@ -597,7 +597,7 @@ export function CreatorAccountProfileView({
         </motion.div>
 
         <motion.aside
-          className="w-full shrink-0 space-y-6 xl:w-[300px]"
+          className="contents xl:block xl:w-[300px] xl:shrink-0 xl:space-y-6"
           variants={staggerContainer}
           aria-label="Profile sidebar"
         >
@@ -613,7 +613,7 @@ export function CreatorAccountProfileView({
           */}
           <motion.section
             variants={fadeInUp}
-            className="overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
+            className="order-1 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Share your profile"
             data-tour="creator-profile-link"
           >
@@ -729,7 +729,7 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
+            className="order-6 overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Package pricing"
             data-tour="creator-profile-package"
           >

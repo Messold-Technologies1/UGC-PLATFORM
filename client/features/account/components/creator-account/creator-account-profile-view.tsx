@@ -30,7 +30,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import type { PortfolioVideoApi } from "@/features/creator-portfolio/api/types";
 
 /**
@@ -49,7 +48,7 @@ import {
 } from "@/features/creators/hooks/creator-profile-form-utils";
 import { VerifiedBadge } from "@/components/icons/status-icons";
 import { StatCard } from "./stat-card";
-import { PortfolioCard } from "./portfolio-card";
+import { PortfolioCarousel } from "./portfolio-carousel";
 import { DashboardPayoutDetails } from "./dashboard-payout-details";
 import { CreatorAvailabilityDialog } from "./creator-availability-dialog";
 import { CreatorReviewsCard } from "./creator-reviews-card";
@@ -193,8 +192,6 @@ export function CreatorAccountProfileView({
       ...displayVideos.filter((v) => v.videoUrl !== profile.introVideoUrl),
     ];
   }
-
-  const topVideos = displayVideos.slice(0, 4);
 
   const locationString = [profile.city, profile.stateName, profile.countryName]
     .filter(Boolean)
@@ -561,36 +558,15 @@ export function CreatorAccountProfileView({
           >
             <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gradient-to-br from-primary/10 via-primary/5 to-primary/[0.02] px-5 py-3.5">
               <h3 className="text-sm font-bold text-gc-ink">Top Portfolio</h3>
-              <Link
-                href="/creator/settings/profile?step=portfolio"
-                className="text-xs font-semibold text-primary transition-colors hover:underline"
-              >
-                Manage Portfolio
-              </Link>
+              <Button asChild size="sm" variant="outline">
+                <Link href="/creator/settings/profile?step=portfolio">
+                  Manage Portfolio
+                </Link>
+              </Button>
             </div>
             <div className="p-5">
-              {topVideos.length > 0 ? (
-                <div
-                  className={cn(
-                    "mt-5 grid gap-4",
-                    topVideos.length === 1 &&
-                      "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2",
-                    topVideos.length === 2 &&
-                      "grid-cols-1 sm:grid-cols-2 xl:grid-cols-2",
-                    topVideos.length === 3 &&
-                      "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-                    topVideos.length >= 4 &&
-                      "grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
-                  )}
-                >
-                  {topVideos.map((video) => (
-                    <PortfolioCard
-                      key={video.id}
-                      video={video}
-                      isIntro={video.isIntro}
-                    />
-                  ))}
-                </div>
+              {displayVideos.length > 0 ? (
+                <PortfolioCarousel videos={displayVideos} />
               ) : (
                 <div className="flex flex-col items-center justify-center rounded-gc-md border border-dashed border-gc-line py-10 bg-gc-surface/60">
                   <Video className="size-8 text-muted-foreground/40 mb-3" />
@@ -642,7 +618,7 @@ export function CreatorAccountProfileView({
             data-tour="creator-profile-link"
           >
             <div className="bg-gradient-to-br from-primary/10 via-primary/5 to-primary/[0.02] p-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-lime px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-gc-ink">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary-foreground">
                 <Megaphone className="size-3" aria-hidden />
                 Get more orders
               </span>

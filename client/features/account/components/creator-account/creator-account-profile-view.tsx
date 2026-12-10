@@ -558,7 +558,7 @@ export function CreatorAccountProfileView({
           >
             <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gradient-to-br from-primary/10 via-primary/5 to-primary/[0.02] px-5 py-3.5">
               <h3 className="text-sm font-bold text-gc-ink">Top Portfolio</h3>
-              <Button asChild size="sm" variant="outline">
+              <Button asChild size="sm">
                 <Link href="/creator/settings/profile?step=portfolio">
                   Manage Portfolio
                 </Link>

@@ -98,7 +98,7 @@ export const env = {
    */
   clarityProjectId: process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim() || "",
   /**
-   * WhatsApp number the creator growth banner's CTA opens a chat with.
+   * WhatsApp number the creator growth panel's CTA opens a chat with.
    *
    * Read through a getter, and read server-side, so it is a RUNTIME value: set
    * GOCOLLAB_TEAM_WHATSAPP_NUMBER in /etc/gocollab/client.env and restart the
@@ -106,7 +106,7 @@ export const env = {
    * accepted for local .env files, but that one is compiled in at build time
    * like every other NEXT_PUBLIC_ var, so changing it needs a new build.
    *
-   * Empty is the kill switch: the banner renders nothing. A "Connect with the
+   * Empty is the kill switch: the panel renders nothing. A "Connect with the
    * GoCollab Team" button that opens WhatsApp with no recipient is worse than
    * no banner.
    */

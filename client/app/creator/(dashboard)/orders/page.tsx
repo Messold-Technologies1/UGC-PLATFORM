@@ -10,10 +10,8 @@ export default function CreatorOrdersPage() {
   // Read here, on the server, rather than inside the client list: the whole
   // /creator segment is force-dynamic, so this runs per request and picks up
   // GOCOLLAB_TEAM_WHATSAPP_NUMBER from the instance's env file on restart —
-  // no rebuild needed to change the number the growth banner dials.
+  // no rebuild needed to change the number the growth panel dials.
   return (
-    <CreatorOrdersList
-      growthBannerWhatsappNumber={env.gocollabTeamWhatsappNumber}
-    />
+    <CreatorOrdersList growthWhatsappNumber={env.gocollabTeamWhatsappNumber} />
   );
 }

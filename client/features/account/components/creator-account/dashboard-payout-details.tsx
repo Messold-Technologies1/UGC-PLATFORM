@@ -127,7 +127,7 @@ export function DashboardPayoutDetails() {
       {...CLARITY_MASK}
     >
       <div className="flex flex-col">
-        <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gc-surface px-5 py-3.5">
+        <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gradient-to-br from-primary/10 via-primary/5 to-lime/25 px-5 py-3.5">
           <h3 className="text-sm font-bold text-gc-ink">Payout Details</h3>
           <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>

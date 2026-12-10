@@ -293,7 +293,7 @@ export function CreatorAccountProfileView({
         >
           <motion.section
             variants={fadeInUp}
-            className="relative overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-b from-gc-surface to-card shadow-sm"
+            className="relative overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-lime/15 shadow-sm"
             aria-label="Profile overview"
             data-tour="creator-profile-overview"
           >
@@ -534,7 +534,7 @@ export function CreatorAccountProfileView({
 
           <motion.section
             variants={fadeInUp}
-            className="grid grid-cols-2 divide-x divide-y divide-gc-line overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
+            className="grid grid-cols-2 divide-x divide-y divide-gc-line overflow-hidden rounded-gc-lg border border-gc-line bg-gradient-to-br from-primary/[0.07] via-primary/[0.03] to-lime/15 shadow-sm xl:flex xl:flex-row xl:divide-x-0 xl:divide-y-0"
             aria-label="Performance metrics"
             data-tour="creator-profile-stats"
           >
@@ -559,7 +559,7 @@ export function CreatorAccountProfileView({
             aria-label="Top portfolio items"
             data-tour="creator-profile-portfolio"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gc-surface px-5 py-3.5">
+            <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gradient-to-br from-primary/10 via-primary/5 to-lime/25 px-5 py-3.5">
               <h3 className="text-sm font-bold text-gc-ink">Top Portfolio</h3>
               <Link
                 href="/creator/settings/profile?step=portfolio"
@@ -637,7 +637,7 @@ export function CreatorAccountProfileView({
           */}
           <motion.section
             variants={fadeInUp}
-            className="overflow-hidden rounded-gc-lg border border-primary/30 bg-card shadow-md ring-4 ring-primary/5"
+            className="overflow-hidden rounded-gc-lg border border-gc-line bg-card shadow-sm"
             aria-label="Share your profile"
             data-tour="creator-profile-link"
           >
@@ -702,7 +702,7 @@ export function CreatorAccountProfileView({
                 link, and the public page 404s for visitors until then. */}
             {canPreviewPublicProfile ? (
               <div
-                className="border-t border-primary/15 bg-muted/40 p-4"
+                className="border-t border-gc-line bg-gc-surface/60 p-4"
                 data-tour="creator-collab-card"
               >
                 <div className="overflow-hidden rounded-lg border border-border/60 bg-background shadow-sm">
@@ -745,7 +745,7 @@ export function CreatorAccountProfileView({
                 </div>
               </div>
             ) : (
-              <p className="border-t border-primary/15 bg-muted/40 px-5 py-4 text-center text-xs text-muted-foreground">
+              <p className="border-t border-gc-line bg-gc-surface/60 px-5 py-4 text-center text-xs text-muted-foreground">
                 Your shareable card is ready once your profile is approved.
               </p>
             )}
@@ -757,7 +757,7 @@ export function CreatorAccountProfileView({
             aria-label="Package pricing"
             data-tour="creator-profile-package"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gc-surface px-5 py-3.5">
+            <div className="flex items-center justify-between gap-3 border-b border-gc-line bg-gradient-to-br from-primary/10 via-primary/5 to-lime/25 px-5 py-3.5">
               <h3 className="text-sm font-bold text-gc-ink">Package</h3>
             </div>
             <div className="p-5">

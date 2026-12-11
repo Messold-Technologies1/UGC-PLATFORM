@@ -804,3 +804,19 @@ export interface AdminAttributionSummary {
   attributedValuePaise: number;
   rows: AttributionSummaryRow[];
 }
+
+/** One UTM cohort of creator profile completions on the admin attribution page. */
+export interface CreatorAttributionSummaryRow {
+  source: string;
+  medium: string;
+  campaign: string;
+  completions: number;
+}
+
+/** The creator side of the admin attribution report. */
+export interface AdminCreatorAttributionSummary {
+  windowDays: number | null;
+  totalCompletions: number;
+  attributedCompletions: number;
+  rows: CreatorAttributionSummaryRow[];
+}

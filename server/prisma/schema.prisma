@@ -452,6 +452,15 @@ model CreatorProfile {
   /// acceptedGoLivePolicies; null means never accepted. Read by the profile
   /// editor so the policy checkboxes reflect the creator's real consent.
   goLivePoliciesAcceptedAt     DateTime?
+  /// Attribution for the creator's profile completion. Captured once, on the
+  /// first Go Live that latches completeProfile, from the gc_utm cookie the
+  /// landing page set — so we can see which notification (utmSource =
+  /// "notification", utmMedium = email/whatsapp/push, utmCampaign = the event)
+  /// or campaign brought a creator all the way to a finished profile. Null when
+  /// the creator arrived with no UTM. Never overwritten on resubmission.
+  utmSource                    String?
+  utmMedium                    String?
+  utmCampaign                  String?
   /// Opt-in for transactional/profile/order emails. Set true at signup; legacy rows backfilled false.
   emailNotificationsEnabled    Boolean                     @default(false)
   /// Opt-in for WhatsApp notifications (enforced when WhatsApp delivery is wired).

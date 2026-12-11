@@ -8,10 +8,14 @@ export const adminAttributionSummaryQueryKey = (windowDays: number) => [
   windowDays,
 ];
 
-export function useAdminAttributionSummaryQuery(windowDays: number) {
+export function useAdminAttributionSummaryQuery(
+  windowDays: number,
+  enabled = true,
+) {
   return useQuery({
     queryKey: adminAttributionSummaryQueryKey(windowDays),
     queryFn: () => fetchAdminAttributionSummary(windowDays),
+    enabled,
     staleTime: 30_000,
   });
 }

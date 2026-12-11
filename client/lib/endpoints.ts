@@ -259,6 +259,7 @@ export const ENDPOINTS = {
       FILTER_OPTIONS: "/api/admin/creators/filter-options",
       BUILDING_PROFILE_ANALYTICS:
         "/api/admin/creators/building-profile-analytics",
+      ATTRIBUTION_SUMMARY: "/api/admin/creators/attribution-summary",
       PENDING_APPROVALS: "/api/admin/creators/pending-approvals",
       REJECTED_APPROVALS: "/api/admin/creators/rejected-approvals",
       EXPORT_LISTED: "/api/admin/creators/export-listed",

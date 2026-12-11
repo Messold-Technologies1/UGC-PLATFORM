@@ -45,6 +45,13 @@ export type UpdateCreatorProfilePayload = {
    * Required when goLive is true — creator accepted all go-live policies.
    */
   acceptedGoLivePolicies?: boolean;
+  /**
+   * Last-touch attribution from the gc_utm cookie, sent on go-live. The server
+   * records them once, on the completion that latches the profile.
+   */
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
 };
 
 export async function updateCreatorProfile(

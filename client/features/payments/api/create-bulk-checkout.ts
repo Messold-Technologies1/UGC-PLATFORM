@@ -1,6 +1,7 @@
 import api from "@/lib/api";
 import { ENDPOINTS } from "@/lib/endpoints";
 import { getMetaBrowserIds } from "@/lib/meta-pixel";
+import { getUtmAttribution } from "@/lib/attribution";
 
 export type BulkCheckoutItem = {
   creatorId: string;
@@ -45,12 +46,16 @@ export async function createBulkCheckout(
 ): Promise<BulkCheckoutSession> {
   // Stored on every child order, so each one's Purchase can be attributed.
   const { fbp, fbc } = getMetaBrowserIds();
+  const utm = getUtmAttribution();
   const { data } = await api.post<BulkCheckoutSession>(
     ENDPOINTS.ORDERS.CHECKOUT_BULK,
     {
       ...payload,
       ...(fbp ? { metaFbp: fbp } : {}),
       ...(fbc ? { metaFbc: fbc } : {}),
+      ...(utm.utmSource ? { utmSource: utm.utmSource } : {}),
+      ...(utm.utmMedium ? { utmMedium: utm.utmMedium } : {}),
+      ...(utm.utmCampaign ? { utmCampaign: utm.utmCampaign } : {}),
     },
   );
   return data;

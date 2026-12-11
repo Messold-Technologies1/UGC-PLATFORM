@@ -30,6 +30,29 @@ export class CreateBrandProfileDto {
   @MaxLength(512)
   metaFbc?: string;
 
+  /**
+   * Last-touch attribution from the gc_utm cookie, read in the browser at
+   * sign-up. Stored once on the brand so the admin can trace a registration to
+   * the campaign or message that drove it. Mirrors the checkout UTM capture.
+   */
+  @ApiPropertyOptional({ example: 'notification' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmSource?: string;
+
+  @ApiPropertyOptional({ example: 'whatsapp' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmMedium?: string;
+
+  @ApiPropertyOptional({ example: 'brand-welcome' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmCampaign?: string;
+
   @ApiProperty({ example: 'Jane Doe', description: 'Primary contact name' })
   @IsString()
   @MinLength(1)

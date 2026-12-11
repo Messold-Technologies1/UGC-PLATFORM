@@ -17,6 +17,7 @@ import {
 } from '@prisma/client';
 import type { CreatorAddOn } from '@prisma/client';
 import type { AdminOrdersListResponseDto } from './dto/admin-orders-list-response.dto';
+import type { AdminAttributionSummaryDto } from './dto/admin-attribution-summary.dto';
 import type { AdminOrderListItemDto } from './dto/admin-order-list-item.dto';
 import type { OrderActionActorDto } from './dto/order-action-actor.dto';
 import type { BrandOrdersListResponseDto } from './dto/brand-orders-list-response.dto';
@@ -6024,6 +6025,90 @@ export class OrdersService {
     });
 
     return { items, total, page, limit };
+  }
+
+  /**
+   * UTM attribution report for the admin tracking page.
+   *
+   * Groups every order placed in the window by its (utmSource, utmMedium,
+   * utmCampaign) triple and reports order count + summed net value per cohort,
+   * alongside the window's denominators (total orders, attributed orders and
+   * their value) so the attributed share is legible.
+   *
+   * "In the window" and "attributed" both key off the same facts the checkout
+   * writes: createdAt for the window, a non-null utmSource for attribution —
+   * the same column the notification links and the landing-page capture fill.
+   */
+  async getAttributionSummaryForAdmin(params: {
+    /** Window size in days (orders placed in the last N days). Omit for all time. */
+    windowDays?: number;
+  }): Promise<AdminAttributionSummaryDto> {
+    const windowDays =
+      params.windowDays && params.windowDays > 0 ? params.windowDays : null;
+
+    // createdAt is when the order row was written at checkout — the moment the
+    // UTM was captured — so it is the right axis for "orders placed in the
+    // last N days".
+    const createdAtWhere: Prisma.OrderWhereInput = windowDays
+      ? {
+          createdAt: {
+            gte: new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000),
+          },
+        }
+      : {};
+
+    // An attributed order is one that carries a source. Medium/campaign can be
+    // blank (a brand may arrive with only utm_source set), so source is the
+    // single gate that decides whether an order counts as tracked.
+    const attributedWhere: Prisma.OrderWhereInput = {
+      ...createdAtWhere,
+      utmSource: { not: null },
+    };
+
+    // Resolved outside the $transaction tuple deliberately: inlined there,
+    // TypeScript falls back to Prisma's broad groupBy shape and types `_count`
+    // as `true | {...}`. Resolving the generic here keeps it precise — the same
+    // trick listOrdersForAdmin uses for its status counts.
+    const groupedQuery = this.prisma.order.groupBy({
+      by: ['utmSource', 'utmMedium', 'utmCampaign'],
+      where: attributedWhere,
+      _count: { _all: true },
+      _sum: { expectedAmountPaise: true },
+      orderBy: { _count: { utmSource: 'desc' } },
+    });
+
+    const [totalOrders, attributedAgg, grouped] =
+      await this.prisma.$transaction([
+        this.prisma.order.count({ where: createdAtWhere }),
+        this.prisma.order.aggregate({
+          where: attributedWhere,
+          _count: { _all: true },
+          _sum: { expectedAmountPaise: true },
+        }),
+        groupedQuery,
+      ]);
+
+    const rows = grouped
+      .map((g) => ({
+        // Null tags surface as the empty string so an order tagged with only a
+        // source still groups into one bucket rather than being dropped.
+        source: g.utmSource ?? '',
+        medium: g.utmMedium ?? '',
+        campaign: g.utmCampaign ?? '',
+        orders: g._count._all,
+        valuePaise: g._sum.expectedAmountPaise ?? 0,
+      }))
+      // Prisma groupBy has no stable order across a multi-key grouping, so sort
+      // here: busiest cohort first, value as the tie-breaker.
+      .sort((a, b) => b.orders - a.orders || b.valuePaise - a.valuePaise);
+
+    return {
+      windowDays,
+      totalOrders,
+      attributedOrders: attributedAgg._count._all,
+      attributedValuePaise: attributedAgg._sum.expectedAmountPaise ?? 0,
+      rows,
+    };
   }
 
   async listOrdersForAdmin(params: {

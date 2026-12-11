@@ -785,3 +785,54 @@ export type {
   LegalPageVersionListResponse,
   LegalPageVersionDetail,
 } from "./types/legal-pages";
+
+// ─── UTM Attribution ─────────────────────────────────────────────
+/** One UTM cohort of orders on the admin attribution page. */
+export interface AttributionSummaryRow {
+  source: string;
+  medium: string;
+  campaign: string;
+  orders: number;
+  valuePaise: number;
+}
+
+/** The admin attribution report: per-UTM cohorts + window denominators. */
+export interface AdminAttributionSummary {
+  windowDays: number | null;
+  totalOrders: number;
+  attributedOrders: number;
+  attributedValuePaise: number;
+  rows: AttributionSummaryRow[];
+}
+
+/** One UTM cohort of creator profile completions on the admin attribution page. */
+export interface CreatorAttributionSummaryRow {
+  source: string;
+  medium: string;
+  campaign: string;
+  completions: number;
+}
+
+/** The creator side of the admin attribution report. */
+export interface AdminCreatorAttributionSummary {
+  windowDays: number | null;
+  totalCompletions: number;
+  attributedCompletions: number;
+  rows: CreatorAttributionSummaryRow[];
+}
+
+/** One UTM cohort of brand registrations on the admin attribution page. */
+export interface BrandAttributionSummaryRow {
+  source: string;
+  medium: string;
+  campaign: string;
+  registrations: number;
+}
+
+/** The brand side of the admin attribution report. */
+export interface AdminBrandAttributionSummary {
+  windowDays: number | null;
+  totalRegistrations: number;
+  attributedRegistrations: number;
+  rows: BrandAttributionSummaryRow[];
+}

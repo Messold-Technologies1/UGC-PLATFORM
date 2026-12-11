@@ -289,6 +289,12 @@ export class CreatorEventsService {
             publicSlug: { contains: query.search, mode: 'insensitive' },
           },
         },
+        // Admins can now see creator names, so let them search by name too.
+        {
+          creator: {
+            displayName: { contains: query.search, mode: 'insensitive' },
+          },
+        },
       ];
     }
 
@@ -297,13 +303,7 @@ export class CreatorEventsService {
       orderBy: newestFirst,
       take: size + 1,
       ...this.cursorArgs(query.cursor),
-      select: {
-        ...eventScalarSelect,
-        deletedAt: true,
-        creatorId: true,
-        creator: { select: { publicSlug: true } },
-        hiddenByUser: { select: { name: true } },
-      },
+      select: this.adminSelect(),
     });
 
     const { page, nextCursor } = this.paginate(rows, size);
@@ -343,7 +343,9 @@ export class CreatorEventsService {
       ...eventScalarSelect,
       deletedAt: true,
       creatorId: true,
-      creator: { select: { publicSlug: true } },
+      // Admins see the creator's real name (the brand feed never does); the
+      // opaque slug is kept as a secondary identifier for lookups.
+      creator: { select: { publicSlug: true, displayName: true } },
       hiddenByUser: { select: { name: true } },
     } satisfies Prisma.CreatorEventSelect;
   }

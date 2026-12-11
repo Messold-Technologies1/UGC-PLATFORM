@@ -3146,6 +3146,9 @@ export class OrdersService {
     void this.events.emit('order-product-received-for-brand', {
       entityId: order.id,
     });
+    void this.events.emit('order-product-received-for-creator', {
+      entityId: order.id,
+    });
 
     return {
       orderId: updated.id,

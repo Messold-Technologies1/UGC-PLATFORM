@@ -325,6 +325,28 @@ export const orderEvents = defineEvents({
     stillRelevant: ALWAYS_RELEVANT,
   },
 
+  'order-product-received-for-creator': {
+    label: 'Product received, order started — to creator',
+    description:
+      'Confirms to the creator that they marked the product received, so the ' +
+      'order has officially started and the delivery clock is running.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...creatorOrderVarsSpec },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      // brandName, deliveryDueAt and the creator-only vars are injected by
+      // toCreator, so only the order-specific action link is set here.
+      return toCreator(ctx, order, {
+        orderId: order.id,
+        packageName: order.packageNameSnapshot,
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    // A record of something that happened, so a delayed copy is still true.
+    stillRelevant: ALWAYS_RELEVANT,
+  },
+
   // ---- revisions ----
 
   'order-revision-requested-for-creator': {

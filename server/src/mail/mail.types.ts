@@ -12,6 +12,7 @@ export enum EmailTemplateKey {
   ORDER_BRIEF_ACCEPTED_FOR_BRAND = 'order-brief-accepted-for-brand',
   ORDER_PRODUCT_SHIPPED_FOR_CREATOR = 'order-product-shipped-for-creator',
   ORDER_PRODUCT_RECEIVED_FOR_BRAND = 'order-product-received-for-brand',
+  ORDER_PRODUCT_RECEIVED_FOR_CREATOR = 'order-product-received-for-creator',
   ORDER_REVISION_REQUESTED_FOR_CREATOR = 'order-revision-requested-for-creator',
   ORDER_EXTRA_REVISIONS_PURCHASED_FOR_CREATOR = 'order-extra-revisions-purchased-for-creator',
   ORDER_EXTRA_REVISIONS_PURCHASED_FOR_BRAND = 'order-extra-revisions-purchased-for-brand',

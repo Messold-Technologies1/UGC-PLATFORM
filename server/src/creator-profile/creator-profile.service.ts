@@ -104,6 +104,7 @@ import {
   isIdentitySectionComplete,
 } from './creator-profile-completeness.util';
 import { AdminBuildingProfileAnalyticsDto } from './dto/admin-building-profile-analytics.dto';
+import { AdminCreatorAttributionSummaryDto } from './dto/admin-creator-attribution-summary.dto';
 import { adminActorDisplayName } from './admin-actor-name.util';
 import { CreatorFacetOptionsResponseDto } from './dto/creator-facet-options-response.dto';
 import { CreatorLanguageOptionsResponseDto } from './dto/creator-language-options-response.dto';
@@ -2885,6 +2886,71 @@ export class CreatorProfileService {
    * Reuses `evaluateProfileCompleteness` — the single source of truth for what
    * "complete" means — so the counts never drift from the go-live checklist.
    */
+  /**
+   * UTM attribution for creator profile completions — the creator twin of the
+   * order attribution report.
+   *
+   * A "completion" is a creator with completeProfile = true. The window keys
+   * off goLivePoliciesAcceptedAt, which is stamped once on the first Go Live
+   * that latches the profile, so it is the closest thing to a completion
+   * timestamp; legacy rows completed before that stamp existed simply fall
+   * outside any dated window (they also predate attribution, so carry no UTM).
+   */
+  async getCreatorAttributionSummary(params: {
+    windowDays?: number;
+  }): Promise<AdminCreatorAttributionSummaryDto> {
+    const windowDays =
+      params.windowDays && params.windowDays > 0 ? params.windowDays : null;
+
+    const completedWhere: Prisma.CreatorProfileWhereInput = {
+      completeProfile: true,
+      ...(windowDays
+        ? {
+            goLivePoliciesAcceptedAt: {
+              gte: new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000),
+            },
+          }
+        : {}),
+    };
+
+    const attributedWhere: Prisma.CreatorProfileWhereInput = {
+      ...completedWhere,
+      utmSource: { not: null },
+    };
+
+    // Resolved outside the $transaction tuple so TypeScript keeps the precise
+    // groupBy shape (inlined, `_count` widens to `true | {...}`).
+    const groupedQuery = this.prisma.creatorProfile.groupBy({
+      by: ['utmSource', 'utmMedium', 'utmCampaign'],
+      where: attributedWhere,
+      _count: { _all: true },
+      orderBy: { _count: { utmSource: 'desc' } },
+    });
+
+    const [totalCompletions, attributedCompletions, grouped] =
+      await this.prisma.$transaction([
+        this.prisma.creatorProfile.count({ where: completedWhere }),
+        this.prisma.creatorProfile.count({ where: attributedWhere }),
+        groupedQuery,
+      ]);
+
+    const rows = grouped
+      .map((g) => ({
+        source: g.utmSource ?? '',
+        medium: g.utmMedium ?? '',
+        campaign: g.utmCampaign ?? '',
+        completions: g._count._all,
+      }))
+      .sort((a, b) => b.completions - a.completions);
+
+    return {
+      windowDays,
+      totalCompletions,
+      attributedCompletions,
+      rows,
+    };
+  }
+
   async getBuildingProfileAnalytics(): Promise<AdminBuildingProfileAnalyticsDto> {
     const where = buildAdminCreatorsListWhere(
       AdminCreatorListSegment.INCOMPLETE,
@@ -3671,6 +3737,21 @@ export class CreatorProfileService {
             }
             if (!profile.goLivePoliciesAcceptedAt) {
               data.goLivePoliciesAcceptedAt = new Date();
+            }
+
+            // Capture attribution ONCE, on the first Go Live that completes the
+            // profile. `profile.completeProfile` is the pre-update state, so a
+            // withdraw→resubmit (already complete once) never overwrites the
+            // original source. Blank/whitespace normalizes to null so an empty
+            // cookie value does not masquerade as an attributed completion.
+            if (!profile.completeProfile) {
+              const utm = (v: string | undefined): string | null => {
+                const t = v?.trim();
+                return t ? t : null;
+              };
+              data.utmSource = utm(dto.utmSource);
+              data.utmMedium = utm(dto.utmMedium);
+              data.utmCampaign = utm(dto.utmCampaign);
             }
           }
 

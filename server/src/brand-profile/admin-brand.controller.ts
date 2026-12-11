@@ -23,6 +23,10 @@ import { BrandsListResponseDto } from './dto/brands-list-response.dto';
 import { BrandUserStatusDto } from './dto/brand-user-status.dto';
 import { AdminBrandDetailDto } from './dto/admin-brand-detail.dto';
 import { AdminBrandWishlistsResponseDto } from './dto/admin-brand-wishlists.dto';
+import {
+  AdminBrandAttributionSummaryDto,
+  BrandAttributionSummaryQueryDto,
+} from './dto/admin-brand-attribution-summary.dto';
 
 @ApiTags('Admin - Brands')
 @ApiBearerAuth()
@@ -40,6 +44,20 @@ export class AdminBrandController {
     @Query() query: ListBrandsQueryDto,
   ): Promise<BrandsListResponseDto> {
     return this.brandProfileService.listBrands(query);
+  }
+
+  @Get('attribution-summary')
+  @ApiOperation({
+    summary:
+      'UTM attribution for brand registrations — brands per source/medium/campaign',
+  })
+  @ApiOkResponse({ type: AdminBrandAttributionSummaryDto })
+  async getAttributionSummary(
+    @Query() query: BrandAttributionSummaryQueryDto,
+  ): Promise<AdminBrandAttributionSummaryDto> {
+    return this.brandProfileService.getBrandAttributionSummary({
+      windowDays: query.windowDays,
+    });
   }
 
   @Get(':brandProfileId')

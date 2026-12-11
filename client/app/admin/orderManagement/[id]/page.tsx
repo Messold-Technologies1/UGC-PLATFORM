@@ -27,7 +27,6 @@ import {
   BadgeDollarSign,
   RotateCcw,
   CircleSlash,
-  Megaphone,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -984,52 +983,6 @@ export default function AdminOrderDetailsPage() {
               </Card>
             )}
           </motion.div>
-
-          {order.utmSource || order.utmMedium || order.utmCampaign ? (
-            <motion.div variants={itemVariants}>
-              <Card className="overflow-hidden rounded-3xl border-border/50 shadow-sm dark:border-border/10 dark:bg-black/60">
-                <CardHeader className="border-b border-border/50 bg-muted/30 px-8 py-6 dark:border-border/10 dark:bg-card/20">
-                  <CardTitle className="flex items-center gap-2 font-headline text-xl font-bold text-foreground">
-                    <Megaphone className="h-5 w-5 text-primary" />
-                    Attribution
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-8">
-                  <dl className="grid gap-4 text-sm sm:grid-cols-3">
-                    <div>
-                      <dt className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                        Source
-                      </dt>
-                      <dd className="mt-1 font-semibold text-foreground">
-                        {order.utmSource || "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                        Medium
-                      </dt>
-                      <dd className="mt-1 font-semibold text-foreground">
-                        {order.utmMedium || "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                        Campaign
-                      </dt>
-                      <dd className="mt-1 break-all font-semibold text-foreground">
-                        {order.utmCampaign || "—"}
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="mt-4 text-xs text-muted-foreground">
-                    The tagged link this order followed. A notification shows
-                    source &ldquo;notification&rdquo;, medium the channel (email
-                    / whatsapp / push), and campaign the event.
-                  </p>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ) : null}
 
           {order.usageRightsPurchases &&
           order.usageRightsPurchases.length > 0 ? (

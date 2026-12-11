@@ -303,6 +303,7 @@ export const ENDPOINTS = {
     },
     ORDERS: {
       LIST: "/api/admin/orders",
+      ATTRIBUTION_SUMMARY: "/api/admin/orders/attribution-summary",
       DETAIL: (id: string) => `/api/admin/orders/${encodeURIComponent(id)}`,
       DELIVERIES: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/deliveries`,

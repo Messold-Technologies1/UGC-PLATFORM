@@ -688,10 +688,6 @@ export interface AdminOrderDetailsDto extends OrderDetailsPublic {
   razorpayOrderId?: string | null;
   razorpayPaymentId?: string | null;
   razorpayRefundId?: string | null;
-  /** Campaign attribution (UTM), last-touch, captured in the buyer's browser. */
-  utmSource?: string | null;
-  utmMedium?: string | null;
-  utmCampaign?: string | null;
   pricingLedger?: OrderPricingLedgerDto;
   revisionPurchases?: OrderRevisionPurchaseDto[];
   usageRightsPurchases?: OrderUsageRightsPurchaseDto[];
@@ -789,3 +785,22 @@ export type {
   LegalPageVersionListResponse,
   LegalPageVersionDetail,
 } from "./types/legal-pages";
+
+// ─── UTM Attribution ─────────────────────────────────────────────
+/** One UTM cohort of orders on the admin attribution page. */
+export interface AttributionSummaryRow {
+  source: string;
+  medium: string;
+  campaign: string;
+  orders: number;
+  valuePaise: number;
+}
+
+/** The admin attribution report: per-UTM cohorts + window denominators. */
+export interface AdminAttributionSummary {
+  windowDays: number | null;
+  totalOrders: number;
+  attributedOrders: number;
+  attributedValuePaise: number;
+  rows: AttributionSummaryRow[];
+}

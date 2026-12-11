@@ -146,24 +146,6 @@ export class OrderDetailsAdminDto extends OrderDetailsPublicDto {
   @ApiPropertyOptional()
   razorpayRefundId?: string | null;
 
-  @ApiPropertyOptional({
-    nullable: true,
-    description: 'Campaign source the order is attributed to, e.g. "notification".',
-  })
-  utmSource?: string | null;
-
-  @ApiPropertyOptional({
-    nullable: true,
-    description: 'Campaign medium, e.g. "email" / "whatsapp" for a notification.',
-  })
-  utmMedium?: string | null;
-
-  @ApiPropertyOptional({
-    nullable: true,
-    description: 'Campaign name, e.g. the notification event key.',
-  })
-  utmCampaign?: string | null;
-
   @ApiPropertyOptional({ type: () => OrderPricingLedgerDto })
   pricingLedger?: OrderPricingLedgerDto;
 

@@ -29,6 +29,8 @@ import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { OrdersService } from './orders.service';
 import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { AdminOrdersListResponseDto } from './dto/admin-orders-list-response.dto';
+import { AdminAttributionSummaryDto } from './dto/admin-attribution-summary.dto';
+import { AttributionSummaryQueryDto } from './dto/attribution-summary-query.dto';
 import { AdminOrderDetailsResponseDto } from './dto/admin-order-details-response.dto';
 import { OrderDeliveriesResponseDto } from './dto/order-deliveries-response.dto';
 import { RetryDeliveryPreviewResponseDto } from './dto/retry-delivery-preview-response.dto';
@@ -69,6 +71,19 @@ export class AdminOrdersController {
       overdue: query.overdue,
       awaitingProductShipment: query.awaitingProductShipment,
       search: query.search,
+    });
+  }
+
+  @Get('attribution-summary')
+  @ApiOperation({
+    summary: 'UTM attribution report — orders + value per source/medium/campaign',
+  })
+  @ApiOkResponse({ type: AdminAttributionSummaryDto })
+  async getAttributionSummary(
+    @Query() query: AttributionSummaryQueryDto,
+  ): Promise<AdminAttributionSummaryDto> {
+    return this.orders.getAttributionSummaryForAdmin({
+      windowDays: query.windowDays,
     });
   }
 

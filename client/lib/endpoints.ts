@@ -281,6 +281,7 @@ export const ENDPOINTS = {
     },
     BRANDS: {
       LIST: "/api/admin/brands",
+      ATTRIBUTION_SUMMARY: "/api/admin/brands/attribution-summary",
       DETAIL: (brandProfileId: string) =>
         `/api/admin/brands/${encodeURIComponent(brandProfileId)}`,
       WISHLISTS: (brandProfileId: string) =>

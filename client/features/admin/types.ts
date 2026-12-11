@@ -820,3 +820,19 @@ export interface AdminCreatorAttributionSummary {
   attributedCompletions: number;
   rows: CreatorAttributionSummaryRow[];
 }
+
+/** One UTM cohort of brand registrations on the admin attribution page. */
+export interface BrandAttributionSummaryRow {
+  source: string;
+  medium: string;
+  campaign: string;
+  registrations: number;
+}
+
+/** The brand side of the admin attribution report. */
+export interface AdminBrandAttributionSummary {
+  windowDays: number | null;
+  totalRegistrations: number;
+  attributedRegistrations: number;
+  rows: BrandAttributionSummaryRow[];
+}

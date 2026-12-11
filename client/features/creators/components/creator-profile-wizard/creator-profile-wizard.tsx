@@ -65,7 +65,7 @@ import type {
   CreatorProfileLanguagePayload,
 } from "@/features/creators/api/create-creator-profile";
 import type { UpdateCreatorProfilePayload } from "@/features/creators/api/update-creator-profile";
-import { readUtmCookie } from "@/features/creators/utils/read-utm-cookie";
+import { readUtmCookie } from "@/lib/utm-cookie";
 
 import { useCreatorProfileImage } from "@/features/creators/hooks/use-creator-profile-image";
 import { useCreatorIntroVideo } from "@/features/creators/hooks/use-creator-intro-video";

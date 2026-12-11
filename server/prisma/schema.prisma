@@ -1543,6 +1543,14 @@ model BrandProfile {
   /// notifications to stop without revoking it at the browser level. With no
   /// subscription on file the send skips regardless.
   pushNotificationsEnabled     Boolean           @default(true)
+  /// Attribution for the brand's registration, captured once at sign-up from
+  /// the gc_utm cookie the landing page set, so we can see which campaign or
+  /// message brought a brand to register (utmSource = "notification",
+  /// utmMedium = email/whatsapp/push for our own links, or a marketing value).
+  /// Null when the brand arrived with no UTM.
+  utmSource                    String?
+  utmMedium                    String?
+  utmCampaign                  String?
   createdAt                    DateTime          @default(now())
   updatedAt                    DateTime          @updatedAt
 

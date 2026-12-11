@@ -1,6 +1,7 @@
 import api from "@/lib/api";
 import { ENDPOINTS } from "@/lib/endpoints";
 import { getMetaBrowserIds } from "@/lib/meta-pixel";
+import { readUtmCookie } from "@/lib/utm-cookie";
 
 export type CompleteBrandSetupPayload = {
   contactFullName?: string;
@@ -33,6 +34,9 @@ export async function completeBrandSetup(
       ...payload,
       ...(fbp ? { metaFbp: fbp } : {}),
       ...(fbc ? { metaFbc: fbc } : {}),
+      // Attribute this registration to the campaign/message that brought the
+      // brand here. Stored once, at create, on the server.
+      ...readUtmCookie(),
     },
   );
   return data;

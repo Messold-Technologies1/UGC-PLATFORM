@@ -2,9 +2,10 @@
  * Read the `gc_utm` attribution cookie set on landing (see the landing-page
  * capture that writes it as JSON, 30-day, SameSite=Lax).
  *
- * This is a deliberately small, local reader for the creator go-live path so
- * this change stays self-contained; the checkout path has its own reader in
- * `@/lib/attribution`. Both agree on the cookie name and shape.
+ * Small, self-contained reader shared by the conversion points that attribute
+ * a sign-up or completion (creator go-live, brand registration); the checkout
+ * path has its own reader in `@/lib/attribution`. All agree on the cookie name
+ * and shape.
  *
  * Returns only the keys that are actually set, so callers can spread it
  * straight into a request body without planting empty strings.

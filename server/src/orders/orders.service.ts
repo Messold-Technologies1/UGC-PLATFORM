@@ -4902,6 +4902,9 @@ export class OrdersService {
       razorpayOrderId: string | null;
       razorpayPaymentId: string | null;
       razorpayRefundId: string | null;
+      utmSource?: string | null;
+      utmMedium?: string | null;
+      utmCampaign?: string | null;
       couponCodeSnapshot?: string | null;
       couponNameSnapshot?: string | null;
       discountTypeSnapshot?: string | null;
@@ -4915,6 +4918,9 @@ export class OrdersService {
       razorpayOrderId: order.razorpayOrderId,
       razorpayPaymentId: order.razorpayPaymentId,
       razorpayRefundId: order.razorpayRefundId,
+      utmSource: order.utmSource ?? null,
+      utmMedium: order.utmMedium ?? null,
+      utmCampaign: order.utmCampaign ?? null,
       isFreeOrder: !!order.isFreeOrder,
       coupon: order.couponCodeSnapshot
         ? {
@@ -5612,6 +5618,9 @@ export class OrdersService {
         razorpayPaymentId: true,
         razorpayRefundId: true,
         refundedAt: true,
+        utmSource: true,
+        utmMedium: true,
+        utmCampaign: true,
         couponCodeSnapshot: true,
         couponNameSnapshot: true,
         discountTypeSnapshot: true,

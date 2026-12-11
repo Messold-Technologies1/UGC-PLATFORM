@@ -688,6 +688,10 @@ export interface AdminOrderDetailsDto extends OrderDetailsPublic {
   razorpayOrderId?: string | null;
   razorpayPaymentId?: string | null;
   razorpayRefundId?: string | null;
+  /** Campaign attribution (UTM), last-touch, captured in the buyer's browser. */
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
   pricingLedger?: OrderPricingLedgerDto;
   revisionPurchases?: OrderRevisionPurchaseDto[];
   usageRightsPurchases?: OrderUsageRightsPurchaseDto[];

@@ -818,6 +818,16 @@ model Order {
   metaFbp String?
   metaFbc String?
 
+  /// Campaign attribution (UTM) read in the buyer's browser when this checkout
+  /// was created — last-touch, from a cookie the frontend sets on landing.
+  /// Notification links set utmSource = "notification", utmMedium = the channel
+  /// (email / whatsapp / push) and utmCampaign = the event, so the admin can see
+  /// an order that followed a message; any other campaign link (ads, social)
+  /// lands here too. All optional — tracking is best-effort.
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+
   /// Denormalized chat inbox: sort key (latest message time, or order activity when no messages).
   lastChatActivityAt          DateTime              @default(now())
   lastChatMessageId           String?               @db.Uuid

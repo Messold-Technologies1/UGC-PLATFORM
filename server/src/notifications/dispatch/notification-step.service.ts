@@ -38,6 +38,59 @@ import {
 /** Thrown for a failure that retrying cannot fix, so it burns one attempt not three. */
 export class PermanentSendError extends Error {}
 
+/** Append UTM query params to an absolute URL; a non-URL is returned untouched. */
+function appendUtm(
+  url: string,
+  utm: { source: string; medium: string; campaign: string },
+): string {
+  try {
+    const u = new URL(url);
+    u.searchParams.set('utm_source', utm.source);
+    u.searchParams.set('utm_medium', utm.medium);
+    u.searchParams.set('utm_campaign', utm.campaign);
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
+const UTM_MEDIUM: Record<NotificationChannel, string> = {
+  [NotificationChannel.EMAIL]: 'email',
+  [NotificationChannel.WHATSAPP]: 'whatsapp',
+  [NotificationChannel.PUSH]: 'push',
+};
+
+/**
+ * Tag a recipient's link variables with UTM parameters for one channel, so an
+ * order placed after the click is attributable in admin: source=notification,
+ * medium=the channel, campaign=the event. Only non-empty string links are
+ * touched; everything else passes through unchanged.
+ */
+function withChannelUtm(
+  recipient: ResolvedRecipient,
+  channel: NotificationChannel,
+  eventKey: string,
+): ResolvedRecipient {
+  const utm = {
+    source: 'notification',
+    medium: UTM_MEDIUM[channel] ?? 'notification',
+    campaign: eventKey,
+  };
+  const { actionUrl, creatorPublicUrl } = recipient.vars;
+  return {
+    ...recipient,
+    vars: {
+      ...recipient.vars,
+      ...(typeof actionUrl === 'string' && actionUrl
+        ? { actionUrl: appendUtm(actionUrl, utm) }
+        : {}),
+      ...(typeof creatorPublicUrl === 'string' && creatorPublicUrl
+        ? { creatorPublicUrl: appendUtm(creatorPublicUrl, utm) }
+        : {}),
+    },
+  };
+}
+
 /**
  * Which of several channel failures the job should fail with.
  *
@@ -335,13 +388,18 @@ export class NotificationStepService {
       return { channel, result: 'skipped', reason: 'no_template' };
     }
 
+    // Tag the links with UTM parameters so an order placed after this message
+    // is attributable in admin: source=notification, medium=the channel,
+    // campaign=the event. The order stores these when the buyer checks out.
+    const tagged = withChannelUtm(recipient, channel, job.eventKey);
+
     try {
       const providerMessageId =
         channel === NotificationChannel.EMAIL
-          ? await this.sendEmail(job, recipient, address, opts.emailTemplateId)
+          ? await this.sendEmail(job, tagged, address, opts.emailTemplateId)
           : channel === NotificationChannel.WHATSAPP
             ? await this.sendWhatsApp(
-                recipient,
+                tagged,
                 address,
                 opts.whatsappTemplateName,
                 opts.whatsappBodyVars,
@@ -349,7 +407,7 @@ export class NotificationStepService {
                 opts.whatsappSendActionButton,
                 opts.whatsappButtons,
               )
-            : await this.sendPush(job, recipient, opts.emailTemplateId, {
+            : await this.sendPush(job, tagged, opts.emailTemplateId, {
                 suppressWhenViewing: opts.suppressWhenViewing,
               });
 

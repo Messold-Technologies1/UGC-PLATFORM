@@ -282,7 +282,10 @@ describe('NotificationStepService.deliver', () => {
       { buttons?: Array<{ index: number; text: string }> },
     ];
     expect(sent.buttons).toEqual([
-      { index: 0, text: "brand/orders/ord_1" },
+      {
+        index: 0,
+        text: "brand/orders/ord_1?utm_source=notification&utm_medium=whatsapp&utm_campaign=order-content-delivered-for-brand",
+      },
     ]);
   });
 
@@ -309,7 +312,10 @@ describe('NotificationStepService.deliver', () => {
       { buttons?: Array<{ index: number; text: string }> },
     ];
     expect(sent.buttons).toEqual([
-      { index: 1, text: "brand/orders/ord_1" },
+      {
+        index: 1,
+        text: "brand/orders/ord_1?utm_source=notification&utm_medium=whatsapp&utm_campaign=order-content-delivered-for-brand",
+      },
     ]);
   });
 
@@ -605,7 +611,7 @@ describe('NotificationStepService.deliver — the push channel', () => {
       expect.objectContaining({
         title: 'Your content is ready',
         body: 'hi',
-        url: 'https://app.gocollab.io/brand/orders/ord_1',
+        url: 'https://app.gocollab.io/brand/orders/ord_1?utm_source=notification&utm_medium=push&utm_campaign=order-content-delivered-for-brand',
       }),
     );
     // No provider id: a push touches N services and none of them hands back an

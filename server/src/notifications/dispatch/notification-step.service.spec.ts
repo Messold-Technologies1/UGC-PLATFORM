@@ -65,6 +65,7 @@ function build(opts: Options = {}) {
     countForUser: jest.fn().mockResolvedValue(opts.pushSubscriptions ?? 1),
   };
   const renderer = {
+    hasTemplate: jest.fn().mockResolvedValue(true),
     render: jest.fn().mockResolvedValue({
       subject: opts.subject ?? 'Your content is ready',
       html: '<p>hi</p>',
@@ -230,6 +231,21 @@ describe('NotificationStepService.deliver', () => {
       'log1',
       expect.objectContaining({ providerMessageId: 'ses-msg-1' }),
     );
+  });
+
+  it('skips email as no_template when no template exists, still sends WhatsApp', async () => {
+    const { service, ses, whatsapp, renderer } = build();
+    renderer.hasTemplate.mockResolvedValue(false);
+
+    const outcomes = await service.deliver(job);
+
+    const email = outcomes.find(
+      (o) => o.channel === NotificationChannel.EMAIL,
+    );
+    expect(email).toMatchObject({ result: 'skipped', reason: 'no_template' });
+    expect(ses.send).not.toHaveBeenCalled();
+    // WhatsApp uses its own Meta template, so it is unaffected.
+    expect(whatsapp.send).toHaveBeenCalledTimes(1);
   });
 
   /**

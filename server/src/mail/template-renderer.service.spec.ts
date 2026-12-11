@@ -141,10 +141,26 @@ describe('TemplateRendererService', () => {
   describe('template coverage', () => {
     const allKeys = Object.values(EmailTemplateKey);
 
-    it('compiles every EmailTemplateKey at boot', () => {
-      expect(allKeys.length).toBeGreaterThan(0);
+    /**
+     * Keys that intentionally ship with NO bundled template — their template is
+     * authored in the admin UI. Listed explicitly so an accidentally-missing
+     * template file is still caught (it would make the two sets disagree below),
+     * while a deliberate one is documented here in one line.
+     */
+    const TEMPLATE_OPTIONAL: EmailTemplateKey[] = [
+      EmailTemplateKey.ORDER_PRODUCT_RECEIVED_FOR_CREATOR,
+    ];
+    const bundledKeys = allKeys.filter((k) => !TEMPLATE_OPTIONAL.includes(k));
 
-      for (const key of allKeys) {
+    it('bundles a template for every key except the admin-managed ones', () => {
+      const withoutFile = allKeys.filter((k) => !service.has(k));
+      expect(withoutFile.sort()).toEqual([...TEMPLATE_OPTIONAL].sort());
+    });
+
+    it('compiles every bundled EmailTemplateKey at boot', () => {
+      expect(bundledKeys.length).toBeGreaterThan(0);
+
+      for (const key of bundledKeys) {
         expect(() => service.render(key, {})).not.toThrow();
       }
     });
@@ -192,7 +208,7 @@ describe('TemplateRendererService', () => {
       },
     };
 
-    it.each(allKeys)('renders a non-empty subject and body for %s', (key) => {
+    it.each(bundledKeys)('renders a non-empty subject and body for %s', (key) => {
       const { subject, html, text } = service.render(key, {
         ...(CONDITIONAL_CONTEXT[key] ?? {}),
       });

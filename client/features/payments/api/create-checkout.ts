@@ -1,6 +1,7 @@
 import api from "@/lib/api";
 import { ENDPOINTS } from "@/lib/endpoints";
 import { getMetaBrowserIds } from "@/lib/meta-pixel";
+import { getUtmAttribution } from "@/lib/attribution";
 
 export type CreateCheckoutPayload = {
   creatorId: string;
@@ -55,10 +56,16 @@ export async function createCheckout(
   // them so the Purchase conversion — fired server-side from a webhook, long
   // after this request — still attributes to the ad that brought them.
   const { fbp, fbc } = getMetaBrowserIds();
+  // Campaign attribution captured on landing — stored on the order so the admin
+  // can see what drove it (a notification message, an ad, a social post).
+  const utm = getUtmAttribution();
   const { data } = await api.post<CheckoutSession>(ENDPOINTS.ORDERS.CHECKOUT, {
     ...payload,
     ...(fbp ? { metaFbp: fbp } : {}),
     ...(fbc ? { metaFbc: fbc } : {}),
+    ...(utm.utmSource ? { utmSource: utm.utmSource } : {}),
+    ...(utm.utmMedium ? { utmMedium: utm.utmMedium } : {}),
+    ...(utm.utmCampaign ? { utmCampaign: utm.utmCampaign } : {}),
   });
   return data;
 }

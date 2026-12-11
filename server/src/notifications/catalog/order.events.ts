@@ -60,6 +60,7 @@ const commonVars = {
 const creatorOrderVarsSpec = {
   creatorName: { type: 'string', example: 'Ananya R' },
   amountPayableToCreator: { type: 'money', example: '₹3,999.20' },
+  daysLeftForSubmission: { type: 'number', example: '2' },
 } as const;
 
 /** The only outcome the resolve path currently emits (the no-refund path). */

@@ -67,6 +67,7 @@ export const CATEGORY_VARS: Record<
     // them is wired to a buyer-facing event (never shown to a brand).
     creatorName: { type: 'string', example: 'Ananya R' },
     amountPayableToCreator: { type: 'money', example: '₹3,999.20' },
+    daysLeftForSubmission: { type: 'number', example: '2' },
   },
 };
 

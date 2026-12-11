@@ -231,6 +231,9 @@ export class OrdersController {
       checkoutSessionKey: dto.checkoutSessionKey,
       metaFbp: dto.metaFbp,
       metaFbc: dto.metaFbc,
+      utmSource: dto.utmSource,
+      utmMedium: dto.utmMedium,
+      utmCampaign: dto.utmCampaign,
     });
   }
 
@@ -258,6 +261,9 @@ export class OrdersController {
       couponCode: dto.couponCode,
       metaFbp: dto.metaFbp,
       metaFbc: dto.metaFbc,
+      utmSource: dto.utmSource,
+      utmMedium: dto.utmMedium,
+      utmCampaign: dto.utmCampaign,
     });
   }
 

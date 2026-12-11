@@ -109,6 +109,26 @@ function metaAttributionWriteData(source: {
 }
 
 /**
+ * Normalize the campaign (UTM) attribution a checkout carries into order write
+ * data. Blank or absent becomes null, the same as the Meta cookies above.
+ */
+function utmAttributionWriteData(source: {
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+}): {
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+} {
+  return {
+    utmSource: source.utmSource?.trim() || null,
+    utmMedium: source.utmMedium?.trim() || null,
+    utmCampaign: source.utmCampaign?.trim() || null,
+  };
+}
+
+/**
  * Nested `BrandProfile` fields for order API brand snapshots.
  * Cast so Prisma accepts the select object even if generated types lag (run `npx prisma generate` in `server/` after schema changes).
  */
@@ -1203,6 +1223,9 @@ export class OrdersService {
      */
     metaFbp?: string | null;
     metaFbc?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
   }): Promise<CheckoutSessionResult> {
     const actor = await this.resolveBrandActor({
       actorUserId: params.actorUserId,
@@ -1213,6 +1236,7 @@ export class OrdersService {
     // Written on every order this checkout creates, and refreshed when it
     // reuses a draft, so the newest click an order is attributed to wins.
     const metaWriteData = metaAttributionWriteData(params);
+    const utmWriteData = utmAttributionWriteData(params);
 
     const {
       pkg,
@@ -1297,6 +1321,7 @@ export class OrdersService {
           expectedAmountPaise: 0,
           checkoutSessionKey,
           ...metaWriteData,
+          ...utmWriteData,
           ...zeroWriteData,
         },
         select: { id: true, currency: true },
@@ -1371,6 +1396,7 @@ export class OrdersService {
             creditsAppliedPaise: creditsToApply,
             checkoutSessionKey,
             ...metaWriteData,
+            ...utmWriteData,
             ...couponWriteData,
           },
           select: { id: true, currency: true },
@@ -1583,6 +1609,7 @@ export class OrdersService {
           expectedAmountPaise: netAmountPaise,
           creditsAppliedPaise: 0,
           ...metaWriteData,
+          ...utmWriteData,
           ...couponWriteData,
           razorpayOrderId,
         },
@@ -1630,6 +1657,7 @@ export class OrdersService {
         expectedAmountPaise: netAmountPaise,
         checkoutSessionKey,
         ...metaWriteData,
+        ...utmWriteData,
         ...couponWriteData,
       },
       select: { id: true, currency: true },
@@ -1688,6 +1716,9 @@ export class OrdersService {
     /** See {@link createCheckout} — replayed on each child order's Purchase. */
     metaFbp?: string | null;
     metaFbc?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
   }): Promise<BulkCheckoutSessionResult> {
     const actor = await this.resolveBrandActor({
       actorUserId: params.actorUserId,
@@ -1816,6 +1847,7 @@ export class OrdersService {
       // One payment, many orders: every child carries the buyer's attribution,
       // so each one's Purchase can be matched on its own.
       ...metaAttributionWriteData(params),
+      ...utmAttributionWriteData(params),
     });
 
     // Zero-rupee cart: a full-value (e.g. 100%) coupon covers the whole cart, so

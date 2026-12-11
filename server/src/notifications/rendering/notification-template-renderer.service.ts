@@ -105,6 +105,17 @@ export class NotificationTemplateRenderer {
   }
 
   /**
+   * Whether this request has anything to render: an admin-authored DB template,
+   * or a bundled file on disk. False means the event's template has not been
+   * created yet — the send path skips it as `no_template` rather than erroring.
+   */
+  async hasTemplate(req: RenderRequest): Promise<boolean> {
+    const row = await this.findTemplate(req);
+    if (row) return true;
+    return this.legacy.has(req.templateName as EmailTemplateKey);
+  }
+
+  /**
    * The same event, as a browser notification.
    *
    * Derived from the email rather than authored separately: the subject is

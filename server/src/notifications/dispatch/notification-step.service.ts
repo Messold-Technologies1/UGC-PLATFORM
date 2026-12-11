@@ -319,6 +319,22 @@ export class NotificationStepService {
       return { channel, result: 'skipped', reason: 'sending_disabled' };
     }
 
+    // Email and push render from a template (push derives from the email copy);
+    // WhatsApp uses its own Meta template. When the event has no template yet —
+    // no bundled file and no admin row — skip rather than fail, so an event can
+    // ship before its template is authored in the UI.
+    if (
+      channel !== NotificationChannel.WHATSAPP &&
+      !(await this.renderer.hasTemplate({
+        templateId: opts.emailTemplateId,
+        templateName: job.eventKey,
+        context: recipient.vars,
+      }))
+    ) {
+      await this.log.recordSkip({ ...claimBase, skippedReason: 'no_template' });
+      return { channel, result: 'skipped', reason: 'no_template' };
+    }
+
     try {
       const providerMessageId =
         channel === NotificationChannel.EMAIL

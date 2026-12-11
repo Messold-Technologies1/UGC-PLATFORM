@@ -167,7 +167,12 @@ export function AdminEventsTable() {
               rows.map((row) => (
                 <tr key={row.id} className={cn(row.hiddenAt && "bg-gc-brand-soft/35")}>
                   <td className="border-b border-border/60 px-5 py-4 align-top">
-                    <span className="text-[13px] font-bold">{row.creatorName}</span>
+                    <span className="block text-[13px] font-bold">
+                      {row.creatorName}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-gc-muted">
+                      {row.creatorSlug}
+                    </span>
                   </td>
                   <td className="max-w-96 border-b border-border/60 px-5 py-4 align-top text-[13px] leading-relaxed text-gc-ink-muted">
                     {row.body}

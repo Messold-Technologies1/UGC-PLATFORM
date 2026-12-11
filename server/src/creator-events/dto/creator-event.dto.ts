@@ -125,8 +125,10 @@ export class AdminCreatorEventDto {
   @ApiPropertyOptional({ nullable: true }) endsOn!: string | null;
   @ApiProperty({ description: 'The end date has passed.' }) ended!: boolean;
   @ApiProperty() creatorId!: string;
-  @ApiProperty({ description: 'The creator public slug.' })
+  @ApiProperty({ description: "The creator's display name (admin-only)." })
   creatorName!: string;
+  @ApiProperty({ description: 'The creator public slug, for lookups.' })
+  creatorSlug!: string;
   @ApiPropertyOptional({ nullable: true }) hiddenAt!: Date | null;
   @ApiPropertyOptional({ nullable: true }) hiddenReason!: string | null;
 

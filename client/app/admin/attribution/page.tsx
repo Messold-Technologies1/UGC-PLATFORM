@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Megaphone, Mail, MessageCircle, Bell, Link2 } from "lucide-react";
+import {
+  Megaphone,
+  Mail,
+  MessageCircle,
+  Bell,
+  Link2,
+  MousePointerClick,
+} from "lucide-react";
 
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,9 +19,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useAdminAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-attribution-summary-query";
 import { useAdminCreatorAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-creator-attribution-summary-query";
 import { useAdminBrandAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-brand-attribution-summary-query";
+import {
+  useNotificationClickSummaryQuery,
+  useNotificationClickRecipientsQuery,
+} from "@/features/notifications/hooks/use-notification-clicks";
+import type {
+  NotificationChannelName,
+  NotificationClickSummaryRow,
+} from "@/features/notifications/types";
 
 /**
  * Window options. The value is the `windowDays` the API takes; 0 means all
@@ -27,7 +48,7 @@ const RANGE_OPTIONS = [
   { value: "0", label: "All time" },
 ] as const;
 
-type Tab = "orders" | "creators" | "brands";
+type Tab = "orders" | "creators" | "brands" | "clicks";
 
 /** paise → "₹1,234" (whole rupees; attribution is a scale read, not accounting). */
 function formatPaise(paise: number): string {
@@ -365,6 +386,196 @@ function BrandsView({ windowDays }: { windowDays: number }) {
   );
 }
 
+/** Channel badge for the clicks tab (clicks carry an uppercase channel, not a UTM medium). */
+function ChannelBadge({ channel }: { channel: NotificationChannelName }) {
+  const map = {
+    EMAIL: { icon: <Mail className="size-3.5" />, label: "email" },
+    WHATSAPP: { icon: <MessageCircle className="size-3.5" />, label: "whatsapp" },
+    PUSH: { icon: <Bell className="size-3.5" />, label: "push" },
+  } as const;
+  const { icon, label } = map[channel] ?? map.EMAIL;
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">
+      {icon}
+      {label}
+    </span>
+  );
+}
+
+function fmtDateTime(dt: string): string {
+  try {
+    return new Date(dt).toLocaleString("en-IN", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  } catch {
+    return dt;
+  }
+}
+
+/** Drill-down dialog: which recipients clicked a given event. */
+function ClickRecipientsDialog({
+  row,
+  windowDays,
+  onClose,
+}: {
+  row: NotificationClickSummaryRow | null;
+  windowDays: number;
+  onClose: () => void;
+}) {
+  const { data, isLoading } = useNotificationClickRecipientsQuery({
+    eventKey: row?.eventKey ?? null,
+    channel: row?.channel,
+    windowDays,
+  });
+
+  return (
+    <Dialog open={Boolean(row)} onOpenChange={(o) => (o ? null : onClose())}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            {row?.label ?? row?.eventKey}
+            {row ? <ChannelBadge channel={row.channel} /> : null}
+          </DialogTitle>
+        </DialogHeader>
+        {isLoading ? (
+          <div className="space-y-2">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        ) : !data || data.recipients.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            No clicks recorded for this event in the window.
+          </p>
+        ) : (
+          <div className="max-h-[60vh] overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-background">
+                <tr className="border-b text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <th className="py-2 pr-2">Recipient</th>
+                  <th className="py-2 pr-2">Type</th>
+                  <th className="py-2 pr-2 text-right">Clicks</th>
+                  <th className="py-2 pl-2 text-right">Last clicked</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.recipients.map((r, i) => (
+                  <tr key={`${r.toAddress}|${i}`} className="border-b last:border-0">
+                    <td className="py-2 pr-2 font-medium">{r.toAddress}</td>
+                    <td className="py-2 pr-2 text-muted-foreground">
+                      {r.recipientProfileType ?? "—"}
+                    </td>
+                    <td className="py-2 pr-2 text-right tabular-nums">
+                      {r.clickCount}
+                    </td>
+                    <td className="py-2 pl-2 text-right text-muted-foreground">
+                      {fmtDateTime(r.lastClickedAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Clicks view: which notification events get their button clicked, by channel. */
+function ClicksView({ windowDays }: { windowDays: number }) {
+  const { data, isLoading, isError } =
+    useNotificationClickSummaryQuery(windowDays);
+  const [selected, setSelected] = useState<NotificationClickSummaryRow | null>(
+    null,
+  );
+
+  if (isError) {
+    return (
+      <Card className="p-6 text-sm text-destructive">
+        Could not load the click report.
+      </Card>
+    );
+  }
+  if (isLoading) return <LoadingState />;
+
+  const rows = data?.rows ?? [];
+  const totalClicks = rows.reduce((s, r) => s + r.totalClicks, 0);
+
+  if (rows.length === 0) {
+    return (
+      <Card className="p-8 text-center">
+        <div className="text-sm font-semibold">No clicks recorded yet</div>
+        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+          Clicks are recorded from the moment this ships — there is no history
+          before it. Once notifications go out and recipients tap the button,
+          they show up here. Try widening the range.
+        </p>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        {totalClicks.toLocaleString("en-IN")} clicks across{" "}
+        {rows.length.toLocaleString("en-IN")} event/channel rows. Select a row
+        to see which recipients clicked.
+      </p>
+      <Card className="overflow-hidden p-0">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-3">Event</th>
+                <th className="px-4 py-3">Channel</th>
+                <th className="px-4 py-3 text-right">Sent</th>
+                <th className="px-4 py-3 text-right">Clicked</th>
+                <th className="px-4 py-3 text-right">Click rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr
+                  key={`${r.eventKey}|${r.channel}|${i}`}
+                  onClick={() => setSelected(r)}
+                  className="cursor-pointer border-b last:border-0 hover:bg-accent/40"
+                >
+                  <td className="px-4 py-3">
+                    <div className="font-medium">{r.label ?? r.eventKey}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {r.eventKey}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <ChannelBadge channel={r.channel} />
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {r.sent.toLocaleString("en-IN")}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                    {r.clickedRecipients.toLocaleString("en-IN")}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {r.clickRate}%
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <ClickRecipientsDialog
+        row={selected}
+        windowDays={windowDays}
+        onClose={() => setSelected(null)}
+      />
+    </div>
+  );
+}
+
 export default function AttributionPage() {
   const [range, setRange] = useState<string>("30");
   const [tab, setTab] = useState<Tab>("orders");
@@ -374,6 +585,7 @@ export default function AttributionPage() {
     { id: "orders", label: "Orders" },
     { id: "creators", label: "Creator profiles" },
     { id: "brands", label: "Brand registrations" },
+    { id: "clicks", label: "Notification clicks" },
   ];
 
   return (
@@ -385,12 +597,13 @@ export default function AttributionPage() {
             Attribution
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Conversions that arrived carrying a UTM tag &mdash; the links in our
-            notification emails and WhatsApp messages, plus any campaign someone
-            landed with. <strong>Orders</strong> tracks placed orders;{" "}
-            <strong>Creator profiles</strong> tracks creators who finished their
-            profile; <strong>Brand registrations</strong> tracks brands that
-            signed up.
+            How our notification links and campaigns drive the business.{" "}
+            <strong>Orders</strong>, <strong>Creator profiles</strong> and{" "}
+            <strong>Brand registrations</strong> track conversions that arrived
+            carrying a UTM tag (an order placed, a profile finished, a brand
+            signed up). <strong>Notification clicks</strong> tracks who taps the
+            button in our emails, WhatsApp and push — regardless of whether they
+            convert.
           </p>
         </div>
 
@@ -429,8 +642,10 @@ export default function AttributionPage() {
         <OrdersView windowDays={windowDays} />
       ) : tab === "creators" ? (
         <CreatorsView windowDays={windowDays} />
-      ) : (
+      ) : tab === "brands" ? (
         <BrandsView windowDays={windowDays} />
+      ) : (
+        <ClicksView windowDays={windowDays} />
       )}
     </div>
   );

@@ -28,6 +28,7 @@ import {
   SocialConnectionDto,
 } from './dto/social-connection-response.dto';
 import {
+  AdminInstagramConnectionDto,
   AdminInstagramConnectionListDto,
   InstagramTokenHealthDto,
 } from './dto/admin-social-health.dto';
@@ -46,6 +47,72 @@ const TOKEN_REFRESH_THRESHOLD_MS = 7 * 24 * 60 * 60_000;
  * cannot succeed.
  */
 const MIN_TOKEN_AGE_MS = 24 * 60 * 60_000;
+
+/**
+ * The creator fields the admin connection row is built from. Shared by the
+ * list and the single-creator lookup so the two can never diverge in what
+ * they report.
+ */
+const ADMIN_CONNECTION_SELECT = {
+  id: true,
+  displayName: true,
+  contactEmail: true,
+  completeProfile: true,
+  isListed: true,
+  user: { select: { email: true, phone: true } },
+  creatorApproval: { select: { status: true } },
+  socialConnections: {
+    where: { platform: SocialPlatform.INSTAGRAM },
+    select: {
+      status: true,
+      username: true,
+      followersCount: true,
+      connectedAt: true,
+      tokenExpiresAt: true,
+      lastSyncedAt: true,
+      lastSyncStatus: true,
+      lastSyncError: true,
+    },
+    take: 1,
+  },
+} satisfies Prisma.CreatorProfileSelect;
+
+type AdminConnectionRow = Prisma.CreatorProfileGetPayload<{
+  select: typeof ADMIN_CONNECTION_SELECT;
+}>;
+
+function toAdminConnectionRow(
+  row: AdminConnectionRow,
+  now: Date,
+): AdminInstagramConnectionDto {
+  const conn = row.socialConnections[0];
+  return {
+    creatorProfileId: row.id,
+    displayName: row.displayName,
+    email: row.user?.email ?? row.contactEmail ?? undefined,
+    phone: row.user?.phone ?? undefined,
+    username: conn?.username ?? undefined,
+    status: conn?.status,
+    reason: describeInstagramConnection({
+      status: conn?.status ?? null,
+      lastSyncError: conn?.lastSyncError,
+      tokenExpiresAt: conn?.tokenExpiresAt,
+      now,
+    }),
+    lastSyncError: conn?.lastSyncError ?? undefined,
+    lastSyncStatus: conn?.lastSyncStatus ?? undefined,
+    connectedAt: conn?.connectedAt?.toISOString(),
+    tokenExpiresAt: conn?.tokenExpiresAt?.toISOString(),
+    daysUntilExpiry: conn?.tokenExpiresAt
+      ? Math.round((conn.tokenExpiresAt.getTime() - now.getTime()) / 86_400_000)
+      : undefined,
+    lastSyncedAt: conn?.lastSyncedAt?.toISOString(),
+    followersCount: conn?.followersCount ?? undefined,
+    completeProfile: row.completeProfile,
+    isListed: row.isListed,
+    approvalStatus: row.creatorApproval?.status,
+  };
+}
 
 interface DemographicRecord {
   [key: string]: number;
@@ -1093,68 +1160,34 @@ export class SocialConnectionsService {
         where,
         take: limit,
         orderBy: { updatedAt: 'desc' },
-        select: {
-          id: true,
-          displayName: true,
-          contactEmail: true,
-          completeProfile: true,
-          isListed: true,
-          user: { select: { email: true, phone: true } },
-          creatorApproval: { select: { status: true } },
-          socialConnections: {
-            where: { platform: SocialPlatform.INSTAGRAM },
-            select: {
-              status: true,
-              username: true,
-              followersCount: true,
-              connectedAt: true,
-              tokenExpiresAt: true,
-              lastSyncedAt: true,
-              lastSyncStatus: true,
-              lastSyncError: true,
-            },
-            take: 1,
-          },
-        },
+        select: ADMIN_CONNECTION_SELECT,
       }),
       this.prisma.creatorProfile.count({ where }),
     ]);
 
     const now = new Date();
-    const connections = rows.map((row) => {
-      const conn = row.socialConnections[0];
-      const reason = describeInstagramConnection({
-        status: conn?.status ?? null,
-        lastSyncError: conn?.lastSyncError,
-        tokenExpiresAt: conn?.tokenExpiresAt,
-        now,
-      });
-      return {
-        creatorProfileId: row.id,
-        displayName: row.displayName,
-        email: row.user?.email ?? row.contactEmail ?? undefined,
-        phone: row.user?.phone ?? undefined,
-        username: conn?.username ?? undefined,
-        status: conn?.status,
-        reason,
-        lastSyncError: conn?.lastSyncError ?? undefined,
-        lastSyncStatus: conn?.lastSyncStatus ?? undefined,
-        connectedAt: conn?.connectedAt?.toISOString(),
-        tokenExpiresAt: conn?.tokenExpiresAt?.toISOString(),
-        daysUntilExpiry: conn?.tokenExpiresAt
-          ? Math.round(
-              (conn.tokenExpiresAt.getTime() - now.getTime()) / 86_400_000,
-            )
-          : undefined,
-        lastSyncedAt: conn?.lastSyncedAt?.toISOString(),
-        followersCount: conn?.followersCount ?? undefined,
-        completeProfile: row.completeProfile,
-        isListed: row.isListed,
-        approvalStatus: row.creatorApproval?.status,
-      };
-    });
+    const connections = rows.map((row) => toAdminConnectionRow(row, now));
 
     return { connections, total };
+  }
+
+  /**
+   * One creator's Instagram connection, for the admin review drawer.
+   *
+   * Deliberately NOT folded into `getPublicInstagramInsights`: that endpoint
+   * is unauthenticated and feeds public creator pages, so the reason and
+   * Instagram's raw error — which say something about the creator's own
+   * account — must not travel on it.
+   */
+  async getInstagramConnectionForAdmin(
+    creatorProfileId: string,
+  ): Promise<AdminInstagramConnectionDto | null> {
+    const row = await this.prisma.creatorProfile.findUnique({
+      where: { id: creatorProfileId },
+      select: ADMIN_CONNECTION_SELECT,
+    });
+    if (!row) return null;
+    return toAdminConnectionRow(row, new Date());
   }
 
   // ---------------------------------------------------------------------------

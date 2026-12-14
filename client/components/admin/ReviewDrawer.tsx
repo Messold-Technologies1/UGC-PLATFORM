@@ -10,6 +10,7 @@ import { useAdminPortfolioVideosQuery } from "@/features/creator-portfolio/hooks
 import { useCreatorProfileQuery } from "@/features/creators/hooks/use-creator-profile-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePublicInstagramInsightsQuery } from "@/features/creators/hooks/use-public-instagram-insights";
+import { useInstagramConnectionForCreatorQuery } from "@/features/admin/instagram/use-instagram-connections";
 import {
   refreshCreatorInstagramInsights,
   publicInstagramInsightsQueryKey,
@@ -57,6 +58,13 @@ function InstagramReviewPanel({ profileId }: { profileId: string }) {
   const { data, isLoading } = usePublicInstagramInsightsQuery(profileId, {
     enabled: Boolean(profileId),
   });
+  // The public insights endpoint reports only connected true/false, so it
+  // cannot distinguish a creator who never connected from one whose token
+  // Instagram invalidated. This admin-only query carries the reason.
+  const { data: connection } = useInstagramConnectionForCreatorQuery(
+    profileId,
+    { enabled: Boolean(profileId) },
+  );
 
   if (isLoading) {
     return (
@@ -67,15 +75,64 @@ function InstagramReviewPanel({ profileId }: { profileId: string }) {
   }
 
   if (!data || !data.connected) {
+    const reason = connection?.reason;
+    const neverConnected = !reason || reason.code === "never_connected";
     return (
-      <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border/50 bg-card/30 py-16 text-center text-muted-foreground">
-        <Instagram className="h-6 w-6 opacity-50" />
-        <p className="text-sm font-medium text-foreground">
-          Instagram not connected
-        </p>
-        <p className="max-w-xs text-xs">
-          This creator hasn&rsquo;t connected an Instagram account yet.
-        </p>
+      <div className="space-y-3">
+        <div
+          className={cn(
+            "flex flex-col items-center gap-2 rounded-2xl border border-dashed py-12 text-center",
+            neverConnected
+              ? "border-border/50 bg-card/30 text-muted-foreground"
+              : "border-rose-500/40 bg-rose-500/5 text-muted-foreground",
+          )}
+        >
+          <Instagram
+            className={cn(
+              "h-6 w-6",
+              neverConnected ? "opacity-50" : "text-rose-600",
+            )}
+          />
+          <p className="text-sm font-semibold text-foreground">
+            {reason?.title ?? "Instagram not connected"}
+          </p>
+          <p className="max-w-md px-4 text-xs leading-relaxed">
+            {reason?.detail ??
+              "This creator hasn’t connected an Instagram account yet."}
+          </p>
+          {connection?.username ? (
+            <p className="text-xs">
+              Last connected as{" "}
+              <a
+                href={`https://instagram.com/${connection.username}`}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="font-semibold text-foreground hover:underline"
+              >
+                @{connection.username}
+              </a>
+              {connection.connectedAt
+                ? ` on ${formatSubmittedAt(connection.connectedAt)}`
+                : null}
+            </p>
+          ) : null}
+          {reason?.needsReconnect && !neverConnected ? (
+            <p className="max-w-md px-4 text-xs font-medium text-rose-700">
+              Not a reason to reject this profile on its own &mdash; the creator
+              has to reconnect before it can go live.
+            </p>
+          ) : null}
+        </div>
+        {connection?.lastSyncError ? (
+          <details className="rounded-xl border border-border/40 bg-card/30 p-3">
+            <summary className="cursor-pointer text-[11px] font-semibold text-muted-foreground hover:text-foreground">
+              Instagram&rsquo;s raw message
+            </summary>
+            <p className="mt-2 break-words rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
+              {connection.lastSyncError}
+            </p>
+          </details>
+        ) : null}
       </div>
     );
   }
@@ -296,6 +353,16 @@ function ReviewProfileSections({
   const { data: igPreview } = usePublicInstagramInsightsQuery(profile.id, {
     enabled: Boolean(profile.id),
   });
+  const { data: igConnection } = useInstagramConnectionForCreatorQuery(
+    profile.id,
+    { enabled: Boolean(profile.id) },
+  );
+  // "Needs reconnect" and "never connected" both render as not-connected in
+  // the public preview, and only one of them is the creator's doing.
+  const igBroken =
+    !igPreview?.connected &&
+    igConnection != null &&
+    igConnection.reason.code !== "never_connected";
 
   const tabClass = (tab: "profile" | "instagram") =>
     cn(
@@ -325,6 +392,10 @@ function ReviewProfileSections({
           {igPreview?.connected ? (
             <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
               Live
+            </span>
+          ) : igBroken ? (
+            <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">
+              {igConnection?.reason.needsReconnect ? "Reconnect" : "Issue"}
             </span>
           ) : null}
         </button>
@@ -406,10 +477,21 @@ function ReviewProfileSections({
               <p className="text-sm font-semibold text-foreground">
                 Check Instagram
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p
+                className={cn(
+                  "text-xs",
+                  igBroken ? "text-rose-600" : "text-muted-foreground",
+                )}
+              >
                 {igPreview?.connected
                   ? `Connected as @${igPreview.username ?? "account"} — view audience metrics`
-                  : "See connection status and audience insights"}
+                  : igBroken
+                    ? `${igConnection?.reason.title} — ${
+                        igConnection?.username
+                          ? `@${igConnection.username} `
+                          : ""
+                      }needs reconnecting`
+                    : "Not connected — see connection status"}
               </p>
             </div>
             <span className="text-xs font-semibold text-primary group-hover:underline">

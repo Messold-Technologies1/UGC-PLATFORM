@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 import { ENDPOINTS } from "@/lib/endpoints";
 import type {
+  AdminInstagramConnection,
   AdminInstagramConnectionList,
   InstagramTokenHealth,
   InstagramTokenRefreshRun,
@@ -110,5 +111,38 @@ export function useRefreshInstagramTokensMutation() {
       });
     },
     onError: (error) => toast.error(errorMessage(error)),
+  });
+}
+
+export const instagramConnectionForCreatorQueryKey = (
+  creatorProfileId: string,
+) => ["admin", "instagram-connection", creatorProfileId] as const;
+
+/**
+ * One creator's connection, for the review drawer.
+ *
+ * Separate from the public insights query the drawer already runs: that one
+ * is unauthenticated and reports only `connected: true | false`, which made a
+ * token killed by a password change look identical to a creator who never
+ * connected. An admin deciding whether to reject someone needs the difference.
+ */
+export function useInstagramConnectionForCreatorQuery(
+  creatorProfileId: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: instagramConnectionForCreatorQueryKey(creatorProfileId),
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<AdminInstagramConnection>(
+        ENDPOINTS.SOCIAL.ADMIN_INSTAGRAM_CONNECTION_FOR_CREATOR(
+          creatorProfileId,
+        ),
+        { signal },
+      );
+      return data;
+    },
+    enabled: options?.enabled !== false && Boolean(creatorProfileId),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 }

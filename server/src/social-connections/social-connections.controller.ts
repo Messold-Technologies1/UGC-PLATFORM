@@ -42,6 +42,7 @@ import {
   ListInstagramMediaQueryDto,
 } from './dto/instagram-media-response.dto';
 import {
+  AdminInstagramConnectionDto,
   AdminInstagramConnectionListDto,
   InstagramTokenHealthDto,
   InstagramTokenRefreshRunDto,
@@ -526,6 +527,26 @@ export class SocialConnectionsController {
       search: query.search,
       limit: query.limit,
     });
+  }
+
+  @Get('admin/instagram/connections/:creatorProfileId')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "One creator's Instagram connection status, with a reason",
+    description:
+      'Feeds the admin review drawer. Separate from the public insights ' +
+      'endpoint on purpose: that one is unauthenticated, so the reason and ' +
+      "Instagram's raw error must not travel on it.",
+  })
+  @ApiOkResponse({ type: AdminInstagramConnectionDto })
+  async instagramConnectionForCreator(
+    @Param('creatorProfileId', new ParseUUIDPipe()) creatorProfileId: string,
+  ): Promise<AdminInstagramConnectionDto> {
+    const row =
+      await this.service.getInstagramConnectionForAdmin(creatorProfileId);
+    if (!row) throw new NotFoundException('Creator profile not found');
+    return row;
   }
 
   @Post('admin/instagram/refresh-tokens')

@@ -14,15 +14,46 @@ import type { NotificationEventsService } from '../notifications/dispatch/notifi
 function build(rows: Record<string, unknown>[] = []) {
   const findMany = jest.fn().mockResolvedValue(rows);
   const count = jest.fn().mockResolvedValue(rows.length);
+  const findUnique = jest.fn().mockResolvedValue(rows[0] ?? null);
 
   const service = new SocialConnectionsService(
-    { creatorProfile: { findMany, count } } as unknown as PrismaService,
+    {
+      creatorProfile: { findMany, count, findUnique },
+    } as unknown as PrismaService,
     { get: () => undefined } as unknown as ConfigService,
     { isConfigured: () => true } as unknown as InstagramClient,
     {} as unknown as NotificationEventsService,
   );
 
-  return { service, findMany };
+  return { service, findMany, findUnique };
+}
+
+/** One creator, token killed by a password change three days after go-live. */
+function expiredCreator(): Record<string, unknown> {
+  return {
+    id: 'creator-1',
+    displayName: 'Rigya Chadha',
+    contactEmail: 'c@example.com',
+    completeProfile: true,
+    isListed: false,
+    user: { email: 'c@example.com', phone: '+910000000000' },
+    creatorApproval: { status: 'SELF_COMPLETED' },
+    socialConnections: [
+      {
+        status: SocialConnectionStatus.EXPIRED,
+        username: 'asouljournal',
+        followersCount: 1200,
+        connectedAt: new Date('2026-12-10T04:55:24Z'),
+        tokenExpiresAt: new Date('2027-02-08T04:55:23Z'),
+        lastSyncedAt: new Date('2026-12-13T18:30:00Z'),
+        lastSyncStatus: 'error',
+        lastSyncError:
+          'Error validating access token: The session has been invalidated ' +
+          'because the user changed their password or Facebook has changed ' +
+          'the session for security reasons.',
+      },
+    ],
+  };
 }
 
 function whereOf(findMany: jest.Mock): { AND: Record<string, unknown>[] } {
@@ -66,32 +97,7 @@ describe('listInstagramConnectionsForAdmin', () => {
   });
 
   it('explains an expired row instead of calling it not connected', async () => {
-    const { service } = build([
-      {
-        id: 'creator-1',
-        displayName: 'Rigya Chadha',
-        contactEmail: 'c@example.com',
-        completeProfile: true,
-        isListed: false,
-        user: { email: 'c@example.com', phone: '+910000000000' },
-        creatorApproval: { status: 'SELF_COMPLETED' },
-        socialConnections: [
-          {
-            status: SocialConnectionStatus.EXPIRED,
-            username: 'asouljournal',
-            followersCount: 1200,
-            connectedAt: new Date('2026-12-10T04:55:24Z'),
-            tokenExpiresAt: new Date('2027-02-08T04:55:23Z'),
-            lastSyncedAt: new Date('2026-12-13T18:30:00Z'),
-            lastSyncStatus: 'error',
-            lastSyncError:
-              'Error validating access token: The session has been ' +
-              'invalidated because the user changed their password or ' +
-              'Facebook has changed the session for security reasons.',
-          },
-        ],
-      },
-    ]);
+    const { service } = build([expiredCreator()]);
 
     const result = await service.listInstagramConnectionsForAdmin({});
     const row = result.connections[0];
@@ -159,5 +165,28 @@ describe('listInstagramConnectionsForAdmin', () => {
     await service.listInstagramConnectionsForAdmin({ limit: 100_000 });
 
     expect((findMany.mock.calls[0] as [{ take: number }])[0].take).toBe(500);
+  });
+});
+
+describe('getInstagramConnectionForAdmin', () => {
+  it('gives the drawer the same reason the list shows', async () => {
+    // The drawer and the list must agree: an admin who opens a creator from
+    // the Instagram page and sees a different story there would not know
+    // which to believe.
+    const { service } = build([expiredCreator()]);
+
+    const row = await service.getInstagramConnectionForAdmin('creator-1');
+
+    expect(row?.reason.code).toBe('password_changed');
+    expect(row?.reason.needsReconnect).toBe(true);
+    expect(row?.username).toBe('asouljournal');
+    expect(row?.lastSyncError).toContain('changed their password');
+  });
+
+  it('returns null for a creator that does not exist', async () => {
+    const { service } = build([]);
+    await expect(
+      service.getInstagramConnectionForAdmin('missing'),
+    ).resolves.toBeNull();
   });
 });

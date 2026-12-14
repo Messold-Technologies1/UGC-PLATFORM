@@ -11,6 +11,7 @@ const ISSUE_CODES: InstagramIssueCode[] = [
   'revoked_by_creator',
   'token_lapsed',
   'rate_limited',
+  'network_unreachable',
   'sync_failing',
   'unknown',
 ];

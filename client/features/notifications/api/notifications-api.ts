@@ -316,3 +316,13 @@ export async function fetchClickRecipients(params: {
   });
   return data;
 }
+
+export async function fetchOrderClicks(
+  windowDays: number,
+): Promise<import("../types").OrderClicks> {
+  const { data } = await api.get<import("../types").OrderClicks>(
+    N.ORDER_CLICKS,
+    { params: windowDays ? { windowDays } : undefined },
+  );
+  return data;
+}

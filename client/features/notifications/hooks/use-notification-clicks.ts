@@ -2,7 +2,16 @@ import { useQuery } from "@tanstack/react-query";
 import {
   fetchClickRecipients,
   fetchClickSummary,
+  fetchOrderClicks,
 } from "../api/notifications-api";
+
+export function useNotificationOrderClicksQuery(windowDays: number) {
+  return useQuery({
+    queryKey: ["admin", "notifications", "order-clicks", windowDays],
+    queryFn: () => fetchOrderClicks(windowDays),
+    staleTime: 30_000,
+  });
+}
 
 export function useNotificationClickSummaryQuery(windowDays: number) {
   return useQuery({

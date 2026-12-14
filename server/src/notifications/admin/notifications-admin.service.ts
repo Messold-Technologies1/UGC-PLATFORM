@@ -1088,4 +1088,68 @@ export class NotificationsAdminService {
       })),
     };
   }
+
+  /**
+   * Orders opened from a notification click. For every `order-*` event the
+   * log row's entityId is the order id, so a clicked order-notification tells
+   * us "this order was opened from this event, on this channel". One row per
+   * clicked (order, event, channel), newest first.
+   */
+  async orderClicks(params: { windowDays?: number }): Promise<{
+    windowDays: number | null;
+    rows: Array<{
+      orderId: string;
+      eventKey: string;
+      label: string | null;
+      channel: NotificationChannel;
+      recipientProfileType: string | null;
+      toAddress: string;
+      clickCount: number;
+      firstClickedAt: string;
+      lastClickedAt: string;
+    }>;
+  }> {
+    const windowDays =
+      params.windowDays && params.windowDays > 0 ? params.windowDays : null;
+    const rows = await this.prisma.notificationLog.findMany({
+      where: {
+        firstClickedAt: { not: null },
+        eventKey: { startsWith: 'order-' },
+        ...(windowDays
+          ? {
+              sentAt: {
+                gte: new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000),
+              },
+            }
+          : {}),
+      },
+      orderBy: { lastClickedAt: 'desc' },
+      take: 200,
+      select: {
+        entityId: true,
+        eventKey: true,
+        channel: true,
+        recipientProfileType: true,
+        toAddress: true,
+        clickCount: true,
+        firstClickedAt: true,
+        lastClickedAt: true,
+      },
+    });
+
+    return {
+      windowDays,
+      rows: rows.map((r) => ({
+        orderId: r.entityId,
+        eventKey: r.eventKey,
+        label: getEventDefinition(r.eventKey)?.label ?? null,
+        channel: r.channel,
+        recipientProfileType: r.recipientProfileType,
+        toAddress: r.toAddress,
+        clickCount: r.clickCount,
+        firstClickedAt: (r.firstClickedAt ?? new Date()).toISOString(),
+        lastClickedAt: (r.lastClickedAt ?? new Date()).toISOString(),
+      })),
+    };
+  }
 }

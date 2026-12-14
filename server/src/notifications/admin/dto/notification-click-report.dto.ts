@@ -99,3 +99,45 @@ export class NotificationClickRecipientsDto {
   @ApiProperty({ type: [NotificationClickRecipientDto] })
   recipients!: NotificationClickRecipientDto[];
 }
+
+/** One order that was opened from a notification click. */
+export class OrderClickRowDto {
+  @ApiProperty({ description: 'The order whose notification was clicked.' })
+  orderId!: string;
+
+  @ApiProperty({ example: 'order-brief-accepted-for-brand' })
+  eventKey!: string;
+
+  @ApiProperty({ example: 'Brief accepted — to brand', nullable: true })
+  label!: string | null;
+
+  @ApiProperty({ enum: NotificationChannel, description: 'The medium (channel) clicked.' })
+  channel!: NotificationChannel;
+
+  @ApiProperty({
+    example: 'brand',
+    nullable: true,
+    description: 'Who opened it (brand / creator / agency).',
+  })
+  recipientProfileType!: string | null;
+
+  @ApiProperty({ example: 'contact@acme.com' })
+  toAddress!: string;
+
+  @ApiProperty({ example: 1 })
+  clickCount!: number;
+
+  @ApiProperty({ format: 'date-time' })
+  firstClickedAt!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  lastClickedAt!: string;
+}
+
+export class OrderClicksDto {
+  @ApiProperty({ example: 30, nullable: true })
+  windowDays!: number | null;
+
+  @ApiProperty({ type: [OrderClickRowDto] })
+  rows!: OrderClickRowDto[];
+}

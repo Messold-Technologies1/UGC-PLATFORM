@@ -334,3 +334,36 @@ export interface SendBroadcastInput {
   whatsappTemplateName?: string | null;
   note?: string | null;
 }
+
+// ─── Click report ────────────────────────────────────────────────
+export type NotificationChannelName = "EMAIL" | "WHATSAPP" | "PUSH";
+
+export type NotificationClickSummaryRow = {
+  eventKey: string;
+  label: string | null;
+  channel: NotificationChannelName;
+  sent: number;
+  clickedRecipients: number;
+  totalClicks: number;
+  clickRate: number;
+};
+
+export type NotificationClickSummary = {
+  windowDays: number | null;
+  rows: NotificationClickSummaryRow[];
+};
+
+export type NotificationClickRecipient = {
+  channel: NotificationChannelName;
+  recipientProfileType: string | null;
+  recipientProfileId: string | null;
+  toAddress: string;
+  clickCount: number;
+  firstClickedAt: string;
+  lastClickedAt: string;
+};
+
+export type NotificationClickRecipients = {
+  eventKey: string;
+  recipients: NotificationClickRecipient[];
+};

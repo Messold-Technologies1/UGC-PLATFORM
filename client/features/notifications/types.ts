@@ -367,3 +367,20 @@ export type NotificationClickRecipients = {
   eventKey: string;
   recipients: NotificationClickRecipient[];
 };
+
+export type OrderClickRow = {
+  orderId: string;
+  eventKey: string;
+  label: string | null;
+  channel: NotificationChannelName;
+  recipientProfileType: string | null;
+  toAddress: string;
+  clickCount: number;
+  firstClickedAt: string;
+  lastClickedAt: string;
+};
+
+export type OrderClicks = {
+  windowDays: number | null;
+  rows: OrderClickRow[];
+};

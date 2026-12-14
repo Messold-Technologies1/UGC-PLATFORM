@@ -87,7 +87,11 @@ describe('refreshExpiringTokens', () => {
       due: [connection()],
     });
 
-    await expect(service.refreshExpiringTokens()).resolves.toBe(1);
+    await expect(service.refreshExpiringTokens()).resolves.toMatchObject({
+      due: 1,
+      refreshed: 1,
+      failed: 0,
+    });
     expect(refreshToken).toHaveBeenCalledWith('old-token');
     expect(update).toHaveBeenCalledTimes(1);
   });
@@ -136,7 +140,9 @@ describe('refreshExpiringTokens', () => {
       ],
     });
 
-    await expect(service.refreshExpiringTokens()).resolves.toBe(1);
+    await expect(service.refreshExpiringTokens()).resolves.toMatchObject({
+      refreshed: 1,
+    });
     expect(refreshToken).toHaveBeenCalled();
   });
 
@@ -151,7 +157,9 @@ describe('refreshExpiringTokens', () => {
       ],
     });
 
-    await expect(service.refreshExpiringTokens()).resolves.toBe(0);
+    await expect(service.refreshExpiringTokens()).resolves.toMatchObject({
+      refreshed: 0,
+    });
     expect(refreshToken).not.toHaveBeenCalled();
   });
 
@@ -163,7 +171,11 @@ describe('refreshExpiringTokens', () => {
       refresh: jest.fn().mockRejectedValue(new Error('Graph is down')),
     });
 
-    await expect(service.refreshExpiringTokens()).resolves.toBe(0);
+    await expect(service.refreshExpiringTokens()).resolves.toMatchObject({
+      due: 1,
+      refreshed: 0,
+      failed: 1,
+    });
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -173,7 +185,11 @@ describe('refreshExpiringTokens', () => {
       .spyOn(service['logger'], 'warn')
       .mockImplementation(() => {});
 
-    await expect(service.refreshExpiringTokens()).resolves.toBe(0);
+    const run = await service.refreshExpiringTokens();
+    expect(run.refreshed).toBe(0);
+    // The caller is told WHY nothing happened, so the admin page can say it
+    // rather than showing a healthy-looking zero.
+    expect(run.skippedReason).toContain('INSTAGRAM_CLIENT_ID');
     expect(findMany).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('social token refresh skipped'),
@@ -186,7 +202,9 @@ describe('refreshExpiringTokens', () => {
       .spyOn(service['logger'], 'warn')
       .mockImplementation(() => {});
 
-    await expect(service.refreshExpiringTokens()).resolves.toBe(0);
+    const run = await service.refreshExpiringTokens();
+    expect(run.refreshed).toBe(0);
+    expect(run.skippedReason).toContain('SOCIAL_TOKEN_ENC_KEY');
     expect(findMany).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('SOCIAL_TOKEN_ENC_KEY'),

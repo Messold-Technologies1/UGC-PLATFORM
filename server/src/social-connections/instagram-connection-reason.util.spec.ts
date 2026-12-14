@@ -116,6 +116,25 @@ describe('describeInstagramConnection', () => {
     expect(reason.needsReconnect).toBe(false);
   });
 
+  it('names a personal-account switch as the creator action it needs', () => {
+    // Verbatim from production. It lands in ERROR, the retry state, but no
+    // retry can fix it and neither can reconnecting: the creator has to
+    // switch the account back to Business or Creator.
+    const reason = describeInstagramConnection({
+      status: SocialConnectionStatus.ERROR,
+      lastSyncError:
+        'Access is denied because the instagram account type is not ' +
+        'business or creator. The instagram account was switched to a ' +
+        'personal account. Please change back to business or creator to ' +
+        'access.',
+    });
+
+    expect(reason.code).toBe('account_type_unsupported');
+    expect(reason.severity).toBe('critical');
+    expect(reason.needsReconnect).toBe(false);
+    expect(reason.detail).toMatch(/business or creator/i);
+  });
+
   it('calls a revoked connection revoked', () => {
     const reason = describeInstagramConnection({
       status: SocialConnectionStatus.REVOKED,

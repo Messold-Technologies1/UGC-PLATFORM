@@ -11,6 +11,7 @@ export type InstagramIssueCode =
   | 'password_changed'
   | 'token_invalidated'
   | 'permissions_removed'
+  | 'account_type_unsupported'
   | 'revoked_by_creator'
   | 'token_lapsed'
   | 'rate_limited'
@@ -63,6 +64,13 @@ const PERMISSIONS =
   /\(#(?:10|200|272|3)\)|permission|not authoriz|insufficient scope|missing scope/i;
 const RATE_LIMITED =
   /\(#(?:4|17|32|613)\)|rate limit|request limit|too many (?:calls|requests)|throttl/i;
+/**
+ * The creator switched their Instagram back to a personal account. Graph
+ * answers, so this is not a network fault, and the token is still valid, so
+ * it is not a reconnect either — but no amount of retrying will fix it.
+ */
+const ACCOUNT_TYPE =
+  /account type is not business or creator|switched to a personal account|not a (?:business|creator) account/i;
 /**
  * The request never reached Graph: DNS, egress, TLS or a connect timeout.
  * That is our server's network, not Instagram's answer and not the
@@ -144,6 +152,20 @@ export function describeInstagramConnection(
   }
 
   if (status === SocialConnectionStatus.ERROR) {
+    if (ACCOUNT_TYPE.test(error)) {
+      return reason(
+        'account_type_unsupported',
+        'Switched to a personal account',
+        'Instagram only reports insights for Business and Creator accounts, ' +
+          'and this one is now personal. The connection is live and the ' +
+          'token is valid, but every sync will keep failing until the ' +
+          'creator switches the account back to Business or Creator in the ' +
+          'Instagram app. Retrying cannot fix it, and reconnecting will not ' +
+          'either while the account type is personal.',
+        false,
+        'critical',
+      );
+    }
     if (NETWORK.test(error)) {
       return reason(
         'network_unreachable',

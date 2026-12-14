@@ -61,6 +61,7 @@ export interface AdminCreatorEventApi {
   editedAt: string | null;
   creatorId: string;
   creatorName: string;
+  creatorSlug: string;
   startsOn: string | null;
   endsOn: string | null;
   ended: boolean;

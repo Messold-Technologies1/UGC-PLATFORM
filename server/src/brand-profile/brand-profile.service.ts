@@ -8,6 +8,7 @@ import {
 import {
   BrandCategory,
   OrderStatus,
+  Prisma,
   RoleName,
   UserStatus,
 } from '@prisma/client';
@@ -33,6 +34,7 @@ import {
 import { PresignBrandPronunciationUploadDto } from './dto/presign-brand-pronunciation-upload.dto';
 import { BrandsListResponseDto } from './dto/brands-list-response.dto';
 import { AdminBrandDetailDto } from './dto/admin-brand-detail.dto';
+import { AdminBrandAttributionSummaryDto } from './dto/admin-brand-attribution-summary.dto';
 import { AdminBrandWishlistsResponseDto } from './dto/admin-brand-wishlists.dto';
 import { BrandProfileResponseDto } from './dto/brand-profile-response.dto';
 import { ListBrandsQueryDto } from './dto/list-brands-query.dto';
@@ -245,6 +247,14 @@ export class BrandProfileService {
         otherCategoryLabel: includesOther ? otherCategoryLabel : null,
         emailNotificationsEnabled: true,
         whatsappNotificationsEnabled: true,
+        // Attribution for this registration, read from the gc_utm cookie at
+        // sign-up. Blank/whitespace normalizes to null so an empty cookie value
+        // does not masquerade as an attributed registration. Captured only
+        // here, on create — this method throws above if a profile already
+        // exists, so it never overwrites an earlier source.
+        utmSource: dto.utmSource?.trim() || null,
+        utmMedium: dto.utmMedium?.trim() || null,
+        utmCampaign: dto.utmCampaign?.trim() || null,
       } as any,
       select: { id: true },
     });
@@ -695,6 +705,67 @@ export class BrandProfileService {
       total,
       page,
       limit,
+    };
+  }
+
+  /**
+   * UTM attribution for brand registrations — the brand twin of the order and
+   * creator attribution reports.
+   *
+   * A "registration" is any BrandProfile; the window keys off createdAt, which
+   * is stamped when the brand signs up — the moment the UTM is captured. There
+   * is no money here (a registration is the conversion), so cohorts carry a
+   * registration count only.
+   */
+  async getBrandAttributionSummary(params: {
+    windowDays?: number;
+  }): Promise<AdminBrandAttributionSummaryDto> {
+    const windowDays =
+      params.windowDays && params.windowDays > 0 ? params.windowDays : null;
+
+    const registeredWhere: Prisma.BrandProfileWhereInput = windowDays
+      ? {
+          createdAt: {
+            gte: new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000),
+          },
+        }
+      : {};
+
+    const attributedWhere: Prisma.BrandProfileWhereInput = {
+      ...registeredWhere,
+      utmSource: { not: null },
+    };
+
+    // Resolved outside the $transaction tuple so TypeScript keeps the precise
+    // groupBy shape (inlined, `_count` widens to `true | {...}`).
+    const groupedQuery = this.prisma.brandProfile.groupBy({
+      by: ['utmSource', 'utmMedium', 'utmCampaign'],
+      where: attributedWhere,
+      _count: { _all: true },
+      orderBy: { _count: { utmSource: 'desc' } },
+    });
+
+    const [totalRegistrations, attributedRegistrations, grouped] =
+      await this.prisma.$transaction([
+        this.prisma.brandProfile.count({ where: registeredWhere }),
+        this.prisma.brandProfile.count({ where: attributedWhere }),
+        groupedQuery,
+      ]);
+
+    const rows = grouped
+      .map((g) => ({
+        source: g.utmSource ?? '',
+        medium: g.utmMedium ?? '',
+        campaign: g.utmCampaign ?? '',
+        registrations: g._count._all,
+      }))
+      .sort((a, b) => b.registrations - a.registrations);
+
+    return {
+      windowDays,
+      totalRegistrations,
+      attributedRegistrations,
+      rows,
     };
   }
 

@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Handlebars from 'handlebars';
 import type { TemplateDelegate } from 'handlebars';
@@ -12,17 +12,18 @@ import {
 import { resolveMailTemplatesDir } from './templates-dir';
 
 /**
- * Every template the renderer compiles at boot.
+ * Every template key the renderer tries to compile at boot.
  *
  * Derived from the enum rather than hand-listed: a hand-maintained copy silently
- * drifts, and a key missing from it does not fail at boot — it throws
- * `Unknown email template` from {@link TemplateRendererService.render} at send
- * time, which the notifiers swallow into a single `logger.warn`. That is how
- * ORDER_EXTRA_REVISIONS_PURCHASED_FOR_BRAND and SOCIAL_CONNECTION_EXPIRED came
- * to send nothing on either channel despite having template files on disk.
+ * drifts, which is how ORDER_EXTRA_REVISIONS_PURCHASED_FOR_BRAND and
+ * SOCIAL_CONNECTION_EXPIRED once sent nothing despite having files on disk.
  *
- * Deriving it means a new enum member without template files fails loudly at
- * boot instead.
+ * A key with no files on disk is no longer a boot failure: an event's template
+ * can be authored entirely in the admin UI (a DB row the notification renderer
+ * uses in preference to any disk file), so a bundled file is optional. A key
+ * with no DB row and no disk file simply has nothing to render yet — the send
+ * path records that as a `no_template` skip, visible in the delivery log,
+ * rather than a silent non-send or a crash.
  */
 const ALL_TEMPLATE_KEYS: EmailTemplateKey[] = Object.values(EmailTemplateKey);
 
@@ -71,9 +72,25 @@ export class TemplateRendererService implements OnModuleInit {
       noEscape: false,
     });
 
+    const missing: EmailTemplateKey[] = [];
     for (const key of ALL_TEMPLATE_KEYS) {
-      this.compiled.set(key, this.loadTemplateSet(key));
+      const set = this.loadTemplateSet(key);
+      if (set) this.compiled.set(key, set);
+      else missing.push(key);
     }
+    if (missing.length > 0) {
+      // Not an error: these are admin-managed (their template is authored in the
+      // UI) or simply not wired yet. A send for one with no DB row skips as
+      // `no_template`, which is where it becomes visible.
+      this.logger.log(
+        `no bundled template for ${missing.length} key(s): ${missing.join(', ')}`,
+      );
+    }
+  }
+
+  /** Whether a bundled template compiled for this key (a file exists on disk). */
+  has(key: EmailTemplateKey): boolean {
+    return this.compiled.has(key);
   }
 
   render(
@@ -127,12 +144,20 @@ export class TemplateRendererService implements OnModuleInit {
     };
   }
 
-  private loadTemplateSet(key: EmailTemplateKey): CompiledSet {
+  private loadTemplateSet(key: EmailTemplateKey): CompiledSet | null {
     const base = join(this.templatesDir, key);
+    // A key either has its full set on disk or none: the subject and body are
+    // required, so their absence means the template is admin-managed (or not
+    // wired yet), and the key is skipped rather than half-loaded.
+    if (!existsSync(`${base}.subject.hbs`) || !existsSync(`${base}.html.hbs`)) {
+      return null;
+    }
     return {
       subject: this.compileFile(`${base}.subject.hbs`),
       htmlBody: this.compileFile(`${base}.html.hbs`),
-      text: this.compileFile(`${base}.text.hbs`),
+      text: existsSync(`${base}.text.hbs`)
+        ? this.compileFile(`${base}.text.hbs`)
+        : Handlebars.compile(''),
     };
   }
 

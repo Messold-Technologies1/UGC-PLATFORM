@@ -65,6 +65,7 @@ import type {
   CreatorProfileLanguagePayload,
 } from "@/features/creators/api/create-creator-profile";
 import type { UpdateCreatorProfilePayload } from "@/features/creators/api/update-creator-profile";
+import { readUtmCookie } from "@/lib/utm-cookie";
 
 import { useCreatorProfileImage } from "@/features/creators/hooks/use-creator-profile-image";
 import { useCreatorIntroVideo } from "@/features/creators/hooks/use-creator-intro-video";
@@ -1310,7 +1311,15 @@ export function CreatorProfileWizard({
       };
       submitMutation.mutate({
         payload: opts.goLive
-          ? { ...payload, goLive: true, acceptedGoLivePolicies: true }
+          ? {
+              ...payload,
+              goLive: true,
+              acceptedGoLivePolicies: true,
+              // Attribute this completion to the message/campaign that brought
+              // the creator here. The server only reads these on the first
+              // completion, so sending them on every go-live is harmless.
+              ...readUtmCookie(),
+            }
           : payload,
       });
     },

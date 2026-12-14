@@ -60,6 +60,7 @@ const commonVars = {
 const creatorOrderVarsSpec = {
   creatorName: { type: 'string', example: 'Ananya R' },
   amountPayableToCreator: { type: 'money', example: '₹3,999.20' },
+  daysLeftForSubmission: { type: 'number', example: '2' },
 } as const;
 
 /** The only outcome the resolve path currently emits (the no-refund path). */
@@ -319,6 +320,29 @@ export const orderEvents = defineEvents({
         orderId: order.id,
         deliveryDueAt: formatDate(order.deliveryDueAt),
         actionUrl: brandOrderUrl(ctx, order),
+      });
+    },
+    // A record of something that happened, so a delayed copy is still true.
+    stillRelevant: ALWAYS_RELEVANT,
+  },
+
+  'order-product-received-for-creator': {
+    label: 'Product received, order started — to creator',
+    description:
+      'Confirms to the creator that they marked the product received, so the ' +
+      'order has officially started and the delivery clock is running. Ships ' +
+      'with no bundled template — author one in the admin UI.',
+    recipient: CREATOR,
+    vars: { ...commonVars, ...creatorOrderVarsSpec },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      // brandName, deliveryDueAt and the creator-only vars are injected by
+      // toCreator, so only the order-specific action link is set here.
+      return toCreator(ctx, order, {
+        orderId: order.id,
+        packageName: order.packageNameSnapshot,
+        actionUrl: creatorOrderUrl(ctx, order.id),
       });
     },
     // A record of something that happened, so a delayed copy is still true.

@@ -33,6 +33,22 @@ export type BlogPost = {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
+    slug: "ugc-creators-brands-india-hiring-brand-deals-platforms",
+    title: "UGC Creators & Brands in India | Hire, Earn, Compare",
+    heading: "UGC Creators and Brands in India",
+    description:
+      "How brands hire UGC creators in India, how creators land UGC brand deals, and which creator platforms and Instagram routes work best.",
+    excerpt:
+      "Both sides of a UGC collaboration: where brands find creators, how creators get hired without a big following, and what to check before trusting a platform.",
+    image: "/assets/blog/ugc-creators-brands-india.webp",
+    imageAlt:
+      "A creator smiling at a laptop while filming, with UGC brand deal and creator platform cards floating beside her",
+    category: "For Brands & Creators",
+    readingMinutes: 10,
+    publishedAt: "2026-12-10",
+    updatedAt: "2026-12-10",
+  },
+  {
     slug: "how-to-hire-ugc-creators-india",
     title: "How to Hire UGC Creators in India (2027 Guide)",
     heading: "How to Hire UGC Creators for Your Brand in India (2027 Guide)",

@@ -61,8 +61,11 @@ export class NotificationRegistrySyncService {
           // the renderer falls back to the same-named template meanwhile.
           whatsappTemplateName: defaultWhatsAppTemplateName(key),
           // Only at creation; `update` above never touches isActive, so an
-          // admin's choice survives every later deploy.
-          isActive: def.defaultActive ?? true,
+          // admin's choice survives every later deploy. A new event arrives
+          // switched OFF unless it opts in with `defaultActive: true`, so an
+          // admin reviews and turns it on (and configures its schedule, which
+          // also ships empty) before it can send.
+          isActive: def.defaultActive ?? false,
         },
       });
       upserted += 1;

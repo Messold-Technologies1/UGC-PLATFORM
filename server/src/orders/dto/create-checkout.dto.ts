@@ -75,4 +75,23 @@ export class CreateCheckoutDto {
   @IsString()
   @MaxLength(512)
   metaFbc?: string;
+
+  /** Campaign attribution (UTM), last-touch, read from a cookie on landing. */
+  @ApiPropertyOptional({ description: 'utm_source, e.g. "notification"' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmSource?: string;
+
+  @ApiPropertyOptional({ description: 'utm_medium, e.g. "email" / "whatsapp"' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmMedium?: string;
+
+  @ApiPropertyOptional({ description: 'utm_campaign, e.g. the event key' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmCampaign?: string;
 }

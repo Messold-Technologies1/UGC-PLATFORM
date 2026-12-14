@@ -79,4 +79,27 @@ export class CreateBulkCheckoutDto {
   @IsString()
   @MaxLength(512)
   metaFbc?: string;
+
+  /**
+   * Campaign attribution (UTM), last-touch, read from a cookie the frontend
+   * sets when the buyer lands from a tagged link — a notification message, an
+   * ad, a social post. Stored on the order so the admin can see what drove it.
+   */
+  @ApiPropertyOptional({ description: 'utm_source, e.g. "notification"' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmSource?: string;
+
+  @ApiPropertyOptional({ description: 'utm_medium, e.g. "email" / "whatsapp"' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmMedium?: string;
+
+  @ApiPropertyOptional({ description: 'utm_campaign, e.g. the event key' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmCampaign?: string;
 }

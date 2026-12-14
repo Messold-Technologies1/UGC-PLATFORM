@@ -30,7 +30,7 @@ export default function BlogIndexPage() {
         <div className="bg-pink/20 animate-float absolute top-[-110px] right-[-80px] h-[320px] w-[320px] rounded-full blur-[70px]" />
         <div className="bg-lime/25 animate-float-delayed absolute bottom-[-90px] left-[-70px] h-[260px] w-[260px] rounded-full blur-[70px]" />
 
-        <div className="relative mx-auto w-full max-w-[920px] px-6">
+        <div className="relative mx-auto w-full max-w-[1180px] px-6">
           <Sticker tone="pink" className="mb-6">
             ✦ GoCollab Blog
           </Sticker>
@@ -52,12 +52,12 @@ export default function BlogIndexPage() {
       </section>
 
       <section className="px-6 py-[clamp(56px,7vw,96px)]">
-        <div className="mx-auto grid w-full max-w-[920px] gap-7">
-          {BLOG_POSTS_BY_DATE.map((post) => (
+        <div className="mx-auto grid w-full max-w-[1180px] gap-7 sm:grid-cols-2 lg:grid-cols-3">
+          {BLOG_POSTS_BY_DATE.map((post, i) => (
             <Link
               key={post.slug}
               href={`/blog/${post.slug}`}
-              className="group border-foreground bg-card shadow-hard block overflow-hidden rounded-[24px] border-2 transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:translate-x-0.5 hover:shadow-none"
+              className="group border-foreground bg-card shadow-hard flex flex-col overflow-hidden rounded-[24px] border-2 transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:translate-x-0.5 hover:shadow-none"
             >
               {/*
                 Full-width and un-cropped on purpose. The cover art carries the
@@ -69,12 +69,15 @@ export default function BlogIndexPage() {
                   src={post.image}
                   alt={post.imageAlt}
                   fill
-                  sizes="(max-width: 980px) 100vw, 920px"
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 380px"
                   className="object-cover"
-                  priority
+                  // Only the first cover is above the fold at three per row;
+                  // marking every one priority would have them all compete for
+                  // bandwidth with the one that decides LCP.
+                  priority={i === 0}
                 />
               </div>
-              <div className="flex flex-col p-[26px_24px] sm:p-[30px_32px]">
+              <div className="flex flex-1 flex-col p-[22px_22px] sm:p-[26px_26px]">
                 <div className="text-muted-foreground mb-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] font-semibold">
                   <span className="text-deep-pink tracking-[0.1em] uppercase">
                     {post.category}
@@ -90,13 +93,13 @@ export default function BlogIndexPage() {
                   </span>
                   <span>{post.readingMinutes} min read</span>
                 </div>
-                <h2 className="font-heading mb-3 text-[clamp(1.35rem,2.4vw,1.75rem)] leading-[1.18] font-bold tracking-[-0.02em] text-pretty">
+                <h2 className="font-heading mb-3 text-[1.2rem] leading-[1.22] font-bold tracking-[-0.02em] text-balance sm:text-[1.3rem]">
                   {post.heading}
                 </h2>
-                <p className="text-foreground/75 mb-6 text-[15.5px] leading-[1.65] text-pretty">
+                <p className="text-foreground/75 mb-6 text-[14.5px] leading-[1.6] text-pretty">
                   {post.excerpt}
                 </p>
-                <span className="font-heading text-deep-pink mt-auto inline-flex items-center gap-2 text-[14.5px] font-bold">
+                <span className="font-heading text-deep-pink mt-auto inline-flex items-center gap-2 text-[14px] font-bold">
                   Read the guide
                   <ArrowRight
                     className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:translate-x-1"

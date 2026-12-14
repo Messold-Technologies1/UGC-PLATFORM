@@ -259,6 +259,7 @@ export const ENDPOINTS = {
       FILTER_OPTIONS: "/api/admin/creators/filter-options",
       BUILDING_PROFILE_ANALYTICS:
         "/api/admin/creators/building-profile-analytics",
+      ATTRIBUTION_SUMMARY: "/api/admin/creators/attribution-summary",
       PENDING_APPROVALS: "/api/admin/creators/pending-approvals",
       REJECTED_APPROVALS: "/api/admin/creators/rejected-approvals",
       EXPORT_LISTED: "/api/admin/creators/export-listed",
@@ -280,6 +281,7 @@ export const ENDPOINTS = {
     },
     BRANDS: {
       LIST: "/api/admin/brands",
+      ATTRIBUTION_SUMMARY: "/api/admin/brands/attribution-summary",
       DETAIL: (brandProfileId: string) =>
         `/api/admin/brands/${encodeURIComponent(brandProfileId)}`,
       WISHLISTS: (brandProfileId: string) =>
@@ -303,6 +305,7 @@ export const ENDPOINTS = {
     },
     ORDERS: {
       LIST: "/api/admin/orders",
+      ATTRIBUTION_SUMMARY: "/api/admin/orders/attribution-summary",
       DETAIL: (id: string) => `/api/admin/orders/${encodeURIComponent(id)}`,
       DELIVERIES: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/deliveries`,

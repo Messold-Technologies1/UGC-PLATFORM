@@ -30,7 +30,13 @@ export type SkipReason =
   | 'no_recipient'
   | 'user_inactive'
   | 'superseded'
-  | 'sending_disabled';
+  | 'sending_disabled'
+  /**
+   * No template to render yet: the event has no bundled file and no admin
+   * template for this channel. Skipped rather than failed, so an event can ship
+   * before its template is authored in the UI, and the gap is visible here.
+   */
+  | 'no_template';
 
 export type ClaimKey = {
   eventKey: string;

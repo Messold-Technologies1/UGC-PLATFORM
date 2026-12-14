@@ -8,6 +8,7 @@ import { AppShellProviders } from "@/providers/app-providers";
 import { GlobalVideoManager } from "@/components/global-video-manager";
 import { ThemeProvider } from "@/providers/theme-provider";
 import { ClarityInit, ClarityUserSync } from "@/components/clarity";
+import { AttributionCapture } from "@/components/attribution-capture";
 import { SITE_URL } from "@/config/site";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
@@ -206,6 +207,7 @@ gtag('js', new Date());
         <ThemeProvider>
           <AppShellProviders>
             <ClarityUserSync />
+            <AttributionCapture />
             <ErrorBoundary>{children}</ErrorBoundary>
           </AppShellProviders>
           <Toaster richColors position="top-right" />

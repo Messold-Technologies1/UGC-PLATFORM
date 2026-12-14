@@ -58,6 +58,10 @@ import { CreatorProfileService } from './creator-profile.service';
 import { CreatorPayoutDetailsService } from './creator-payout-details.service';
 import { AdminCreatorPayoutDetailsDto } from './dto/admin-creator-payout-details.dto';
 import { AdminBuildingProfileAnalyticsDto } from './dto/admin-building-profile-analytics.dto';
+import {
+  AdminCreatorAttributionSummaryDto,
+  CreatorAttributionSummaryQueryDto,
+} from './dto/admin-creator-attribution-summary.dto';
 import { ExportListedCreatorsQueryDto } from './dto/export-listed-creators-query.dto';
 
 @ApiTags('Admin - Creators')
@@ -103,6 +107,20 @@ export class AdminCreatorController {
   @ApiOkResponse({ type: AdminBuildingProfileAnalyticsDto })
   async getBuildingProfileAnalytics(): Promise<AdminBuildingProfileAnalyticsDto> {
     return this.creatorProfileService.getBuildingProfileAnalytics();
+  }
+
+  @Get('attribution-summary')
+  @ApiOperation({
+    summary:
+      'UTM attribution for profile completions — creators per source/medium/campaign',
+  })
+  @ApiOkResponse({ type: AdminCreatorAttributionSummaryDto })
+  async getAttributionSummary(
+    @Query() query: CreatorAttributionSummaryQueryDto,
+  ): Promise<AdminCreatorAttributionSummaryDto> {
+    return this.creatorProfileService.getCreatorAttributionSummary({
+      windowDays: query.windowDays,
+    });
   }
 
   @Get('export-listed')

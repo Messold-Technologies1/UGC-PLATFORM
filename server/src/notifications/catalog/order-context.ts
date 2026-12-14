@@ -4,6 +4,7 @@ import {
   resolveBrandMailDisplayName,
 } from '../../mail/brand-mail.recipient';
 import { creatorPayoutPaiseFromOrderTotal } from '../../orders/order-pricing-ledger.util';
+import { calendarDaysUntil } from '../../orders/delivery-deadline.util';
 import type {
   EventContext,
   ResolvedRecipient,
@@ -178,6 +179,12 @@ export function creatorOnlyOrderVars(order: OrderRow): TemplateVars {
           creatorPayoutPaiseFromOrderTotal(order.expectedAmountPaise),
           order.currency,
         )
+      : '',
+    // Whole IST calendar days until the delivery deadline, floored at 0 (an
+    // overdue order reads "0", not a negative number). Blank until the delivery
+    // clock has started — some order states have no deadline yet.
+    daysLeftForSubmission: order.deliveryDueAt
+      ? String(Math.max(0, calendarDaysUntil(order.deliveryDueAt, new Date())))
       : '',
   });
 }

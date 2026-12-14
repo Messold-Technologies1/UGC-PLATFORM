@@ -65,6 +65,7 @@ function build(opts: Options = {}) {
     countForUser: jest.fn().mockResolvedValue(opts.pushSubscriptions ?? 1),
   };
   const renderer = {
+    hasTemplate: jest.fn().mockResolvedValue(true),
     render: jest.fn().mockResolvedValue({
       subject: opts.subject ?? 'Your content is ready',
       html: '<p>hi</p>',
@@ -232,6 +233,21 @@ describe('NotificationStepService.deliver', () => {
     );
   });
 
+  it('skips email as no_template when no template exists, still sends WhatsApp', async () => {
+    const { service, ses, whatsapp, renderer } = build();
+    renderer.hasTemplate.mockResolvedValue(false);
+
+    const outcomes = await service.deliver(job);
+
+    const email = outcomes.find(
+      (o) => o.channel === NotificationChannel.EMAIL,
+    );
+    expect(email).toMatchObject({ result: 'skipped', reason: 'no_template' });
+    expect(ses.send).not.toHaveBeenCalled();
+    // WhatsApp uses its own Meta template, so it is unaffected.
+    expect(whatsapp.send).toHaveBeenCalledTimes(1);
+  });
+
   /**
    * `{{1}}` is the recipient's name on every template. An event that needs more
    * opts in by naming vars, and the ORDER of those names is the order of the
@@ -266,7 +282,10 @@ describe('NotificationStepService.deliver', () => {
       { buttons?: Array<{ index: number; text: string }> },
     ];
     expect(sent.buttons).toEqual([
-      { index: 0, text: "brand/orders/ord_1" },
+      {
+        index: 0,
+        text: "brand/orders/ord_1?utm_source=notification&utm_medium=whatsapp&utm_campaign=order-content-delivered-for-brand",
+      },
     ]);
   });
 
@@ -293,7 +312,10 @@ describe('NotificationStepService.deliver', () => {
       { buttons?: Array<{ index: number; text: string }> },
     ];
     expect(sent.buttons).toEqual([
-      { index: 1, text: "brand/orders/ord_1" },
+      {
+        index: 1,
+        text: "brand/orders/ord_1?utm_source=notification&utm_medium=whatsapp&utm_campaign=order-content-delivered-for-brand",
+      },
     ]);
   });
 
@@ -589,7 +611,7 @@ describe('NotificationStepService.deliver — the push channel', () => {
       expect.objectContaining({
         title: 'Your content is ready',
         body: 'hi',
-        url: 'https://app.gocollab.io/brand/orders/ord_1',
+        url: 'https://app.gocollab.io/brand/orders/ord_1?utm_source=notification&utm_medium=push&utm_campaign=order-content-delivered-for-brand',
       }),
     );
     // No provider id: a push touches N services and none of them hands back an

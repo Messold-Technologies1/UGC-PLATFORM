@@ -199,6 +199,31 @@ export class UpdateCreatorProfileDto {
   })
   acceptedGoLivePolicies?: boolean;
 
+  /**
+   * Last-touch attribution for the profile, read from the `gc_utm` cookie the
+   * landing page set. Only consulted on the first Go Live that completes the
+   * profile; ignored on draft saves and resubmissions. Mirrors the checkout
+   * UTM capture so a creator's completion can be traced to the message or
+   * campaign that brought them.
+   */
+  @ApiPropertyOptional({ example: 'notification' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmSource?: string;
+
+  @ApiPropertyOptional({ example: 'whatsapp' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmMedium?: string;
+
+  @ApiPropertyOptional({ example: 'creator-profile-incomplete-reminder' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmCampaign?: string;
+
   @ApiPropertyOptional({
     type: [CreatorFacetSelectionInputDto],
     description:

@@ -150,7 +150,7 @@ export function mapOwnEvent(event: EventRow): CreatorEventDto {
 export function mapAdminEvent(
   event: EventRow & {
     creatorId: string;
-    creator: { publicSlug: string };
+    creator: { publicSlug: string; displayName: string };
     hiddenByUser: { name: string | null } | null;
   },
 ): AdminCreatorEventDto {
@@ -160,7 +160,10 @@ export function mapAdminEvent(
     createdAt: event.createdAt,
     editedAt: event.editedAt,
     creatorId: event.creatorId,
-    creatorName: event.creator.publicSlug,
+    // Admins see the creator's real name; the opaque slug stays as a secondary
+    // identifier (and is what the search box matches on).
+    creatorName: event.creator.displayName,
+    creatorSlug: event.creator.publicSlug,
     startsOn: dateOnly(event.startsOn),
     endsOn: dateOnly(event.endsOn),
     ended: hasEnded(event.endsOn),

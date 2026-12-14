@@ -11,9 +11,11 @@ export type InstagramIssueCode =
   | 'password_changed'
   | 'token_invalidated'
   | 'permissions_removed'
+  | 'account_type_unsupported'
   | 'revoked_by_creator'
   | 'token_lapsed'
   | 'rate_limited'
+  | 'network_unreachable'
   | 'sync_failing'
   | 'unknown';
 
@@ -62,6 +64,20 @@ const PERMISSIONS =
   /\(#(?:10|200|272|3)\)|permission|not authoriz|insufficient scope|missing scope/i;
 const RATE_LIMITED =
   /\(#(?:4|17|32|613)\)|rate limit|request limit|too many (?:calls|requests)|throttl/i;
+/**
+ * The creator switched their Instagram back to a personal account. Graph
+ * answers, so this is not a network fault, and the token is still valid, so
+ * it is not a reconnect either — but no amount of retrying will fix it.
+ */
+const ACCOUNT_TYPE =
+  /account type is not business or creator|switched to a personal account|not a (?:business|creator) account/i;
+/**
+ * The request never reached Graph: DNS, egress, TLS or a connect timeout.
+ * That is our server's network, not Instagram's answer and not the
+ * creator's account, so it must never be reported as the creator's problem.
+ */
+const NETWORK =
+  /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPROTO|UND_ERR|socket hang up|timed out after|certificate|self[- ]signed/i;
 
 function reason(
   code: InstagramIssueCode,
@@ -136,6 +152,34 @@ export function describeInstagramConnection(
   }
 
   if (status === SocialConnectionStatus.ERROR) {
+    if (ACCOUNT_TYPE.test(error)) {
+      return reason(
+        'account_type_unsupported',
+        'Switched to a personal account',
+        'Instagram only reports insights for Business and Creator accounts, ' +
+          'and this one is now personal. The connection is live and the ' +
+          'token is valid, but every sync will keep failing until the ' +
+          'creator switches the account back to Business or Creator in the ' +
+          'Instagram app. Retrying cannot fix it, and reconnecting will not ' +
+          'either while the account type is personal.',
+        false,
+        'critical',
+      );
+    }
+    if (NETWORK.test(error)) {
+      return reason(
+        'network_unreachable',
+        'Cannot reach Instagram',
+        'Our server could not open a connection to Instagram at all, so no ' +
+          'answer came back — a DNS, outbound-network, TLS or timeout ' +
+          'problem on our side, not a problem with this creator or their ' +
+          'token. The connection keeps retrying and the token is still ' +
+          'refreshed, so nothing is lost while it is fixed. Check the ' +
+          `server's outbound access to graph.instagram.com. Reported: ${error}`,
+        false,
+        'warning',
+      );
+    }
     if (RATE_LIMITED.test(error)) {
       return reason(
         'rate_limited',

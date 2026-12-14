@@ -74,6 +74,36 @@ describe('describeInstagramConnection', () => {
     expect(reason.severity).toBe('warning');
   });
 
+  it('blames our own network, not the creator, for an unreachable Graph', () => {
+    // Verbatim from the admin page: Node reports every network-level failure
+    // as "fetch failed". Reading that as the creator's problem would have an
+    // admin chasing someone whose account is perfectly fine.
+    const reason = describeInstagramConnection({
+      status: SocialConnectionStatus.ERROR,
+      lastSyncError: 'Instagram account fetch request failed: fetch failed',
+    });
+
+    expect(reason.code).toBe('network_unreachable');
+    expect(reason.needsReconnect).toBe(false);
+    expect(reason.detail).toMatch(/our side|our server/i);
+  });
+
+  it('recognises the unwrapped causes behind a failed fetch', () => {
+    for (const error of [
+      'Instagram account fetch request failed: fetch failed: getaddrinfo ENOTFOUND graph.instagram.com',
+      'Instagram account fetch request failed: fetch failed: connect ECONNREFUSED 157.240.1.1:443',
+      'Instagram media page request failed: timed out after 15000ms',
+      'Instagram account fetch request failed: fetch failed: Connect Timeout Error (UND_ERR_CONNECT_TIMEOUT)',
+    ]) {
+      expect(
+        describeInstagramConnection({
+          status: SocialConnectionStatus.ERROR,
+          lastSyncError: error,
+        }).code,
+      ).toBe('network_unreachable');
+    }
+  });
+
   it('keeps a sync failure out of the reconnect queue', () => {
     // ERROR is the retry state: the token is fine, so asking the creator to
     // reconnect would be busywork for them and a lie from us.
@@ -84,6 +114,25 @@ describe('describeInstagramConnection', () => {
 
     expect(reason.code).toBe('sync_failing');
     expect(reason.needsReconnect).toBe(false);
+  });
+
+  it('names a personal-account switch as the creator action it needs', () => {
+    // Verbatim from production. It lands in ERROR, the retry state, but no
+    // retry can fix it and neither can reconnecting: the creator has to
+    // switch the account back to Business or Creator.
+    const reason = describeInstagramConnection({
+      status: SocialConnectionStatus.ERROR,
+      lastSyncError:
+        'Access is denied because the instagram account type is not ' +
+        'business or creator. The instagram account was switched to a ' +
+        'personal account. Please change back to business or creator to ' +
+        'access.',
+    });
+
+    expect(reason.code).toBe('account_type_unsupported');
+    expect(reason.severity).toBe('critical');
+    expect(reason.needsReconnect).toBe(false);
+    expect(reason.detail).toMatch(/business or creator/i);
   });
 
   it('calls a revoked connection revoked', () => {

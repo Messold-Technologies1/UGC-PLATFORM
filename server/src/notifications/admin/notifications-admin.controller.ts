@@ -31,6 +31,7 @@ import {
   NotificationClickRecipientsQueryDto,
   NotificationClickSummaryDto,
   NotificationClickRecipientsDto,
+  OrderClicksDto,
 } from './dto/notification-click-report.dto';
 import { NotificationsAdminService } from './notifications-admin.service';
 import { NotificationBroadcastService } from '../broadcast/notification-broadcast.service';
@@ -381,5 +382,14 @@ export class NotificationsAdminController {
       channel: query.channel,
       windowDays: query.windowDays,
     });
+  }
+
+  @Get('order-clicks')
+  @ApiOperation({
+    summary: 'Orders opened from a notification — which order, event, medium',
+  })
+  @ApiOkResponse({ type: OrderClicksDto })
+  orderClicks(@Query() query: NotificationClickQueryDto): Promise<OrderClicksDto> {
+    return this.service.orderClicks({ windowDays: query.windowDays });
   }
 }

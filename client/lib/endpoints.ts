@@ -394,6 +394,7 @@ export const ENDPOINTS = {
       LOGS: "/api/admin/notifications/logs",
       CLICK_SUMMARY: "/api/admin/notifications/click-summary",
       CLICK_RECIPIENTS: "/api/admin/notifications/click-recipients",
+      ORDER_CLICKS: "/api/admin/notifications/order-clicks",
       CUSTOM_VARIABLES: "/api/admin/notifications/custom-variables",
       CUSTOM_VARIABLE: (id: string) =>
         `/api/admin/notifications/custom-variables/${encodeURIComponent(id)}`,

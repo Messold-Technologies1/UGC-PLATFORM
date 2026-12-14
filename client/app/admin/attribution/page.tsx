@@ -13,7 +13,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAdminAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-attribution-summary-query";
 import { useAdminCreatorAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-creator-attribution-summary-query";
 import { useAdminBrandAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-brand-attribution-summary-query";
 import { useNotificationOrderClicksQuery } from "@/features/notifications/hooks/use-notification-clicks";
@@ -31,16 +30,6 @@ const RANGE_OPTIONS = [
 ] as const;
 
 type Tab = "orders" | "creators" | "brands";
-
-/** paise → "₹1,234" (whole rupees; attribution is a scale read, not accounting). */
-function formatPaise(paise: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format((paise || 0) / 100);
-}
 
 /**
  * The medium tells you the channel the click came through. Our notification
@@ -124,94 +113,13 @@ function EmptyState({
   );
 }
 
-/** Orders view: cohorts carry a count and a value. */
+/**
+ * Orders view: which orders were opened from a notification click — which
+ * event opened them and the medium. (No "order placed after a click"
+ * conversion view; that is not tracked here.)
+ */
 function OrdersView({ windowDays }: { windowDays: number }) {
-  const { data, isLoading, isError, error } = useAdminAttributionSummaryQuery(
-    windowDays,
-  );
-
-  if (isError) {
-    return (
-      <Card className="p-6 text-sm text-destructive">
-        Could not load attribution
-        {error instanceof Error ? `: ${error.message}` : "."}
-      </Card>
-    );
-  }
-  if (isLoading) return <LoadingState />;
-  if (!data) return null;
-
-  const share =
-    data.totalOrders > 0
-      ? Math.round((data.attributedOrders / data.totalOrders) * 100)
-      : 0;
-
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Attributed orders"
-          value={data.attributedOrders.toLocaleString("en-IN")}
-          hint={`${share}% of ${data.totalOrders.toLocaleString("en-IN")} orders in this window`}
-          icon={<Megaphone className="size-3.5" />}
-        />
-        <StatCard
-          label="Attributed value"
-          value={formatPaise(data.attributedValuePaise)}
-          hint="Net value of tagged orders"
-        />
-        <StatCard
-          label="UTM cohorts"
-          value={data.rows.length.toLocaleString("en-IN")}
-          hint="Distinct source / medium / campaign combinations"
-        />
-      </div>
-
-      {data.rows.length === 0 ? (
-        <EmptyState what="orders" conversion="order is placed" />
-      ) : (
-        <Card className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/40 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">Source</th>
-                  <th className="px-4 py-3">Medium</th>
-                  <th className="px-4 py-3">Campaign</th>
-                  <th className="px-4 py-3 text-right">Orders</th>
-                  <th className="px-4 py-3 text-right">Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.map((row, i) => (
-                  <tr
-                    key={`${row.source}|${row.medium}|${row.campaign}|${i}`}
-                    className="border-b last:border-0 hover:bg-accent/40"
-                  >
-                    <td className="px-4 py-3 font-medium">{row.source || "—"}</td>
-                    <td className="px-4 py-3">
-                      <MediumBadge medium={row.medium} />
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {row.campaign || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                      {row.orders.toLocaleString("en-IN")}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {formatPaise(row.valuePaise)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-
-      <OrderClicksSection windowDays={windowDays} />
-    </div>
-  );
+  return <OrderClicksSection windowDays={windowDays} />;
 }
 
 /** Creators view: a completed profile is the conversion, so count only (no value). */
@@ -504,13 +412,13 @@ export default function AttributionPage() {
             Attribution
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Conversions that arrived carrying a UTM tag &mdash; the links in our
-            notification emails and WhatsApp messages, plus any campaign someone
-            landed with. <strong>Orders</strong> tracks placed orders (and, below
-            that, which orders were opened from a notification click);{" "}
-            <strong>Creator profiles</strong> tracks creators who finished their
-            profile; <strong>Brand registrations</strong> tracks brands that
-            signed up.
+            How our notifications and campaigns drive the business.{" "}
+            <strong>Orders</strong> shows which orders were opened from a
+            notification click — which event opened it and the medium.{" "}
+            <strong>Creator profiles</strong> and{" "}
+            <strong>Brand registrations</strong> track creators who finished
+            their profile and brands that signed up after arriving with a UTM
+            tag.
           </p>
         </div>
 

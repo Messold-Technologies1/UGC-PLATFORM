@@ -72,10 +72,16 @@ export class SocialMetricsCron {
           'than the interval, or retrying after an error)',
       );
       for (const id of ids) {
-        await this.queue.enqueue(id);
+        // bulk: no per-job watchdog. With the whole batch queued at once,
+        // sitting in `wait` is the normal state, not a stuck job — see
+        // SocialMetricsQueueService.enqueue.
+        await this.queue.enqueue(id, { bulk: true });
       }
       if (ids.length > 0) {
-        this.logger.log(`social sync: enqueued ${ids.length} connection(s)`);
+        this.logger.log(
+          `social sync: enqueued ${ids.length} connection(s); the queue ` +
+            'drains them under its rate limiter',
+        );
       }
     } catch (err) {
       this.logger.error(

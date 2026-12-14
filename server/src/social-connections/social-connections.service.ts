@@ -39,6 +39,17 @@ import { NotificationEventsService } from '../notifications/dispatch/notificatio
 const METRICS_WINDOW_DAYS = 30;
 /** A connection is re-synced only if its last sync is older than this. */
 const SYNC_INTERVAL_DAYS = 3;
+/**
+ * Most connections one nightly pass will enqueue. Override with
+ * SOCIAL_METRICS_MAX_BATCH.
+ *
+ * The due set is unbounded by nature: every ERROR row qualifies with no
+ * staleness check, so a night that fails en masse makes the next night's batch
+ * larger, and the one after that larger again. Capping it keeps a bad night
+ * from compounding, and keeps the batch inside what the queue's limiter can
+ * comfortably drain (at the default 2/sec, 500 takes ~4 minutes).
+ */
+const MAX_SYNC_BATCH = 500;
 /** Refresh a long-lived token when it is within this window of expiring. */
 const TOKEN_REFRESH_THRESHOLD_MS = 7 * 24 * 60 * 60_000;
 /**
@@ -834,10 +845,25 @@ export class SocialConnectionsService {
    * Connection ids due for a sync: never synced, last synced more than
    * SYNC_INTERVAL_DAYS ago, or currently in ERROR (retry). Used by the cron so
    * each connection refreshes roughly every 3 days rather than daily.
+   *
+   * Capped at MAX_SYNC_BATCH and ordered oldest-touched first. The ordering is
+   * what stops failures monopolising the batch: `updatedAt` moves on every
+   * attempt — recordSyncFailure writes to the row, and @updatedAt bumps it —
+   * so a connection that was just tried sorts to the back of the queue and the
+   * ones waiting longest come first. A persistently broken connection is still
+   * retried, just on a rotation instead of every single night ahead of healthy
+   * ones. (Note this is why `lastSyncedAt` cannot be used here: a failure
+   * leaves it untouched, pointing at the last *success*, so a row that has
+   * failed nightly for a week still looks like it is owed a sync from then.)
    */
   async listConnectionIdsDueForSync(): Promise<string[]> {
     const staleBefore = new Date(
       Date.now() - SYNC_INTERVAL_DAYS * 24 * 60 * 60_000,
+    );
+    const take = Math.max(
+      1,
+      Number(this.config.get('SOCIAL_METRICS_MAX_BATCH', MAX_SYNC_BATCH)) ||
+        MAX_SYNC_BATCH,
     );
     const rows = await this.prisma.socialConnection.findMany({
       where: {
@@ -853,6 +879,8 @@ export class SocialConnectionsService {
         ],
       },
       select: { id: true },
+      orderBy: { updatedAt: 'asc' },
+      take,
     });
     return rows.map((r) => r.id);
   }

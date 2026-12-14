@@ -4,6 +4,7 @@ export type InstagramIssueCode =
   | "password_changed"
   | "token_invalidated"
   | "permissions_removed"
+  | "account_type_unsupported"
   | "revoked_by_creator"
   | "token_lapsed"
   | "rate_limited"

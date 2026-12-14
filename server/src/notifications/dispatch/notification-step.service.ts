@@ -34,6 +34,7 @@ import {
   type WhatsAppButtonConfig,
   type WhatsAppButtonSource,
 } from './whatsapp-buttons';
+import { signClickToken } from './click-token';
 
 /** Thrown for a failure that retrying cannot fix, so it burns one attempt not three. */
 export class PermanentSendError extends Error {}
@@ -87,6 +88,45 @@ function withChannelUtm(
       ...(typeof creatorPublicUrl === 'string' && creatorPublicUrl
         ? { creatorPublicUrl: appendUtm(creatorPublicUrl, utm) }
         : {}),
+    },
+  };
+}
+
+/**
+ * Route a recipient's link variables through the signed click-redirect so each
+ * click is logged against this exact send (`logId`).
+ *
+ * Runs AFTER `withChannelUtm`, so the UTM-tagged destination is preserved as
+ * the redirect's forward path — conversion attribution is unaffected, we just
+ * learn who clicked. Only same-origin links (ours) are wrapped; the relative
+ * path (with its UTM query) is what the `/r/<token>` route forwards to.
+ *
+ * With no secret configured the links pass through untouched, so a
+ * misconfigured deploy sends working (if untracked) links rather than broken
+ * ones.
+ */
+function withClickTracking(
+  recipient: ResolvedRecipient,
+  logId: string,
+  base: string,
+  secret: string,
+): ResolvedRecipient {
+  if (!secret || !base) return recipient;
+  const wrap = (url: unknown): string | undefined => {
+    if (typeof url !== 'string' || !url) return undefined;
+    const path = frontendRelativePath(base, url);
+    if (!path) return undefined;
+    const token = signClickToken({ l: logId, p: path }, secret);
+    return `${base}/r?t=${token}`;
+  };
+  const wrappedAction = wrap(recipient.vars.actionUrl);
+  const wrappedCreator = wrap(recipient.vars.creatorPublicUrl);
+  return {
+    ...recipient,
+    vars: {
+      ...recipient.vars,
+      ...(wrappedAction ? { actionUrl: wrappedAction } : {}),
+      ...(wrappedCreator ? { creatorPublicUrl: wrappedCreator } : {}),
     },
   };
 }
@@ -391,7 +431,17 @@ export class NotificationStepService {
     // Tag the links with UTM parameters so an order placed after this message
     // is attributable in admin: source=notification, medium=the channel,
     // campaign=the event. The order stores these when the buyer checks out.
-    const tagged = withChannelUtm(recipient, channel, job.eventKey);
+    const utmTagged = withChannelUtm(recipient, channel, job.eventKey);
+
+    // Route the (UTM-tagged) links through the signed click-redirect so each
+    // click is logged against this exact send. The UTM destination is kept as
+    // the forward target, so attribution is unaffected.
+    const tagged = withClickTracking(
+      utmTagged,
+      claim.logId,
+      frontendBaseUrl(this.config),
+      this.config.get<string>('JWT_ACCESS_SECRET') ?? '',
+    );
 
     try {
       const providerMessageId =

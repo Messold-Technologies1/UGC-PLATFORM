@@ -6,6 +6,7 @@ import {
   BellRing,
   FileText,
   Megaphone,
+  MousePointerClick,
   ScrollText,
   Variable,
 } from "lucide-react";
@@ -89,6 +90,16 @@ export default function NotificationsHomePage() {
           <h2 className="font-medium">Delivery log</h2>
           <p className="text-muted-foreground mt-1 text-sm">
             Every send, and every deliberate skip
+          </p>
+        </Link>
+        <Link
+          href="/admin/notifications/clicks"
+          className="hover:border-primary rounded-lg border p-5 transition-colors"
+        >
+          <MousePointerClick className="text-muted-foreground mb-2 h-5 w-5" />
+          <h2 className="font-medium">Clicks</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Which events and brands click the button
           </p>
         </Link>
       </div>

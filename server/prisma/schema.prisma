@@ -2639,12 +2639,23 @@ model NotificationLog {
   deliveredAt DateTime?
   failedAt    DateTime?
 
+  /// Click tracking: the recipient's button in this message routes through a
+  /// signed redirect (`/r/<token>`) that stamps these before forwarding to the
+  /// real page. firstClickedAt is set once (the first click), lastClickedAt on
+  /// every click, and clickCount counts them. Null firstClickedAt = never
+  /// clicked. Lets the admin see which events/brands actually engage.
+  firstClickedAt DateTime?
+  lastClickedAt  DateTime?
+  clickCount     Int       @default(0)
+
   @@unique([eventKey, entityId, occurrenceKey, recipientUserId, channel, offsetMinutes])
   @@index([providerMessageId])
   @@index([recipientUserId, queuedAt])
   @@index([eventKey, queuedAt])
   @@index([status, queuedAt])
   @@index([status, claimedAt])
+  /// Serves the click report: clicked rows per event, newest first.
+  @@index([eventKey, firstClickedAt])
 }
 
 /// One browser, on one device, that agreed to receive push.

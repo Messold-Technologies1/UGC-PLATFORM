@@ -26,6 +26,12 @@ import type { Request } from 'express';
 import { AdminGuard } from '../../auth/guards/admin.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { ListNotificationLogsQueryDto } from './dto/list-notification-logs-query.dto';
+import {
+  NotificationClickQueryDto,
+  NotificationClickRecipientsQueryDto,
+  NotificationClickSummaryDto,
+  NotificationClickRecipientsDto,
+} from './dto/notification-click-report.dto';
 import { NotificationsAdminService } from './notifications-admin.service';
 import { NotificationBroadcastService } from '../broadcast/notification-broadcast.service';
 import { NotificationCustomVariablesService } from '../custom-variables/notification-custom-variables.service';
@@ -351,5 +357,29 @@ export class NotificationsAdminController {
   })
   listLogs(@Query() query: ListNotificationLogsQueryDto) {
     return this.service.listLogs(query);
+  }
+
+  @Get('click-summary')
+  @ApiOperation({
+    summary: 'Click report — which events/channels get their button clicked',
+  })
+  @ApiOkResponse({ type: NotificationClickSummaryDto })
+  clickSummary(
+    @Query() query: NotificationClickQueryDto,
+  ): Promise<NotificationClickSummaryDto> {
+    return this.service.clickSummary({ windowDays: query.windowDays });
+  }
+
+  @Get('click-recipients')
+  @ApiOperation({ summary: 'Who clicked a given event (drill-down)' })
+  @ApiOkResponse({ type: NotificationClickRecipientsDto })
+  clickRecipients(
+    @Query() query: NotificationClickRecipientsQueryDto,
+  ): Promise<NotificationClickRecipientsDto> {
+    return this.service.clickRecipients({
+      eventKey: query.eventKey,
+      channel: query.channel,
+      windowDays: query.windowDays,
+    });
   }
 }

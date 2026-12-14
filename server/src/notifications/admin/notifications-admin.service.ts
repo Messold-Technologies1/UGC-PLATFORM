@@ -956,4 +956,136 @@ export class NotificationsAdminService {
       vars: Object.keys(def.vars).sort(),
     }));
   }
+
+  /**
+   * Click report: per (event, channel), how many sent messages had their
+   * button clicked. "Sent" is the denominator (a skipped/queued row can't be
+   * clicked), windowed by sentAt. clickedRecipients counts distinct sent rows
+   * with a click; totalClicks counts repeat clicks too.
+   */
+  async clickSummary(params: { windowDays?: number }): Promise<{
+    windowDays: number | null;
+    rows: Array<{
+      eventKey: string;
+      label: string | null;
+      channel: NotificationChannel;
+      sent: number;
+      clickedRecipients: number;
+      totalClicks: number;
+      clickRate: number;
+    }>;
+  }> {
+    const windowDays =
+      params.windowDays && params.windowDays > 0 ? params.windowDays : null;
+    const sentWhere: Prisma.NotificationLogWhereInput = {
+      sentAt: windowDays
+        ? { gte: new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000) }
+        : { not: null },
+    };
+
+    const [sent, clicked] = await Promise.all([
+      this.prisma.notificationLog.groupBy({
+        by: ['eventKey', 'channel'],
+        where: sentWhere,
+        _count: { _all: true },
+        _sum: { clickCount: true },
+        orderBy: { eventKey: 'asc' },
+      }),
+      this.prisma.notificationLog.groupBy({
+        by: ['eventKey', 'channel'],
+        where: { ...sentWhere, firstClickedAt: { not: null } },
+        _count: { _all: true },
+        orderBy: { eventKey: 'asc' },
+      }),
+    ]);
+
+    const clickedBy = new Map<string, number>();
+    for (const c of clicked) {
+      clickedBy.set(`${c.eventKey}|${c.channel}`, c._count._all);
+    }
+
+    const rows = sent
+      .map((s) => {
+        const sentCount = s._count._all;
+        const clickedRecipients = clickedBy.get(`${s.eventKey}|${s.channel}`) ?? 0;
+        return {
+          eventKey: s.eventKey,
+          label: getEventDefinition(s.eventKey)?.label ?? null,
+          channel: s.channel,
+          sent: sentCount,
+          clickedRecipients,
+          totalClicks: s._sum.clickCount ?? 0,
+          clickRate:
+            sentCount > 0
+              ? Math.round((clickedRecipients / sentCount) * 100)
+              : 0,
+        };
+      })
+      // Most-clicked first, so the events that engage lead the table.
+      .sort(
+        (a, b) =>
+          b.clickedRecipients - a.clickedRecipients || b.sent - a.sent,
+      );
+
+    return { windowDays, rows };
+  }
+
+  /** The recipients who clicked a given event (optionally one channel). */
+  async clickRecipients(params: {
+    eventKey: string;
+    channel?: NotificationChannel;
+    windowDays?: number;
+  }): Promise<{
+    eventKey: string;
+    recipients: Array<{
+      channel: NotificationChannel;
+      recipientProfileType: string | null;
+      recipientProfileId: string | null;
+      toAddress: string;
+      clickCount: number;
+      firstClickedAt: string;
+      lastClickedAt: string;
+    }>;
+  }> {
+    const windowDays =
+      params.windowDays && params.windowDays > 0 ? params.windowDays : null;
+    const rows = await this.prisma.notificationLog.findMany({
+      where: {
+        eventKey: params.eventKey,
+        firstClickedAt: { not: null },
+        ...(params.channel ? { channel: params.channel } : {}),
+        ...(windowDays
+          ? {
+              sentAt: {
+                gte: new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000),
+              },
+            }
+          : {}),
+      },
+      orderBy: { lastClickedAt: 'desc' },
+      take: 200,
+      select: {
+        channel: true,
+        recipientProfileType: true,
+        recipientProfileId: true,
+        toAddress: true,
+        clickCount: true,
+        firstClickedAt: true,
+        lastClickedAt: true,
+      },
+    });
+
+    return {
+      eventKey: params.eventKey,
+      recipients: rows.map((r) => ({
+        channel: r.channel,
+        recipientProfileType: r.recipientProfileType,
+        recipientProfileId: r.recipientProfileId,
+        toAddress: r.toAddress,
+        clickCount: r.clickCount,
+        firstClickedAt: (r.firstClickedAt ?? new Date()).toISOString(),
+        lastClickedAt: (r.lastClickedAt ?? new Date()).toISOString(),
+      })),
+    };
+  }
 }

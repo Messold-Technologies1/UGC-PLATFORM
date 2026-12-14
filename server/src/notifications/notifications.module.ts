@@ -19,6 +19,7 @@ import { NotificationTemplateImportService } from './rendering/template-import.s
 import { TemplateValidatorService } from './rendering/template-validator.service';
 import { NotificationCustomVariablesService } from './custom-variables/notification-custom-variables.service';
 import { NotificationsAdminController } from './admin/notifications-admin.controller';
+import { NotificationClicksController } from './clicks/notification-clicks.controller';
 import { NotificationsAdminService } from './admin/notifications-admin.service';
 import { NotificationBroadcastService } from './broadcast/notification-broadcast.service';
 
@@ -51,7 +52,7 @@ import { NotificationBroadcastService } from './broadcast/notification-broadcast
     PushModule,
     forwardRef(() => AuthGuardsModule),
   ],
-  controllers: [NotificationsAdminController],
+  controllers: [NotificationsAdminController, NotificationClicksController],
   providers: [
     NotificationBootstrapService,
     NotificationRegistrySyncService,

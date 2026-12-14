@@ -200,6 +200,33 @@ export class NotificationLogService {
     this.announce({ id: logId });
   }
 
+  /**
+   * Stamp a click on a sent notification. First click sets firstClickedAt;
+   * every click bumps lastClickedAt and clickCount. Scoped to the row's id, and
+   * a no-op (count 0) if the id is unknown — a stale or forged link can't error.
+   * Returns whether a row was updated.
+   */
+  async recordClick(logId: string): Promise<boolean> {
+    const now = new Date();
+    const { count } = await this.prisma.notificationLog.updateMany({
+      where: { id: logId },
+      data: {
+        // firstClickedAt is only set when still null; a raw updateMany can't do
+        // a conditional column, so two statements run — the first touches only
+        // never-clicked rows.
+        lastClickedAt: now,
+        clickCount: { increment: 1 },
+      },
+    });
+    if (count > 0) {
+      await this.prisma.notificationLog.updateMany({
+        where: { id: logId, firstClickedAt: null },
+        data: { firstClickedAt: now },
+      });
+    }
+    return count > 0;
+  }
+
   async markFailed(logId: string, error: unknown): Promise<void> {
     await this.prisma.notificationLog.update({
       where: { id: logId },

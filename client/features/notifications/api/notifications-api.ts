@@ -289,3 +289,30 @@ export async function fetchTemplateCategories(): Promise<CategoryVarPalettes> {
   const { data } = await api.get<CategoryVarPalettes>(N.TEMPLATE_CATEGORIES);
   return data;
 }
+
+export async function fetchClickSummary(
+  windowDays: number,
+): Promise<import("../types").NotificationClickSummary> {
+  const { data } = await api.get<import("../types").NotificationClickSummary>(
+    N.CLICK_SUMMARY,
+    { params: windowDays ? { windowDays } : undefined },
+  );
+  return data;
+}
+
+export async function fetchClickRecipients(params: {
+  eventKey: string;
+  channel?: string;
+  windowDays: number;
+}): Promise<import("../types").NotificationClickRecipients> {
+  const { data } = await api.get<
+    import("../types").NotificationClickRecipients
+  >(N.CLICK_RECIPIENTS, {
+    params: {
+      eventKey: params.eventKey,
+      ...(params.channel ? { channel: params.channel } : {}),
+      ...(params.windowDays ? { windowDays: params.windowDays } : {}),
+    },
+  });
+  return data;
+}

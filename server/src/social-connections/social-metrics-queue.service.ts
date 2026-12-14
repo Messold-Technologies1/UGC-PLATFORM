@@ -65,6 +65,12 @@ export class SocialMetricsQueueService
   private queue: Queue<SyncJobData> | null = null;
   private worker: Worker<SyncJobData> | null = null;
   private readonly processing = new Set<string>();
+  /**
+   * How many syncs the worker's limiter lets *start* per second. Kept on the
+   * instance because the watchdog needs it to tell "nothing is consuming this
+   * job" from "this job is simply queued behind a long backlog" — see watchdog().
+   */
+  private rateMax = 1;
 
   constructor(
     private readonly config: ConfigService,
@@ -122,6 +128,7 @@ export class SocialMetricsQueueService
       1,
       Number(this.config.get('SOCIAL_METRICS_RATE_MAX', 2)),
     );
+    this.rateMax = rateMax;
     this.worker = new Worker<SyncJobData>(
       QUEUE_NAME,
       async (job) => {
@@ -185,8 +192,24 @@ export class SocialMetricsQueueService
     await this.queue?.close().catch(() => undefined);
   }
 
-  /** Queue a sync for one connection (or run inline when no Redis). Never throws. */
-  async enqueue(connectionId: string): Promise<void> {
+  /**
+   * Queue a sync for one connection (or run inline when no Redis). Never throws.
+   *
+   * `bulk` is for callers that enqueue many connections at once (the nightly
+   * cron). It turns off the per-job watchdog and makes the no-Redis fallback
+   * sequential. Both matter: the watchdog exists to rescue a *single* job no
+   * consumer picked up, and it decides that by waiting WATCHDOG_MS and checking
+   * for `wait`. In a batch of several hundred, `wait` is the normal state for
+   * nearly all of them — the limiter only starts `rateMax` syncs a second — so
+   * every watchdog fired at once and ran its sync inline, bypassing both the
+   * concurrency cap and the limiter and hitting Graph with the whole batch in
+   * one burst. The queue then ran each job again afterwards, doubling the calls.
+   */
+  async enqueue(
+    connectionId: string,
+    opts: { bulk?: boolean } = {},
+  ): Promise<void> {
+    const bulk = opts.bulk === true;
     if (this.queue) {
       try {
         const jobId = `sync-${connectionId}`;
@@ -236,15 +259,24 @@ export class SocialMetricsQueueService
         // signal — it only fires (and logs diagnostics) if the job is still
         // unconsumed after WATCHDOG_MS.
 
-        setTimeout(() => {
-          void this.watchdog(connectionId, jobId);
-        }, WATCHDOG_MS);
+        if (!bulk) {
+          setTimeout(() => {
+            void this.watchdog(connectionId, jobId);
+          }, WATCHDOG_MS);
+        }
         return;
       } catch (err) {
         this.logger.error(
           `social-metrics: enqueue failed for ${connectionId}: ${(err as Error)?.message} (inline fallback)`,
         );
       }
+    }
+    // Without Redis there is no limiter, so a bulk caller must not fan out:
+    // await each sync so the batch stays sequential instead of firing every
+    // connection at Graph simultaneously.
+    if (bulk) {
+      await this.runInlineGuarded(connectionId, 'inline-bulk');
+      return;
     }
     void this.runInlineGuarded(connectionId, 'inline');
   }
@@ -331,11 +363,29 @@ export class SocialMetricsQueueService
           'watchdog getState',
         ).catch(() => 'unknown')
       : 'missing';
+
+    // "Still in `wait`" means stuck only when the queue could plausibly have
+    // reached this job by now. The limiter starts at most `rateMax` syncs a
+    // second, so a backlog deeper than it can clear in WATCHDOG_MS is a queue
+    // working through its line, not a dead consumer. Rescuing those inline is
+    // what turned the nightly batch into a thundering herd.
+    const backlog = await this.pendingDepth();
+    const drainable = this.rateMax * (WATCHDOG_MS / 1000);
+    const backlogged = backlog !== null && backlog > drainable;
+    if (backlogged) {
+      this.logger.log(
+        `social-metrics: watchdog standing down for ${jobId} — ${backlog} ` +
+          `job(s) pending, more than the ~${drainable} the limiter can start ` +
+          `in ${WATCHDOG_MS}ms (state=${state})`,
+      );
+    }
+
     if (
       !shouldRunInline({
         state,
         runningLocally: this.processing.has(connectionId),
         hasLocalWorker: this.worker != null,
+        throttled: backlogged,
       })
     ) {
       return;
@@ -362,6 +412,22 @@ export class SocialMetricsQueueService
       // also sweeps completed/failed leftovers.
       void this.removeParkedJob(jobId);
     }
+  }
+
+  /**
+   * How many jobs are queued but not yet started (`wait` + `delayed`), or null
+   * if the count could not be read. Bounded like every other watchdog lookup:
+   * an unreachable Redis must not strand the caller.
+   */
+  private async pendingDepth(): Promise<number | null> {
+    if (!this.queue) return null;
+    const counts = await withTimeout(
+      this.queue.getJobCounts('wait', 'delayed'),
+      LOOKUP_TIMEOUT_MS,
+      'watchdog getJobCounts',
+    ).catch(() => null);
+    if (!counts) return null;
+    return (counts.wait ?? 0) + (counts.delayed ?? 0);
   }
 
   /**

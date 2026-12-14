@@ -5,6 +5,7 @@ import {
   ChartBar,
   FileText,
   Link2,
+  Instagram,
   Megaphone,
   Package,
   Settings,
@@ -67,6 +68,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       },
       { href: "/admin/attribution", label: "Attribution", icon: Megaphone },
       { href: "/admin/notifications", label: "Notifications", icon: Bell },
+      { href: "/admin/instagram", label: "Instagram", icon: Instagram },
     ],
   },
   {
@@ -106,9 +108,6 @@ export function adminNavItemsFor(canManageAdmins: boolean): AdminNavItem[] {
 }
 
 /** Active when it is the page, or an ancestor of it (detail routes). */
-export function isAdminNavItemActive(
-  pathname: string,
-  href: string,
-): boolean {
+export function isAdminNavItemActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }

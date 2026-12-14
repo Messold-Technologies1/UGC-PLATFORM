@@ -27,6 +27,12 @@ import {
   SocialAudienceDto,
   SocialConnectionDto,
 } from './dto/social-connection-response.dto';
+import {
+  AdminInstagramConnectionDto,
+  AdminInstagramConnectionListDto,
+  InstagramTokenHealthDto,
+} from './dto/admin-social-health.dto';
+import { describeInstagramConnection } from './instagram-connection-reason.util';
 import { NotificationEventsService } from '../notifications/dispatch/notification-events.service';
 
 /** Rolling window (days) each sync summarises for reach/views/profile-views. */
@@ -42,13 +48,99 @@ const TOKEN_REFRESH_THRESHOLD_MS = 7 * 24 * 60 * 60_000;
  */
 const MIN_TOKEN_AGE_MS = 24 * 60 * 60_000;
 
+/**
+ * The creator fields the admin connection row is built from. Shared by the
+ * list and the single-creator lookup so the two can never diverge in what
+ * they report.
+ */
+const ADMIN_CONNECTION_SELECT = {
+  id: true,
+  displayName: true,
+  contactEmail: true,
+  completeProfile: true,
+  isListed: true,
+  user: { select: { email: true, phone: true } },
+  creatorApproval: { select: { status: true } },
+  socialConnections: {
+    where: { platform: SocialPlatform.INSTAGRAM },
+    select: {
+      status: true,
+      username: true,
+      followersCount: true,
+      connectedAt: true,
+      tokenExpiresAt: true,
+      lastSyncedAt: true,
+      lastSyncStatus: true,
+      lastSyncError: true,
+    },
+    take: 1,
+  },
+} satisfies Prisma.CreatorProfileSelect;
+
+type AdminConnectionRow = Prisma.CreatorProfileGetPayload<{
+  select: typeof ADMIN_CONNECTION_SELECT;
+}>;
+
+function toAdminConnectionRow(
+  row: AdminConnectionRow,
+  now: Date,
+): AdminInstagramConnectionDto {
+  const conn = row.socialConnections[0];
+  return {
+    creatorProfileId: row.id,
+    displayName: row.displayName,
+    email: row.user?.email ?? row.contactEmail ?? undefined,
+    phone: row.user?.phone ?? undefined,
+    username: conn?.username ?? undefined,
+    status: conn?.status,
+    reason: describeInstagramConnection({
+      status: conn?.status ?? null,
+      lastSyncError: conn?.lastSyncError,
+      tokenExpiresAt: conn?.tokenExpiresAt,
+      now,
+    }),
+    lastSyncError: conn?.lastSyncError ?? undefined,
+    lastSyncStatus: conn?.lastSyncStatus ?? undefined,
+    connectedAt: conn?.connectedAt?.toISOString(),
+    tokenExpiresAt: conn?.tokenExpiresAt?.toISOString(),
+    daysUntilExpiry: conn?.tokenExpiresAt
+      ? Math.round((conn.tokenExpiresAt.getTime() - now.getTime()) / 86_400_000)
+      : undefined,
+    lastSyncedAt: conn?.lastSyncedAt?.toISOString(),
+    followersCount: conn?.followersCount ?? undefined,
+    completeProfile: row.completeProfile,
+    isListed: row.isListed,
+    approvalStatus: row.creatorApproval?.status,
+  };
+}
+
 interface DemographicRecord {
   [key: string]: number;
+}
+
+/** What one token-refresh sweep did, for the cron log and the admin page. */
+export interface TokenRefreshRunResult {
+  at: Date;
+  /** Connections the sweep selected as due. */
+  due: number;
+  refreshed: number;
+  failed: number;
+  /** Set when the sweep declined to run at all (missing configuration). */
+  skippedReason?: string;
+  trigger: 'cron' | 'manual';
 }
 
 @Injectable()
 export class SocialConnectionsService {
   private readonly logger = new Logger(SocialConnectionsService.name);
+
+  /**
+   * The last sweep THIS PROCESS ran. In memory on purpose: it exists so an
+   * admin can see the cron is alive without reading container logs, and a
+   * restart clearing it is honest — this process has not run one yet. The
+   * durable record is the log line each run writes.
+   */
+  private lastTokenRefreshRun?: TokenRefreshRunResult;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -56,6 +148,11 @@ export class SocialConnectionsService {
     private readonly instagram: InstagramClient,
     private readonly events: NotificationEventsService,
   ) {}
+
+  /** The last token-refresh sweep this process ran, if any. */
+  getLastTokenRefreshRun(): TokenRefreshRunResult | undefined {
+    return this.lastTokenRefreshRun;
+  }
 
   // ---------------------------------------------------------------------------
   // Config
@@ -684,11 +781,15 @@ export class SocialConnectionsService {
    */
   private async refreshInstagramTokenIfDue(
     conn: SocialConnection,
-  ): Promise<{ token: string; refreshed: boolean }> {
+  ): Promise<{ token: string; refreshed: boolean; error?: string }> {
     const current = decryptSecret(conn.accessToken, this.encKey());
     if (!this.isTokenDueForRefresh(conn)) {
       return { token: current, refreshed: false };
     }
+
+    const daysLeft = conn.tokenExpiresAt
+      ? Math.round((conn.tokenExpiresAt.getTime() - Date.now()) / 86_400_000)
+      : null;
 
     try {
       const refreshed = await this.instagram.refreshToken(current);
@@ -699,14 +800,25 @@ export class SocialConnectionsService {
           tokenExpiresAt: refreshed.expiresAt,
         },
       });
+      this.logger.log(
+        `social token refresh: ${conn.id} rotated ` +
+          `(was ${daysLeft === null ? 'unknown expiry' : `${daysLeft}d from expiry`}, ` +
+          `now ${refreshed.expiresAt?.toISOString() ?? 'unknown'})`,
+      );
       return { token: refreshed.accessToken, refreshed: true };
     } catch (err) {
+      const message = (err as Error)?.message ?? 'unknown error';
+      // Name the deadline, not just the failure. "Refresh failed" reads as
+      // transient; "failed and dies in 3 days" is the thing worth acting on.
       this.logger.warn(
-        `social token refresh failed for ${conn.id}: ${(err as Error)?.message}`,
+        `social token refresh FAILED for ${conn.id} ` +
+          `(creator ${conn.creatorProfileId}, ` +
+          `${daysLeft === null ? 'expiry unknown' : `${daysLeft}d until it is unrecoverable`}): ` +
+          message,
       );
       // Fall back to the existing token for this run. It may still work: a
       // refresh can fail for reasons that do not invalidate the token.
-      return { token: current, refreshed: false };
+      return { token: current, refreshed: false, error: message };
     }
   }
 
@@ -745,8 +857,20 @@ export class SocialConnectionsService {
     return rows.map((r) => r.id);
   }
 
-  /** Refresh tokens nearing expiry (used by the token-refresh cron). */
-  async refreshExpiringTokens(): Promise<number> {
+  /**
+   * Refresh tokens nearing expiry. Called by the nightly cron and by the
+   * admin "Run refresh now" button, which is the only way to prove the sweep
+   * works without waiting for 03:00 UTC.
+   */
+  async refreshExpiringTokens(
+    trigger: 'cron' | 'manual' = 'cron',
+  ): Promise<TokenRefreshRunResult> {
+    const started = Date.now();
+    const record = (result: Omit<TokenRefreshRunResult, 'at' | 'trigger'>) => {
+      const run: TokenRefreshRunResult = { ...result, at: new Date(), trigger };
+      this.lastTokenRefreshRun = run;
+      return run;
+    };
     // Loud, not silent. This used to return 0 with no log, which is
     // indistinguishable from "nothing was due" — so a deployment missing
     // either of these would quietly never refresh a token until every
@@ -758,7 +882,14 @@ export class SocialConnectionsService {
           'Long-lived tokens expire 60 days after issue and cannot be ' +
           'recovered afterwards.',
       );
-      return 0;
+      return record({
+        due: 0,
+        refreshed: 0,
+        failed: 0,
+        skippedReason:
+          'Instagram app credentials are not configured ' +
+          '(INSTAGRAM_CLIENT_ID / _SECRET / _CALLBACK_URL).',
+      });
     }
     if (!this.config.get('SOCIAL_TOKEN_ENC_KEY')) {
       this.logger.warn(
@@ -766,7 +897,14 @@ export class SocialConnectionsService {
           'stored tokens cannot be decrypted. Long-lived tokens expire 60 ' +
           'days after issue and cannot be recovered afterwards.',
       );
-      return 0;
+      return record({
+        due: 0,
+        refreshed: 0,
+        failed: 0,
+        skippedReason:
+          'SOCIAL_TOKEN_ENC_KEY is not set, so stored tokens cannot be ' +
+          'decrypted.',
+      });
     }
 
     const threshold = new Date(Date.now() + TOKEN_REFRESH_THRESHOLD_MS);
@@ -790,6 +928,16 @@ export class SocialConnectionsService {
       },
     });
 
+    // Say what the sweep found before it starts working, so "ran and found
+    // nothing" is distinguishable in the logs from "never ran".
+    this.logger.log(
+      `social token refresh (${trigger}): ${due.length} connection(s) due ` +
+        `within ${TOKEN_REFRESH_THRESHOLD_MS / 86_400_000}d of expiry`,
+    );
+    if (due.length === 0) {
+      return record({ due: 0, refreshed: 0, failed: 0 });
+    }
+
     let refreshed = 0;
     let failed = 0;
     for (const conn of due) {
@@ -804,7 +952,242 @@ export class SocialConnectionsService {
           'is unrecoverable.',
       );
     }
-    return refreshed;
+    this.logger.log(
+      `social token refresh (${trigger}) finished in ${Date.now() - started}ms: ` +
+        `${refreshed} refreshed, ${failed} failed, ${due.length} due`,
+    );
+    return record({ due: due.length, refreshed, failed });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin: connection health
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Fleet-wide Instagram token health.
+   *
+   * Exists because the refresh machinery is invisible in production: the cron
+   * returns early and silently when SOCIAL_METRICS_SYNC_ENABLED is false, and
+   * a deployment missing INSTAGRAM_CLIENT_ID looks exactly like one with
+   * nothing due. Both put every connection on a 60-day fuse, so this reports
+   * configuration alongside the counts rather than making an admin infer it.
+   */
+  async getInstagramTokenHealth(): Promise<InstagramTokenHealthDto> {
+    const now = new Date();
+    const threshold = new Date(now.getTime() + TOKEN_REFRESH_THRESHOLD_MS);
+    const live = {
+      in: [SocialConnectionStatus.ACTIVE, SocialConnectionStatus.ERROR],
+    };
+
+    const [
+      grouped,
+      dueForRefresh,
+      unknownExpiry,
+      alreadyLapsed,
+      soonest,
+      affected,
+    ] = await Promise.all([
+      this.prisma.socialConnection.groupBy({
+        by: ['status'],
+        where: { platform: SocialPlatform.INSTAGRAM },
+        _count: { _all: true },
+      }),
+      this.prisma.socialConnection.count({
+        where: {
+          platform: SocialPlatform.INSTAGRAM,
+          status: live,
+          tokenExpiresAt: { gt: now, lte: threshold },
+        },
+      }),
+      this.prisma.socialConnection.count({
+        where: {
+          platform: SocialPlatform.INSTAGRAM,
+          status: live,
+          tokenExpiresAt: null,
+        },
+      }),
+      this.prisma.socialConnection.count({
+        where: {
+          platform: SocialPlatform.INSTAGRAM,
+          status: live,
+          tokenExpiresAt: { lte: now },
+        },
+      }),
+      this.prisma.socialConnection.findFirst({
+        where: {
+          platform: SocialPlatform.INSTAGRAM,
+          status: live,
+          tokenExpiresAt: { not: null },
+        },
+        orderBy: { tokenExpiresAt: 'asc' },
+        select: { tokenExpiresAt: true },
+      }),
+      // The ones that actually cost something: a creator brands can see, or
+      // one queued for review, whose Instagram is not answering.
+      this.prisma.creatorProfile.count({
+        where: {
+          AND: [
+            { OR: [{ isListed: true }, { completeProfile: true }] },
+            {
+              OR: [
+                {
+                  socialConnections: {
+                    some: {
+                      platform: SocialPlatform.INSTAGRAM,
+                      status: { not: SocialConnectionStatus.ACTIVE },
+                    },
+                  },
+                },
+                // A disconnect deletes the row outright, so "no Instagram at
+                // all" is the same failure seen one step later.
+                {
+                  socialConnections: {
+                    none: { platform: SocialPlatform.INSTAGRAM },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ]);
+
+    const byStatus = grouped.map((row) => ({
+      status: row.status,
+      count: row._count._all,
+    }));
+    const lastRun = this.lastTokenRefreshRun;
+
+    return {
+      refreshConfigured:
+        this.instagram.isConfigured() &&
+        Boolean(this.config.get('SOCIAL_TOKEN_ENC_KEY')),
+      cronEnabled:
+        this.config.get<string>('SOCIAL_METRICS_SYNC_ENABLED') !== 'false',
+      byStatus,
+      total: byStatus.reduce((sum, row) => sum + row.count, 0),
+      dueForRefresh,
+      unknownExpiry,
+      alreadyLapsed,
+      soonestExpiry: soonest?.tokenExpiresAt?.toISOString(),
+      affectedListedOrComplete: affected,
+      lastRun: lastRun
+        ? {
+            at: lastRun.at.toISOString(),
+            due: lastRun.due,
+            refreshed: lastRun.refreshed,
+            failed: lastRun.failed,
+            skippedReason: lastRun.skippedReason,
+            trigger: lastRun.trigger,
+          }
+        : undefined,
+    };
+  }
+
+  /**
+   * Per-creator Instagram connection rows for the admin page.
+   *
+   * `problemsOnly` is the default view: a healthy connection needs no admin
+   * attention, and listing every creator buries the handful that do. Creators
+   * with no connection row at all are included only when asked for, because
+   * on a profile-first signup most of them are simply mid-onboarding.
+   */
+  async listInstagramConnectionsForAdmin(options: {
+    problemsOnly?: boolean;
+    includeNeverConnected?: boolean;
+    search?: string;
+    limit?: number;
+  }): Promise<AdminInstagramConnectionListDto> {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const search = options.search?.trim();
+    const problemsOnly = options.problemsOnly !== false;
+
+    const connectionFilter = problemsOnly
+      ? { status: { not: SocialConnectionStatus.ACTIVE } }
+      : {};
+
+    const hasMatchingConnection: Prisma.CreatorProfileWhereInput = {
+      socialConnections: {
+        some: { platform: SocialPlatform.INSTAGRAM, ...connectionFilter },
+      },
+    };
+
+    // Two independent conditions, each of which is itself an OR, composed
+    // through AND rather than spread into one object literal: two `OR` keys
+    // in one literal leave only the last, which silently dropped the search
+    // whenever `includeNeverConnected` was on.
+    const clauses: Prisma.CreatorProfileWhereInput[] = [];
+
+    if (search) {
+      clauses.push({
+        OR: [
+          { displayName: { contains: search, mode: 'insensitive' } },
+          { contactEmail: { contains: search, mode: 'insensitive' } },
+          {
+            socialConnections: {
+              some: {
+                platform: SocialPlatform.INSTAGRAM,
+                username: { contains: search, mode: 'insensitive' },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    clauses.push(
+      options.includeNeverConnected
+        ? {
+            OR: [
+              hasMatchingConnection,
+              // Only creators who got far enough that a missing Instagram is
+              // a problem rather than an unfinished onboarding step.
+              {
+                socialConnections: {
+                  none: { platform: SocialPlatform.INSTAGRAM },
+                },
+                OR: [{ completeProfile: true }, { isListed: true }],
+              },
+            ],
+          }
+        : hasMatchingConnection,
+    );
+
+    const where: Prisma.CreatorProfileWhereInput = { AND: clauses };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.creatorProfile.findMany({
+        where,
+        take: limit,
+        orderBy: { updatedAt: 'desc' },
+        select: ADMIN_CONNECTION_SELECT,
+      }),
+      this.prisma.creatorProfile.count({ where }),
+    ]);
+
+    const now = new Date();
+    const connections = rows.map((row) => toAdminConnectionRow(row, now));
+
+    return { connections, total };
+  }
+
+  /**
+   * One creator's Instagram connection, for the admin review drawer.
+   *
+   * Deliberately NOT folded into `getPublicInstagramInsights`: that endpoint
+   * is unauthenticated and feeds public creator pages, so the reason and
+   * Instagram's raw error — which say something about the creator's own
+   * account — must not travel on it.
+   */
+  async getInstagramConnectionForAdmin(
+    creatorProfileId: string,
+  ): Promise<AdminInstagramConnectionDto | null> {
+    const row = await this.prisma.creatorProfile.findUnique({
+      where: { id: creatorProfileId },
+      select: ADMIN_CONNECTION_SELECT,
+    });
+    if (!row) return null;
+    return toAdminConnectionRow(row, new Date());
   }
 
   // ---------------------------------------------------------------------------

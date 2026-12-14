@@ -41,6 +41,13 @@ import {
   InstagramMediaStatusDto,
   ListInstagramMediaQueryDto,
 } from './dto/instagram-media-response.dto';
+import {
+  AdminInstagramConnectionDto,
+  AdminInstagramConnectionListDto,
+  InstagramTokenHealthDto,
+  InstagramTokenRefreshRunDto,
+} from './dto/admin-social-health.dto';
+import { ListAdminInstagramConnectionsQueryDto } from './dto/list-admin-instagram-connections.dto';
 import { InstagramMediaService } from './instagram-media.service';
 import {
   IG_SYNC_PRIORITY,
@@ -477,6 +484,99 @@ export class SocialConnectionsController {
           : 'error';
       res.redirect(`${returnTo}?instagram=${code}`);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin: Instagram connection health
+  // ---------------------------------------------------------------------------
+
+  @Get('admin/instagram/health')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Instagram token health across every connection',
+    description:
+      'Counts by status plus the refresh configuration, because a server ' +
+      'missing INSTAGRAM_CLIENT_ID or with SOCIAL_METRICS_SYNC_ENABLED=false ' +
+      'silently never refreshes a token, and every connection then dies at ' +
+      '60 days. `lastRun` covers this process only — a restart clears it.',
+  })
+  @ApiOkResponse({ type: InstagramTokenHealthDto })
+  async instagramHealth(): Promise<InstagramTokenHealthDto> {
+    return this.service.getInstagramTokenHealth();
+  }
+
+  @Get('admin/instagram/connections')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Per-creator Instagram connection status, with a reason',
+    description:
+      'Defaults to connections that are not ACTIVE. Each row carries a ' +
+      'classified reason (password change, revoked, lapsed token, rate ' +
+      'limit, sync failure) so a dead token is never mistaken for a creator ' +
+      'who simply never connected.',
+  })
+  @ApiOkResponse({ type: AdminInstagramConnectionListDto })
+  async instagramConnections(
+    @Query() query: ListAdminInstagramConnectionsQueryDto,
+  ): Promise<AdminInstagramConnectionListDto> {
+    return this.service.listInstagramConnectionsForAdmin({
+      problemsOnly: query.problemsOnly !== false,
+      includeNeverConnected: query.includeNeverConnected === true,
+      search: query.search,
+      limit: query.limit,
+    });
+  }
+
+  @Get('admin/instagram/connections/:creatorProfileId')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "One creator's Instagram connection status, with a reason",
+    description:
+      'Feeds the admin review drawer. Separate from the public insights ' +
+      'endpoint on purpose: that one is unauthenticated, so the reason and ' +
+      "Instagram's raw error must not travel on it.",
+  })
+  @ApiOkResponse({ type: AdminInstagramConnectionDto })
+  async instagramConnectionForCreator(
+    @Param('creatorProfileId', new ParseUUIDPipe()) creatorProfileId: string,
+  ): Promise<AdminInstagramConnectionDto> {
+    const row =
+      await this.service.getInstagramConnectionForAdmin(creatorProfileId);
+    if (!row) throw new NotFoundException('Creator profile not found');
+    return row;
+  }
+
+  @Post('admin/instagram/refresh-tokens')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Run the token-refresh sweep now',
+    description:
+      'The same sweep the 03:00 UTC cron runs, on demand — the only way to ' +
+      'prove it works without waiting a day. It rotates tokens inside the ' +
+      '7-day window before expiry; it cannot revive an already-invalidated ' +
+      'token, because Instagram refreshes a token using that token.',
+  })
+  @ApiOkResponse({ type: InstagramTokenRefreshRunDto })
+  @Throttle({ default: { limit: 4, ttl: 60_000 } })
+  async refreshInstagramTokens(
+    @Req() req: Request & { user: { id: string } },
+  ): Promise<InstagramTokenRefreshRunDto> {
+    this.logger.log(
+      `social token refresh: manual run requested by admin ${req.user.id}`,
+    );
+    const result = await this.service.refreshExpiringTokens('manual');
+    return {
+      at: result.at.toISOString(),
+      due: result.due,
+      refreshed: result.refreshed,
+      failed: result.failed,
+      skippedReason: result.skippedReason,
+      trigger: result.trigger,
+    };
   }
 
   @Delete(':platform')

@@ -413,6 +413,8 @@ export interface AdminBrandListItemDto {
   categories: BrandCategoryApi[];
   logoUrl: string | null;
   status: string;
+  utmSource: string | null;
+  utmMedium: string | null;
   orderCount: number;
   ongoingOrderCount: number;
   wishlistCount: number;
@@ -443,6 +445,8 @@ export interface AdminAgencyListItemDto {
   contactPhone: string | null;
   logoUrl: string | null;
   status: string;
+  utmSource: string | null;
+  utmMedium: string | null;
   brandNames: string[];
   brandCount: number;
   createdAt: string;

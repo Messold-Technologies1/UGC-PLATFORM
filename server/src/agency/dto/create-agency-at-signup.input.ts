@@ -6,4 +6,8 @@ export type CreateAgencyAtSignupInput = {
   contactPhone?: string | null;
   contactPhoneVerified: boolean;
   website?: string | null;
+  /** Last-touch attribution from the gc_utm cookie, read in the browser at sign-up. */
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
 };

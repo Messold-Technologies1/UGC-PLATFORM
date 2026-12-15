@@ -13,7 +13,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAdminCreatorAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-creator-attribution-summary-query";
 import { useNotificationOrderClicksQuery } from "@/features/notifications/hooks/use-notification-clicks";
 import type { NotificationChannelName } from "@/features/notifications/types";
 
@@ -28,89 +27,6 @@ const RANGE_OPTIONS = [
   { value: "0", label: "All time" },
 ] as const;
 
-type Tab = "orders" | "creators";
-
-/**
- * The medium tells you the channel the click came through. Our notification
- * links tag email / whatsapp / push; anything else is a value someone arrived
- * with on the landing page. A small icon makes the channel scannable.
- */
-function MediumBadge({ medium }: { medium: string }) {
-  const label = medium || "—";
-  const icon =
-    medium === "email" ? (
-      <Mail className="size-3.5" />
-    ) : medium === "whatsapp" ? (
-      <MessageCircle className="size-3.5" />
-    ) : medium === "push" ? (
-      <Bell className="size-3.5" />
-    ) : (
-      <Link2 className="size-3.5" />
-    );
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">
-      {icon}
-      {label}
-    </span>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  hint,
-  icon,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  icon?: React.ReactNode;
-}) {
-  return (
-    <Card className="h-full p-4">
-      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {icon}
-        {label}
-      </div>
-      <div className="mt-2 text-3xl font-bold tabular-nums">{value}</div>
-      {hint ? (
-        <div className="mt-1 text-xs text-muted-foreground">{hint}</div>
-      ) : null}
-    </Card>
-  );
-}
-
-function LoadingState() {
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-      </div>
-      <Skeleton className="h-96" />
-    </div>
-  );
-}
-
-function EmptyState({
-  what,
-  conversion,
-}: {
-  what: string;
-  conversion: string;
-}) {
-  return (
-    <Card className="p-8 text-center">
-      <div className="text-sm font-semibold">No tagged {what} in this window</div>
-      <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-        Attribution is recorded when a {conversion} after clicking a tagged
-        notification link, or landing with a campaign UTM. Give it a few days of
-        real traffic, or widen the range.
-      </p>
-    </Card>
-  );
-}
 
 /**
  * Orders view: which orders were opened from a notification click — which
@@ -119,84 +35,6 @@ function EmptyState({
  */
 function OrdersView({ windowDays }: { windowDays: number }) {
   return <OrderClicksSection windowDays={windowDays} />;
-}
-
-/** Creators view: a completed profile is the conversion, so count only (no value). */
-function CreatorsView({ windowDays }: { windowDays: number }) {
-  const { data, isLoading, isError, error } =
-    useAdminCreatorAttributionSummaryQuery(windowDays);
-
-  if (isError) {
-    return (
-      <Card className="p-6 text-sm text-destructive">
-        Could not load attribution
-        {error instanceof Error ? `: ${error.message}` : "."}
-      </Card>
-    );
-  }
-  if (isLoading) return <LoadingState />;
-  if (!data) return null;
-
-  const share =
-    data.totalCompletions > 0
-      ? Math.round((data.attributedCompletions / data.totalCompletions) * 100)
-      : 0;
-
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Attributed completions"
-          value={data.attributedCompletions.toLocaleString("en-IN")}
-          hint={`${share}% of ${data.totalCompletions.toLocaleString("en-IN")} profile completions in this window`}
-          icon={<Megaphone className="size-3.5" />}
-        />
-        <StatCard
-          label="UTM cohorts"
-          value={data.rows.length.toLocaleString("en-IN")}
-          hint="Distinct source / medium / campaign combinations"
-        />
-      </div>
-
-      {data.rows.length === 0 ? (
-        <EmptyState what="completions" conversion="creator finishes their profile" />
-      ) : (
-        <Card className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/40 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">Source</th>
-                  <th className="px-4 py-3">Medium</th>
-                  <th className="px-4 py-3">Campaign</th>
-                  <th className="px-4 py-3 text-right">Completions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.map((row, i) => (
-                  <tr
-                    key={`${row.source}|${row.medium}|${row.campaign}|${i}`}
-                    className="border-b last:border-0 hover:bg-accent/40"
-                  >
-                    <td className="px-4 py-3 font-medium">{row.source || "—"}</td>
-                    <td className="px-4 py-3">
-                      <MediumBadge medium={row.medium} />
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {row.campaign || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                      {row.completions.toLocaleString("en-IN")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-    </div>
-  );
 }
 
 /** Channel badge for the clicks tab (clicks carry an uppercase channel, not a UTM medium). */
@@ -315,13 +153,7 @@ function OrderClicksSection({ windowDays }: { windowDays: number }) {
 
 export default function AttributionPage() {
   const [range, setRange] = useState<string>("30");
-  const [tab, setTab] = useState<Tab>("orders");
   const windowDays = Number(range);
-
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "orders", label: "Orders" },
-    { id: "creators", label: "Creator profiles" },
-  ];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
@@ -332,12 +164,9 @@ export default function AttributionPage() {
             Attribution
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            How our notifications and campaigns drive the business.{" "}
-            <strong>Orders</strong> shows which orders were opened from a
-            notification click — which event opened it and the medium.{" "}
-            <strong>Creator profiles</strong> tracks creators who finished their
-            profile after arriving with a UTM tag. (Brand and agency sign-up
-            sources now show on the Brands list.)
+            Which orders were opened from a notification click — which event
+            opened each one and the medium. (Creator, brand and agency sign-up
+            sources now show on the Creators and Brands lists.)
           </p>
         </div>
 
@@ -355,28 +184,7 @@ export default function AttributionPage() {
         </Select>
       </div>
 
-      <div className="mb-6 inline-flex rounded-lg border bg-muted/30 p-1">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
-              tab === t.id
-                ? "bg-background shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "orders" ? (
-        <OrdersView windowDays={windowDays} />
-      ) : (
-        <CreatorsView windowDays={windowDays} />
-      )}
+      <OrdersView windowDays={windowDays} />
     </div>
   );
 }

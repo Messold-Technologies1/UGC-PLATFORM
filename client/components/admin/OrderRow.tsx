@@ -303,10 +303,10 @@ export default function OrderRow({
       {showCancellationReason ? (
         <td className="px-6 py-6 align-top w-[15rem] max-w-[15rem]">
           {cancellationReason ? (
-            <p
-              className="text-xs leading-relaxed text-muted-foreground wrap-anywhere line-clamp-3"
-              title={cancellationReason}
-            >
+            // Shown whole rather than clipped to a few lines: a reason is the
+            // one free-text field on the row, and a truncated one is exactly
+            // the case where an admin would have to open the order anyway.
+            <p className="text-xs leading-relaxed text-muted-foreground wrap-anywhere">
               {cancellationReason}
             </p>
           ) : (

@@ -62,7 +62,7 @@ export function CancelledByTabs({
       <div
         role="tablist"
         aria-label="Filter cancellations by who ended the order"
-        className="flex flex-wrap gap-1.5 self-start rounded-[14px] border border-border bg-card p-1.5 shadow-sm"
+        className="flex w-full flex-wrap gap-1.5 rounded-[14px] border border-border bg-card p-1.5 shadow-sm"
       >
         {TABS.map((tab) => {
           const isActive = value === tab.key;
@@ -76,7 +76,7 @@ export function CancelledByTabs({
               aria-selected={isActive}
               onClick={() => onChange(tab.key)}
               className={cn(
-                "flex items-center justify-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[13px] font-bold transition-colors duration-150 whitespace-nowrap",
+                "flex min-w-[8rem] flex-1 items-center justify-center gap-1.5 rounded-[10px] px-4 py-2.5 text-[13px] font-bold transition-colors duration-150 whitespace-nowrap",
                 isActive
                   ? "bg-foreground text-white"
                   : "bg-transparent text-muted-foreground hover:text-foreground",

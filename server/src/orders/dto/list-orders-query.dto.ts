@@ -4,6 +4,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -133,6 +134,23 @@ export class ListOrdersQueryDto {
   @Transform(({ value }) => toOptionalBoolean(value))
   @IsBoolean()
   awaitingProductShipment?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['BRAND', 'CREATOR'],
+    description:
+      'Narrow a cancellation stage to the side the termination is attributed ' +
+      'to, matching Order.cancelledOnBehalfOf: BRAND (the order was cancelled) ' +
+      'or CREATOR (the brief was rejected). Applied on top of the status ' +
+      'filter, so it only ever narrows a list already scoped to a ' +
+      'cancellation status. Orders with no attributed side (the admin refund ' +
+      'path) match neither value.',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['BRAND', 'CREATOR'])
+  cancelledBy?: 'BRAND' | 'CREATOR';
 
   @ApiPropertyOptional({
     example: 'acme',

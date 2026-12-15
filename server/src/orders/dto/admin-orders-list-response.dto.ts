@@ -64,4 +64,25 @@ export class AdminOrdersListResponseDto {
       'stays accurate.',
   })
   awaitingProductShipmentCount!: number;
+
+  @ApiProperty({
+    description:
+      'CANCELLED_CREDITED orders the brand ended (cancelledOnBehalfOf = ' +
+      'BRAND). Scoped to that one status, because it is the badge for a ' +
+      'sub-tab of the Cancelled (Credited) stage. Independent of the active ' +
+      'tab and pagination.',
+    example: 16,
+  })
+  cancelledByBrandCount!: number;
+
+  @ApiProperty({
+    description:
+      'CANCELLED_CREDITED orders the creator ended by rejecting the brief ' +
+      '(cancelledOnBehalfOf = CREATOR). Scoped to that one status, as the ' +
+      'badge for a sub-tab of the Cancelled (Credited) stage. Note the two ' +
+      'need not sum to the stage total: an order terminated with no ' +
+      'attributed side counts in neither.',
+    example: 8,
+  })
+  cancelledByCreatorCount!: number;
 }

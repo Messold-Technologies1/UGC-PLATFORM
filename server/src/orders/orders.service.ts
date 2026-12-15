@@ -6121,6 +6121,8 @@ export class OrdersService {
     inGracePeriod?: boolean;
     overdue?: boolean;
     awaitingProductShipment?: boolean;
+    /** Narrows a cancellation stage to the side it is attributed to. */
+    cancelledBy?: 'BRAND' | 'CREATOR';
     /** Free-text over creator/brand/agency names and the order id. */
     search?: string;
   }): Promise<AdminOrdersListResponseDto> {
@@ -6167,6 +6169,13 @@ export class OrdersService {
       listWhere = { ...baseWhere, status: { in: params.statuses } };
     }
 
+    // Who ended the order narrows whatever the tab already chose rather than
+    // replacing it, so it stays a sub-filter of a cancellation stage and can
+    // never widen the list on its own.
+    if (params.cancelledBy) {
+      listWhere = { ...listWhere, cancelledOnBehalfOf: params.cancelledBy };
+    }
+
     // Per-status counts over the base scope (NOT the active tab and NOT the
     // page), so every badge is the full order total for that status.
     //
@@ -6203,6 +6212,21 @@ export class OrdersService {
       ...awaitingShipmentWhere,
     };
 
+    // Badges for the Cancelled (Credited) sub-tabs. Scoped to that one status
+    // on purpose: the sub-tabs live under it, so counting every cancellation
+    // status here would report totals the rows beneath them never match.
+    const cancelledByBrandCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      status: 'CANCELLED_CREDITED',
+      cancelledOnBehalfOf: 'BRAND',
+    };
+
+    const cancelledByCreatorCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      status: 'CANCELLED_CREDITED',
+      cancelledOnBehalfOf: 'CREATOR',
+    };
+
     const [
       total,
       rows,
@@ -6211,6 +6235,8 @@ export class OrdersService {
       gracePeriodCount,
       overdueCount,
       awaitingProductShipmentCount,
+      cancelledByBrandCount,
+      cancelledByCreatorCount,
     ] = await this.prisma.$transaction([
       this.prisma.order.count({ where: listWhere }),
       this.prisma.order.findMany({
@@ -6288,6 +6314,8 @@ export class OrdersService {
       this.prisma.order.count({
         where: awaitingProductShipmentCountWhere,
       }),
+      this.prisma.order.count({ where: cancelledByBrandCountWhere }),
+      this.prisma.order.count({ where: cancelledByCreatorCountWhere }),
     ]);
 
     const statusCounts: Record<string, number> = {};
@@ -6337,6 +6365,8 @@ export class OrdersService {
       gracePeriodCount,
       overdueCount,
       awaitingProductShipmentCount,
+      cancelledByBrandCount,
+      cancelledByCreatorCount,
     };
   }
 

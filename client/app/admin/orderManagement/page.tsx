@@ -365,17 +365,17 @@ export default function OrderManagement() {
                 <thead className="bg-muted/50 dark:bg-card/30 text-[11px] text-muted-foreground uppercase tracking-[0.15em] font-black whitespace-nowrap">
                   <tr>
                     <th className="px-6 py-4">Creator & Brand</th>
+                    {showsCancellationReason ? (
+                      <th className="px-6 py-4 w-[15rem]">
+                        Cancellation Reason
+                      </th>
+                    ) : null}
                     <th className="px-6 py-4">Package Details</th>
                     <th className="px-6 py-4">Financials</th>
                     <th className="px-6 py-4">Stage Date</th>
                     <th className="px-6 py-4">Due Date</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Actioned By</th>
-                    {showsCancellationReason ? (
-                      <th className="px-6 py-4 w-[15rem]">
-                        Cancellation Reason
-                      </th>
-                    ) : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/10">

@@ -300,6 +300,22 @@ export default function OrderRow({
           </div>
         </div>
       </td>
+      {showCancellationReason ? (
+        <td className="px-6 py-6 align-top w-[15rem] max-w-[15rem]">
+          {cancellationReason ? (
+            <p
+              className="text-xs leading-relaxed text-muted-foreground wrap-anywhere line-clamp-3"
+              title={cancellationReason}
+            >
+              {cancellationReason}
+            </p>
+          ) : (
+            <span className="text-xs text-muted-foreground/40">
+              No reason recorded
+            </span>
+          )}
+        </td>
+      ) : null}
       <td className="px-6 py-6">
         <p className="font-bold text-sm text-foreground">
           {order.packageNameSnapshot}
@@ -391,22 +407,6 @@ export default function OrderRow({
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
       </td>
-      {showCancellationReason ? (
-        <td className="px-6 py-6 align-top w-[15rem] max-w-[15rem]">
-          {cancellationReason ? (
-            <p
-              className="text-xs leading-relaxed text-muted-foreground wrap-anywhere line-clamp-3"
-              title={cancellationReason}
-            >
-              {cancellationReason}
-            </p>
-          ) : (
-            <span className="text-xs text-muted-foreground/40">
-              No reason recorded
-            </span>
-          )}
-        </td>
-      ) : null}
     </tr>
   );
 }

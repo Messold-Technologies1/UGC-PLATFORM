@@ -193,7 +193,9 @@ export function OrderSummaryCard({
     order.isFreeOrder && checkoutGrossAmount > 0 ? checkoutGrossAmount : 0;
 
   const [isCancelOpen, setIsCancelOpen] = useState(false);
-  const [isAddOnsExpanded, setIsAddOnsExpanded] = useState(false);
+  // Open by default: what the brand bought is the point of this card, and a
+  // breakdown nobody clicks reads as "no breakdown". Still collapsible.
+  const [isAddOnsExpanded, setIsAddOnsExpanded] = useState(true);
   const cancelOrderMutation = useCancelOrderMutation({
     onSuccess: () => setIsCancelOpen(false),
   });

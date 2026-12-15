@@ -39,6 +39,14 @@ export interface InstagramConnectionFacts {
   status: SocialConnectionStatus | null;
   /** `SocialConnection.lastSyncError` — Graph's own message, verbatim. */
   lastSyncError?: string | null;
+  /**
+   * `SocialConnection.lastSyncErrorCode` — Meta's numeric `error.code`.
+   * Preferred over the message patterns when present. Null on rows written
+   * before the column existed, and on failures that never reached Graph.
+   */
+  lastSyncErrorCode?: number | null;
+  /** `SocialConnection.lastSyncErrorSubcode` — Meta's `error_subcode`. */
+  lastSyncErrorSubcode?: number | null;
   tokenExpiresAt?: Date | null;
   /** Defaults to now; injectable so the tests are not clock-dependent. */
   now?: Date;
@@ -47,11 +55,12 @@ export interface InstagramConnectionFacts {
 const RECONNECT_HINT = 'Only the creator can reconnect.';
 
 /**
- * Meta does not give us the numeric error code on the stored row: the client
- * keeps `error.message` only (see `InstagramClient.toError`), so classification
- * works off the message text. If `lastSyncErrorCode` is ever added to the
- * schema, prefer it over these patterns and keep them as the fallback for the
- * rows written before the column existed.
+ * Message patterns, used only when `lastSyncErrorCode` is absent: rows written
+ * before that column existed, and failures that never reached Graph (a network
+ * fault carries no Graph code). Matching Meta's English is fragile in a way
+ * that fails silently — a reworded message stops matching and the connection
+ * is quietly filed as a generic sync failure — so the code is preferred
+ * wherever we have it.
  */
 const PASSWORD_CHANGED =
   /session has been invalidated|changed (?:their|the|your) password|changed the session for security/i;
@@ -94,12 +103,38 @@ function reason(
  * three days after she went live" look identical — and the second one is not
  * the creator's fault, so rejecting her for it would be wrong.
  */
+/**
+ * Meta's codes, as they map onto our reasons. Only the ones we can act on
+ * differently are listed; anything else falls through to the patterns and
+ * then to the generic reason, which is the correct outcome for a code we do
+ * not recognise.
+ *
+ * 190 is deliberately absent: it covers every way a token can die, and the
+ * subcode (460 = password change) or the message is what separates them.
+ */
+const CODE_RATE_LIMITED = new Set([4, 17, 32, 613]);
+const CODE_PERMISSIONS = new Set([3, 10, 200, 272]);
+/** 190/460 — Meta's own code for "the user changed their password". */
+const SUBCODE_PASSWORD_CHANGED = 460;
+
 export function describeInstagramConnection(
   facts: InstagramConnectionFacts,
 ): InstagramConnectionReason {
   const { status, lastSyncError, tokenExpiresAt } = facts;
   const now = facts.now ?? new Date();
   const error = lastSyncError?.trim() ?? '';
+  const code = facts.lastSyncErrorCode ?? null;
+  const subcode = facts.lastSyncErrorSubcode ?? null;
+  // Prefer Meta's number over Meta's prose, but never let a code we do not
+  // recognise suppress a pattern that would have matched: an unknown code
+  // means "no opinion", not "not this".
+  const isRateLimited =
+    (code !== null && CODE_RATE_LIMITED.has(code)) || RATE_LIMITED.test(error);
+  const isPermissions =
+    (code !== null && CODE_PERMISSIONS.has(code)) || PERMISSIONS.test(error);
+  const isPasswordChange =
+    subcode === SUBCODE_PASSWORD_CHANGED || PASSWORD_CHANGED.test(error);
+  const isTokenInvalid = code === 190 || TOKEN_INVALID.test(error);
   const lapsed =
     tokenExpiresAt != null && tokenExpiresAt.getTime() <= now.getTime();
 
@@ -163,7 +198,7 @@ export function describeInstagramConnection(
         'warning',
       );
     }
-    if (RATE_LIMITED.test(error)) {
+    if (isRateLimited) {
       return reason(
         'rate_limited',
         'Rate limited',
@@ -182,7 +217,7 @@ export function describeInstagramConnection(
   }
 
   // EXPIRED. Always a reconnect — the question is only what killed it.
-  if (PASSWORD_CHANGED.test(error)) {
+  if (isPasswordChange) {
     return reason(
       'password_changed',
       'Password changed',
@@ -193,7 +228,7 @@ export function describeInstagramConnection(
     );
   }
 
-  if (PERMISSIONS.test(error)) {
+  if (isPermissions) {
     return reason(
       'permissions_removed',
       'Permissions withdrawn',
@@ -203,7 +238,7 @@ export function describeInstagramConnection(
     );
   }
 
-  if (lapsed && !TOKEN_INVALID.test(error)) {
+  if (lapsed && !isTokenInvalid) {
     return reason(
       'token_lapsed',
       'Login expired',
@@ -214,7 +249,7 @@ export function describeInstagramConnection(
     );
   }
 
-  if (TOKEN_INVALID.test(error)) {
+  if (isTokenInvalid) {
     return reason(
       'token_invalidated',
       'Instagram signed us out',

@@ -221,4 +221,89 @@ describe('describeInstagramConnection', () => {
     expect(reason.needsReconnect).toBe(true);
     expect(reason.detail).toMatch(/reconnect/i);
   });
+
+  describe("Meta's numeric code is preferred over its prose", () => {
+    it('classifies a rate limit from the code alone', () => {
+      // No recognisable words in the message — only the number says what
+      // this is. Before the column existed this was a generic failure.
+      const reason = describeInstagramConnection({
+        status: SocialConnectionStatus.ERROR,
+        lastSyncError: 'Application request limit reached',
+        lastSyncErrorCode: 4,
+      });
+
+      expect(reason.code).toBe('rate_limited');
+    });
+
+    it('names a password change from subcode 460', () => {
+      const reason = describeInstagramConnection({
+        status: SocialConnectionStatus.EXPIRED,
+        lastSyncError: 'Error validating access token',
+        lastSyncErrorCode: 190,
+        lastSyncErrorSubcode: 460,
+      });
+
+      expect(reason.code).toBe('password_changed');
+      expect(reason.needsReconnect).toBe(true);
+    });
+
+    it('treats 190 without a subcode as an invalidated token, not a lapse', () => {
+      const reason = describeInstagramConnection({
+        status: SocialConnectionStatus.EXPIRED,
+        lastSyncError: 'some wording Meta has not used before',
+        lastSyncErrorCode: 190,
+        tokenExpiresAt: new Date(Date.now() - 2 * DAY_MS),
+      });
+
+      // The token is also past expiry, but 190 says Instagram rejected it —
+      // blaming our renewal cron for that would be wrong.
+      expect(reason.code).toBe('token_invalidated');
+    });
+
+    it('classifies withdrawn permissions from the code', () => {
+      const reason = describeInstagramConnection({
+        status: SocialConnectionStatus.EXPIRED,
+        lastSyncError: 'unrecognised wording',
+        lastSyncErrorCode: 10,
+      });
+
+      expect(reason.code).toBe('permissions_removed');
+    });
+
+    it('still reads the message when no code was stored', () => {
+      // Every row written before the column existed looks like this, so the
+      // patterns cannot simply be deleted.
+      const reason = describeInstagramConnection({
+        status: SocialConnectionStatus.EXPIRED,
+        lastSyncError:
+          'Error validating access token: The session has been invalidated ' +
+          'because the user changed their password',
+      });
+
+      expect(reason.code).toBe('password_changed');
+    });
+
+    it('lets the message win when the code is one we do not know', () => {
+      // An unrecognised code means "no opinion", not "not this" — otherwise
+      // a new Meta code would silently un-classify a failure we understand.
+      const reason = describeInstagramConnection({
+        status: SocialConnectionStatus.ERROR,
+        lastSyncError: 'Application request limit reached',
+        lastSyncErrorCode: 99_999,
+      });
+
+      expect(reason.code).toBe('rate_limited');
+    });
+
+    it('does not invent a cause for a network failure, which has no code', () => {
+      const reason = describeInstagramConnection({
+        status: SocialConnectionStatus.ERROR,
+        lastSyncError: 'Instagram account fetch request failed: fetch failed',
+        lastSyncErrorCode: null,
+      });
+
+      expect(reason.code).toBe('network_unreachable');
+      expect(reason.needsReconnect).toBe(false);
+    });
+  });
 });

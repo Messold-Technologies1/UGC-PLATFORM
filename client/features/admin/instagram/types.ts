@@ -63,6 +63,8 @@ export type AdminInstagramConnection = {
   status?: InstagramConnectionStatus;
   reason: InstagramConnectionReason;
   lastSyncError?: string;
+  /** Meta's numeric error.code, when the failure came back from Graph. */
+  lastSyncErrorCode?: number;
   lastSyncStatus?: string;
   connectedAt?: string;
   tokenExpiresAt?: string;

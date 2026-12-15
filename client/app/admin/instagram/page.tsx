@@ -224,6 +224,14 @@ function ConnectionRow({ row }: { row: AdminInstagramConnection }) {
               Instagram&apos;s raw message
             </summary>
             <p className="mt-1 break-words rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
+              {row.lastSyncErrorCode !== undefined ? (
+                // Meta's own number. Worth showing verbatim: it is what you
+                // search their docs for, and it is what the reason above was
+                // classified from.
+                <span className="font-semibold">
+                  code {row.lastSyncErrorCode} ·{" "}
+                </span>
+              ) : null}
               {row.lastSyncError}
             </p>
           </details>

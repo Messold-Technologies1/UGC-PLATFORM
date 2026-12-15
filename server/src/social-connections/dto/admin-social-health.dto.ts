@@ -75,6 +75,19 @@ export class InstagramTokenRefreshRunDto {
   trigger!: 'cron' | 'manual';
 }
 
+export class InstagramResyncRunDto {
+  @ApiProperty({ description: 'When the re-sync was requested.' })
+  at!: string;
+
+  @ApiProperty({
+    description:
+      'How many failing connections were queued. They are drained by the ' +
+      'same worker and rate limiter as the nightly cron, so results appear ' +
+      'over the following minutes rather than immediately.',
+  })
+  queued!: number;
+}
+
 export class InstagramTokenHealthDto {
   @ApiProperty({
     description:

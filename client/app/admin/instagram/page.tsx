@@ -8,6 +8,7 @@ import {
   Clock,
   Instagram,
   RefreshCw,
+  RotateCw,
   Search,
   TriangleAlert,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import {
   useInstagramConnectionsQuery,
   useInstagramHealthQuery,
   useRefreshInstagramTokensMutation,
+  useResyncFailingInstagramMutation,
 } from "@/features/admin/instagram/use-instagram-connections";
 import type { AdminInstagramConnection } from "@/features/admin/instagram/types";
 
@@ -263,6 +265,7 @@ export default function AdminInstagramPage() {
     search: search.trim() || undefined,
   });
   const refresh = useRefreshInstagramTokensMutation();
+  const resync = useResyncFailingInstagramMutation();
 
   const statusCounts = useMemo(() => {
     const map = new Map(
@@ -297,16 +300,36 @@ export default function AdminInstagramPage() {
             themselves.
           </p>
         </div>
-        <Button
-          onClick={() => refresh.mutate()}
-          disabled={refresh.isPending}
-          className="gap-2"
-        >
-          <RefreshCw
-            className={`h-4 w-4 ${refresh.isPending ? "animate-spin" : ""}`}
-          />
-          {refresh.isPending ? "Running…" : "Run token refresh"}
-        </Button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => resync.mutate()}
+            disabled={resync.isPending || statusCounts.error === 0}
+            className="gap-2"
+            title={
+              statusCounts.error === 0
+                ? "No connection is currently failing"
+                : "Queue every failing connection for an immediate re-sync"
+            }
+          >
+            <RotateCw
+              className={`h-4 w-4 ${resync.isPending ? "animate-spin" : ""}`}
+            />
+            {resync.isPending
+              ? "Queueing…"
+              : `Re-sync ${statusCounts.error} failing`}
+          </Button>
+          <Button
+            onClick={() => refresh.mutate()}
+            disabled={refresh.isPending}
+            className="gap-2"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${refresh.isPending ? "animate-spin" : ""}`}
+            />
+            {refresh.isPending ? "Running…" : "Run token refresh"}
+          </Button>
+        </div>
       </header>
 
       {misconfigured ? (

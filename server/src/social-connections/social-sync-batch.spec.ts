@@ -218,6 +218,46 @@ describe('the ERROR retry lane', () => {
   });
 });
 
+describe('listFailingConnectionIds — the admin re-sync action', () => {
+  it('takes every failing connection, not a share of the batch', async () => {
+    const { service, findMany } = serviceWithLanes([], []);
+
+    await service.listFailingConnectionIds();
+
+    // Deliberately not the nightly retry lane's 30%: this is someone asking
+    // for all of them, now.
+    expect(firstArg(findMany)).toMatchObject({
+      where: { platform: 'INSTAGRAM', status: 'ERROR' },
+      orderBy: { updatedAt: 'asc' },
+      take: 1000,
+    });
+  });
+
+  it('bounds how much work one click can create', async () => {
+    const { service, findMany } = serviceWithLanes([], []);
+
+    await service.listFailingConnectionIds(99_999);
+
+    expect(firstArg(findMany)).toMatchObject({ take: 1000 });
+  });
+
+  it('honours a smaller explicit limit', async () => {
+    const { service, findMany } = serviceWithLanes([], []);
+
+    await service.listFailingConnectionIds(25);
+
+    expect(firstArg(findMany)).toMatchObject({ take: 25 });
+  });
+
+  it('returns the ids it found', async () => {
+    const { service } = serviceWithLanes([{ id: 'broken-1' }], []);
+
+    await expect(service.listFailingConnectionIds()).resolves.toEqual([
+      'broken-1',
+    ]);
+  });
+});
+
 describe('the cron enqueues in bulk mode', () => {
   it('marks every nightly enqueue bulk, so no per-job watchdog is armed', async () => {
     const enqueue = jest.fn().mockResolvedValue(undefined);

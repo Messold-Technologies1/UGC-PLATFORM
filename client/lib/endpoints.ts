@@ -226,6 +226,8 @@ export const ENDPOINTS = {
       `/api/social/admin/instagram/connections/${encodeURIComponent(creatorProfileId)}`,
     ADMIN_INSTAGRAM_REFRESH_TOKENS:
       "/api/social/admin/instagram/refresh-tokens",
+    ADMIN_INSTAGRAM_RESYNC_FAILING:
+      "/api/social/admin/instagram/resync-failing",
   },
   CREATOR_PORTFOLIO: {
     UPLOADS_PRESIGN: "/api/creator-portfolio/uploads/presign",

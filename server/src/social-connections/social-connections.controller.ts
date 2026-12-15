@@ -44,6 +44,7 @@ import {
 import {
   AdminInstagramConnectionDto,
   AdminInstagramConnectionListDto,
+  InstagramResyncRunDto,
   InstagramTokenHealthDto,
   InstagramTokenRefreshRunDto,
 } from './dto/admin-social-health.dto';
@@ -577,6 +578,38 @@ export class SocialConnectionsController {
       skippedReason: result.skippedReason,
       trigger: result.trigger,
     };
+  }
+
+  @Post('admin/instagram/resync-failing')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Re-sync every connection currently failing',
+    description:
+      'Queues every Instagram connection in ERROR for an immediate re-sync ' +
+      'instead of waiting for the nightly pass to rotate round to it. Jobs ' +
+      'go through the same worker and rate limiter as the cron, so this ' +
+      'paces itself and cannot stampede Graph — results land over the ' +
+      'following minutes. Use it after a fix to find out which connections ' +
+      'were transient and which are genuinely broken: a connection that ' +
+      "recovers was never the creator's fault.",
+  })
+  @ApiOkResponse({ type: InstagramResyncRunDto })
+  @Throttle({ default: { limit: 2, ttl: 60_000 } })
+  async resyncFailingInstagram(
+    @Req() req: Request & { user: { id: string } },
+  ): Promise<InstagramResyncRunDto> {
+    const ids = await this.service.listFailingConnectionIds();
+    this.logger.log(
+      `social sync: manual re-sync of ${ids.length} failing connection(s) ` +
+        `requested by admin ${req.user.id}`,
+    );
+    for (const id of ids) {
+      // bulk: the per-job watchdog exists to rescue a single unconsumed job,
+      // and arming hundreds at once is what caused the 13 Dec stampede.
+      await this.queue.enqueue(id, { bulk: true });
+    }
+    return { at: new Date().toISOString(), queued: ids.length };
   }
 
   @Delete(':platform')

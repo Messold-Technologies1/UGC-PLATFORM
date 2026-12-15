@@ -10,6 +10,7 @@ import type {
   AdminInstagramConnection,
   AdminInstagramConnectionList,
   InstagramTokenHealth,
+  InstagramResyncRun,
   InstagramTokenRefreshRun,
 } from "./types";
 
@@ -104,6 +105,42 @@ export function useRefreshInstagramTokensMutation() {
         );
       } else {
         toast.success(`Refreshed ${run.refreshed} of ${run.due} token(s).`);
+      }
+      void queryClient.invalidateQueries({ queryKey: instagramHealthQueryKey });
+      void queryClient.invalidateQueries({
+        queryKey: ["admin", "instagram-connections"],
+      });
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+}
+
+/**
+ * Queue every failing connection for an immediate re-sync.
+ *
+ * The honest use of this is diagnostic: a connection that recovers was never
+ * the creator's fault, and one that fails again now carries a fresh error
+ * rather than a days-old one nobody could date.
+ */
+export function useResyncFailingInstagramMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: ["admin", "instagram-resync-failing"],
+    mutationFn: async () => {
+      const { data } = await api.post<InstagramResyncRun>(
+        ENDPOINTS.SOCIAL.ADMIN_INSTAGRAM_RESYNC_FAILING,
+      );
+      return data;
+    },
+    onSuccess: (run) => {
+      if (run.queued === 0) {
+        toast.success("Nothing to re-sync — no connection is failing.");
+      } else {
+        toast.success(
+          `Queued ${run.queued} connection(s). They are rate limited, so ` +
+            "refresh this page in a few minutes to see the results.",
+        );
       }
       void queryClient.invalidateQueries({ queryKey: instagramHealthQueryKey });
       void queryClient.invalidateQueries({

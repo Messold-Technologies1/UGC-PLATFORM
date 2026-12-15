@@ -75,6 +75,12 @@ const MAX_SYNC_BATCH = 1500;
  * fresh diagnosis.
  */
 const RETRY_LANE_SHARE = 0.3;
+/**
+ * Ceiling on one admin-triggered re-sync of failing connections. These go
+ * through the same queue and rate limiter as the cron, so this only bounds how
+ * much work a single click can create.
+ */
+const MAX_RESYNC_BATCH = 1000;
 /** Refresh a long-lived token when it is within this window of expiring. */
 const TOKEN_REFRESH_THRESHOLD_MS = 7 * 24 * 60 * 60_000;
 /**
@@ -926,6 +932,29 @@ export class SocialConnectionsService {
     });
 
     return [...retrying, ...refreshing].map((r) => r.id);
+  }
+
+  /**
+   * Ids of every Instagram connection currently in ERROR, longest since its
+   * last attempt first — the admin "re-sync failing connections" action.
+   *
+   * Separate from listConnectionIdsDueForSync's retry lane on purpose: that
+   * lane is deliberately a minority of a nightly batch so stuck connections
+   * cannot crowd out healthy ones. This is someone asking for all of them, now,
+   * so it takes the whole set (bounded) rather than a share of it.
+   */
+  async listFailingConnectionIds(limit = MAX_RESYNC_BATCH): Promise<string[]> {
+    const take = Math.max(1, Math.min(limit, MAX_RESYNC_BATCH));
+    const rows = await this.prisma.socialConnection.findMany({
+      where: {
+        platform: SocialPlatform.INSTAGRAM,
+        status: SocialConnectionStatus.ERROR,
+      },
+      select: { id: true },
+      orderBy: { updatedAt: 'asc' },
+      take,
+    });
+    return rows.map((r) => r.id);
   }
 
   /** Fraction of a sync batch reserved for ERROR rows, clamped to 0-1. */

@@ -49,6 +49,11 @@ export type InstagramTokenHealth = {
   lastRun?: InstagramTokenRefreshRun;
 };
 
+export type InstagramResyncRun = {
+  at: string;
+  queued: number;
+};
+
 export type AdminInstagramConnection = {
   creatorProfileId: string;
   displayName: string;

@@ -58,10 +58,10 @@ describe('describeInstagramConnection', () => {
   });
 
   it('keeps every explanation short enough to read at a glance', () => {
-    // These render as a paragraph under a badge in the admin table. The
-    // originals ran to five or six lines of operational detail and nobody
-    // read them; the raw Graph message and the last-attempted time are shown
-    // separately, so the explanation does not need to carry either.
+    // These render under a badge in the admin table and have to fit on one
+    // line. The originals ran to five or six lines of operational detail and
+    // nobody read them; the raw Graph message and the last-attempted time are
+    // shown separately, so the explanation carries neither.
     const cases: InstagramConnectionFacts[] = [
       { status: null },
       { status: SocialConnectionStatus.ACTIVE },
@@ -89,7 +89,7 @@ describe('describeInstagramConnection', () => {
 
     for (const facts of cases) {
       const { detail } = describeInstagramConnection(facts);
-      expect(detail.length).toBeLessThanOrEqual(220);
+      expect(detail.length).toBeLessThanOrEqual(100);
       // The raw message has its own disclosure in the UI; repeating it here
       // is what made these unreadable.
       expect(detail).not.toMatch(/Graph said:|Reported:/);

@@ -44,8 +44,7 @@ export interface InstagramConnectionFacts {
   now?: Date;
 }
 
-const RECONNECT_HINT =
-  'The creator needs to reconnect Instagram in their profile settings.';
+const RECONNECT_HINT = 'Only the creator can reconnect.';
 
 /**
  * Meta does not give us the numeric error code on the stored row: the client
@@ -108,7 +107,7 @@ export function describeInstagramConnection(
     return reason(
       'never_connected',
       'Never connected',
-      'This creator has never connected Instagram, or disconnected it.',
+      'No Instagram account on file for this creator.',
       true,
       'critical',
     );
@@ -129,8 +128,7 @@ export function describeInstagramConnection(
       return reason(
         'token_lapsed',
         'Login expired',
-        'The saved login passed its 60-day limit and was not renewed in ' +
-          'time. The nightly renewal may not be running.',
+        'The saved login passed its 60-day limit before our renewal ran.',
         true,
         'critical',
       );
@@ -149,10 +147,8 @@ export function describeInstagramConnection(
       return reason(
         'account_type_unsupported',
         'Switched to a personal account',
-        'This is now a personal Instagram account, and Instagram only ' +
-          'shares insights for Business or Creator accounts. The creator ' +
-          'needs to switch it back in the Instagram app — reconnecting ' +
-          'will not help until they do.',
+        'Now a personal account — only Business or Creator accounts give ' +
+          'us insights.',
         false,
         'critical',
       );
@@ -161,9 +157,8 @@ export function describeInstagramConnection(
       return reason(
         'network_unreachable',
         'Cannot reach Instagram',
-        'We could not reach Instagram on the last try. Nothing is wrong ' +
-          'with this creator or their account — the problem is on our ' +
-          'side and usually clears on its own.',
+        "Could not reach Instagram — our side, not the creator's. " +
+          'Usually clears on its own.',
         false,
         'warning',
       );
@@ -172,8 +167,7 @@ export function describeInstagramConnection(
       return reason(
         'rate_limited',
         'Rate limited',
-        'Instagram is limiting how often we can ask for data. This ' +
-          'retries on its own.',
+        'Instagram is limiting how often we can ask. Retries on its own.',
         false,
         'warning',
       );
@@ -181,8 +175,7 @@ export function describeInstagramConnection(
     return reason(
       'sync_failing',
       'Sync failing',
-      'The last few syncs did not go through. The account is still ' +
-        'connected and will be tried again.',
+      'The last few syncs did not go through. Still connected, will retry.',
       false,
       'warning',
     );
@@ -193,8 +186,8 @@ export function describeInstagramConnection(
     return reason(
       'password_changed',
       'Password changed',
-      'Their Instagram or Facebook password was changed, which signs us ' +
-        `out. ${RECONNECT_HINT}`,
+      'An Instagram or Facebook password change signed us out. ' +
+        RECONNECT_HINT,
       true,
       'critical',
     );
@@ -214,8 +207,8 @@ export function describeInstagramConnection(
     return reason(
       'token_lapsed',
       'Login expired',
-      'The saved login reached its 60-day limit before it was renewed. ' +
-        `The nightly renewal did not reach Instagram in time. ${RECONNECT_HINT}`,
+      'The saved login hit its 60-day limit before our renewal ran. ' +
+        RECONNECT_HINT,
       true,
       'critical',
     );

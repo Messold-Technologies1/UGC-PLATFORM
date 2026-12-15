@@ -50,6 +50,20 @@ const SYNC_INTERVAL_DAYS = 3;
  * comfortably drain (at the default 2/sec, 500 takes ~4 minutes).
  */
 const MAX_SYNC_BATCH = 500;
+/**
+ * Share of each batch reserved for connections in ERROR. Override with
+ * SOCIAL_METRICS_RETRY_SHARE (0-1).
+ *
+ * Without a reserved lane the cap starves exactly the rows we most need to
+ * retest. Ordering by `updatedAt` sends a connection to the back of the queue
+ * the moment it is touched — and a *failure* touches it — so a row that failed
+ * last night sorts behind every row that has lain dormant for weeks. On
+ * 14 Dec the batch filled with 500 long-untouched ACTIVE connections and 103
+ * failing ones were never attempted at all; their stored reason was still the
+ * one written two days earlier, which reads on the admin page exactly like a
+ * fresh diagnosis.
+ */
+const RETRY_LANE_SHARE = 0.3;
 /** Refresh a long-lived token when it is within this window of expiring. */
 const TOKEN_REFRESH_THRESHOLD_MS = 7 * 24 * 60 * 60_000;
 /**
@@ -83,6 +97,12 @@ const ADMIN_CONNECTION_SELECT = {
       lastSyncedAt: true,
       lastSyncStatus: true,
       lastSyncError: true,
+      // Last time anything was WRITTEN to this row, which is the closest
+      // thing we have to "last attempted": a failed sync updates the row but
+      // deliberately leaves lastSyncedAt pointing at the last success. Without
+      // it the admin page cannot tell a reason written minutes ago from one
+      // written days ago, and both read as current.
+      updatedAt: true,
     },
     take: 1,
   },
@@ -118,6 +138,7 @@ function toAdminConnectionRow(
       ? Math.round((conn.tokenExpiresAt.getTime() - now.getTime()) / 86_400_000)
       : undefined,
     lastSyncedAt: conn?.lastSyncedAt?.toISOString(),
+    lastAttemptedAt: conn?.updatedAt?.toISOString(),
     followersCount: conn?.followersCount ?? undefined,
     completeProfile: row.completeProfile,
     isListed: row.isListed,
@@ -865,24 +886,44 @@ export class SocialConnectionsService {
       Number(this.config.get('SOCIAL_METRICS_MAX_BATCH', MAX_SYNC_BATCH)) ||
         MAX_SYNC_BATCH,
     );
-    const rows = await this.prisma.socialConnection.findMany({
+    const share = this.retryLaneShare();
+    const retryLane = Math.min(take, Math.floor(take * share));
+
+    // Lane 1 — connections in ERROR, longest since their last attempt first.
+    // Bounded, so a large stuck population still cannot take over the batch
+    // (the reason the cap exists), but never zero, so one always drains.
+    const retrying = retryLane
+      ? await this.prisma.socialConnection.findMany({
+          where: { status: SocialConnectionStatus.ERROR },
+          select: { id: true },
+          orderBy: { updatedAt: 'asc' },
+          take: retryLane,
+        })
+      : [];
+
+    // Lane 2 — healthy connections whose metrics have gone stale, filling
+    // whatever the retry lane did not use. The two lanes select on mutually
+    // exclusive statuses, so they cannot return the same connection twice.
+    const refreshing = await this.prisma.socialConnection.findMany({
       where: {
-        OR: [
-          {
-            status: SocialConnectionStatus.ACTIVE,
-            OR: [
-              { lastSyncedAt: null },
-              { lastSyncedAt: { lte: staleBefore } },
-            ],
-          },
-          { status: SocialConnectionStatus.ERROR },
-        ],
+        status: SocialConnectionStatus.ACTIVE,
+        OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lte: staleBefore } }],
       },
       select: { id: true },
       orderBy: { updatedAt: 'asc' },
-      take,
+      take: take - retrying.length,
     });
-    return rows.map((r) => r.id);
+
+    return [...retrying, ...refreshing].map((r) => r.id);
+  }
+
+  /** Fraction of a sync batch reserved for ERROR rows, clamped to 0-1. */
+  private retryLaneShare(): number {
+    const raw = Number(
+      this.config.get('SOCIAL_METRICS_RETRY_SHARE', RETRY_LANE_SHARE),
+    );
+    if (!Number.isFinite(raw) || raw < 0) return RETRY_LANE_SHARE;
+    return Math.min(1, raw);
   }
 
   /**

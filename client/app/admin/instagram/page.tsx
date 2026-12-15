@@ -37,6 +37,54 @@ function formatDate(value?: string): string {
   });
 }
 
+/**
+ * The nightly sync runs once a day, so a row untouched for appreciably longer
+ * than that has not actually been retried — whatever reason it is showing was
+ * written by an earlier run and may no longer be true.
+ */
+const STALE_AFTER_MS = 26 * 60 * 60 * 1000;
+
+function hoursSince(value: string): number {
+  return (Date.now() - new Date(value).getTime()) / 3_600_000;
+}
+
+function describeAge(hours: number): string {
+  if (hours < 48) return `${Math.round(hours)}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+/**
+ * Says when this connection was last actually attempted, and calls out a
+ * reason that predates the last sync run. Without this, a problem row that the
+ * batch never got to looks exactly like one diagnosed minutes ago — which is
+ * how 103 connections sat showing a two-day-old error that nobody could tell
+ * was two days old.
+ */
+function AttemptCell({ row }: { row: AdminInstagramConnection }) {
+  if (!row.lastAttemptedAt) return <span>—</span>;
+  const hours = hoursSince(row.lastAttemptedAt);
+  const stale = hours > STALE_AFTER_MS / 3_600_000;
+  return (
+    <span className={stale ? "text-amber-600 dark:text-amber-500" : undefined}>
+      {describeAge(hours)}
+    </span>
+  );
+}
+
+function StaleReasonNote({ row }: { row: AdminInstagramConnection }) {
+  if (row.reason.severity === "ok") return null;
+  if (!row.lastAttemptedAt) return null;
+  if (hoursSince(row.lastAttemptedAt) <= STALE_AFTER_MS / 3_600_000) {
+    return null;
+  }
+  return (
+    <p className="mt-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] leading-relaxed text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+      Last attempted {describeAge(hoursSince(row.lastAttemptedAt))} — this
+      reason was written by an earlier run and may be out of date.
+    </p>
+  );
+}
+
 function StatTile({
   label,
   value,
@@ -178,6 +226,7 @@ function ConnectionRow({ row }: { row: AdminInstagramConnection }) {
             </p>
           </details>
         ) : null}
+        <StaleReasonNote row={row} />
       </div>
 
       <div className="space-y-0.5 text-xs text-muted-foreground md:col-span-2">
@@ -192,6 +241,10 @@ function ConnectionRow({ row }: { row: AdminInstagramConnection }) {
         <div>
           <span className="font-semibold">Last sync</span>{" "}
           {formatDate(row.lastSyncedAt)}
+        </div>
+        <div>
+          <span className="font-semibold">Last tried</span>{" "}
+          <AttemptCell row={row} />
         </div>
       </div>
     </div>

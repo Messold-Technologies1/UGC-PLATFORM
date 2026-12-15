@@ -63,6 +63,12 @@ export type AdminInstagramConnection = {
   tokenExpiresAt?: string;
   daysUntilExpiry?: number;
   lastSyncedAt?: string;
+  /**
+   * When the row was last written, i.e. roughly when the connection was last
+   * attempted. A failed sync leaves `lastSyncedAt` on the previous success, so
+   * this is the only way to tell a fresh reason from a stale one.
+   */
+  lastAttemptedAt?: string;
   followersCount?: number;
   completeProfile: boolean;
   isListed: boolean;

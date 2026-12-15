@@ -177,6 +177,12 @@ export class AdminInstagramConnectionDto {
 
   @ApiPropertyOptional()
   lastSyncedAt?: string;
+  /**
+   * When the connection row was last written — the closest proxy for "last
+   * checked". A failure leaves `lastSyncedAt` on the previous success, so
+   * without this a two-day-old reason is indistinguishable from a fresh one.
+   */
+  lastAttemptedAt?: string;
 
   @ApiPropertyOptional()
   followersCount?: number;

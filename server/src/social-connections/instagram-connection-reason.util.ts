@@ -170,12 +170,14 @@ export function describeInstagramConnection(
       return reason(
         'network_unreachable',
         'Cannot reach Instagram',
-        'Our server could not open a connection to Instagram at all, so no ' +
-          'answer came back — a DNS, outbound-network, TLS or timeout ' +
-          'problem on our side, not a problem with this creator or their ' +
-          'token. The connection keeps retrying and the token is still ' +
-          'refreshed, so nothing is lost while it is fixed. Check the ' +
-          `server's outbound access to graph.instagram.com. Reported: ${error}`,
+        'The sync could not open a connection to Instagram, so no answer ' +
+          'came back. This is on our side, not the creator or their token — ' +
+          'most often our own nightly batch running more requests at once ' +
+          'than the connection pool can carry, which clears on the next ' +
+          'attempt. Treat it as a server fault only if it keeps happening ' +
+          'once the connection has actually been retried (check when it was ' +
+          'last attempted, not when it last succeeded). The token is still ' +
+          `refreshed meanwhile, so nothing is lost. Reported: ${error}`,
         false,
         'warning',
       );

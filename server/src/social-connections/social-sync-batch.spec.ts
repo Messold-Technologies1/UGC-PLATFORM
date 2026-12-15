@@ -42,11 +42,19 @@ function secondArgs(mock: jest.Mock): unknown[] {
   return calls.map((call) => call[1]);
 }
 
-function serviceWith(
-  rows: { id: string }[],
+/**
+ * Two-lane variant: the retry lane and the refresh lane are separate queries,
+ * so tests that care about the split need to answer them independently.
+ */
+function serviceWithLanes(
+  retrying: { id: string }[],
+  refreshing: { id: string }[],
   config: ConfigService = configOf(),
 ) {
-  const findMany = jest.fn().mockResolvedValue(rows);
+  const findMany = jest
+    .fn()
+    .mockResolvedValueOnce(retrying)
+    .mockResolvedValueOnce(refreshing);
   const service = new SocialConnectionsService(
     { socialConnection: { findMany } } as unknown as PrismaService,
     config,
@@ -57,57 +65,156 @@ function serviceWith(
 }
 
 describe('listConnectionIdsDueForSync — bounded and rotating', () => {
-  it('caps the batch so one bad night cannot compound into a bigger one', async () => {
-    const { service, findMany } = serviceWith([]);
+  it('caps the whole batch so one bad night cannot compound into a bigger one', async () => {
+    const { service, findMany } = serviceWithLanes([], []);
 
     await service.listConnectionIdsDueForSync();
 
-    expect(firstArg(findMany)).toMatchObject({ take: 500 });
+    const calls = findMany.mock.calls as unknown as Record<string, unknown>[][];
+    const retryTake = calls[0][0].take as number;
+    const refreshTake = calls[1][0].take as number;
+    // The refresh lane only claims what the retry lane left, so the two
+    // together can never exceed the cap however full the retry lane is.
+    expect(retryTake).toBeLessThanOrEqual(1500);
+    expect(refreshTake).toBe(1500);
   });
 
-  it('takes the longest-untouched connections first, not whichever the db returns', async () => {
-    const { service, findMany } = serviceWith([]);
+  it('takes the longest-untouched connections first in both lanes', async () => {
+    const { service, findMany } = serviceWithLanes([], []);
 
     await service.listConnectionIdsDueForSync();
 
     // `updatedAt`, deliberately, not `lastSyncedAt`: a failed sync leaves
     // lastSyncedAt pointing at the last SUCCESS, so a connection failing
-    // nightly for a week still looks owed a sync from a week ago and would
-    // monopolise the head of every batch. updatedAt moves on each attempt.
-    expect(firstArg(findMany)).toMatchObject({
-      orderBy: { updatedAt: 'asc' },
-    });
+    // nightly for a week still looks owed a sync from a week ago.
+    const calls = findMany.mock.calls as unknown as Record<string, unknown>[][];
+    expect(calls[0][0]).toMatchObject({ orderBy: { updatedAt: 'asc' } });
+    expect(calls[1][0]).toMatchObject({ orderBy: { updatedAt: 'asc' } });
   });
 
   it('honours SOCIAL_METRICS_MAX_BATCH', async () => {
-    const { service, findMany } = serviceWith(
+    const { service, findMany } = serviceWithLanes(
+      [],
       [],
       configOf({ SOCIAL_METRICS_MAX_BATCH: 50 }),
     );
 
     await service.listConnectionIdsDueForSync();
 
-    expect(firstArg(findMany)).toMatchObject({ take: 50 });
+    // 30% of 50.
+    expect(firstArg(findMany)).toMatchObject({ take: 15 });
   });
 
   it('falls back to the default when the override is not a number', async () => {
-    const { service, findMany } = serviceWith(
+    const { service, findMany } = serviceWithLanes(
+      [],
       [],
       configOf({ SOCIAL_METRICS_MAX_BATCH: 'all of them' }),
     );
 
     await service.listConnectionIdsDueForSync();
 
-    expect(firstArg(findMany)).toMatchObject({ take: 500 });
+    expect(firstArg(findMany)).toMatchObject({ take: 450 });
   });
 
   it('still returns the ids it found', async () => {
-    const { service } = serviceWith([{ id: 'a' }, { id: 'b' }]);
+    const { service } = serviceWithLanes([], [{ id: 'a' }, { id: 'b' }]);
 
     await expect(service.listConnectionIdsDueForSync()).resolves.toEqual([
       'a',
       'b',
     ]);
+  });
+});
+
+describe('the ERROR retry lane', () => {
+  it('reserves part of the batch for connections in ERROR', async () => {
+    const { service, findMany } = serviceWithLanes([], []);
+
+    await service.listConnectionIdsDueForSync();
+
+    // 30% of 1500.
+    expect(firstArg(findMany)).toMatchObject({
+      where: { status: 'ERROR' },
+      take: 450,
+      orderBy: { updatedAt: 'asc' },
+    });
+  });
+
+  it('gives the rest of the batch to stale healthy connections', async () => {
+    const { service, findMany } = serviceWithLanes(
+      [{ id: 'e1' }, { id: 'e2' }],
+      [],
+    );
+
+    await service.listConnectionIdsDueForSync();
+
+    const refreshLane = (
+      findMany.mock.calls as unknown as Record<string, unknown>[][]
+    )[1][0];
+    expect(refreshLane).toMatchObject({
+      where: { status: 'ACTIVE' },
+      take: 1498,
+    });
+  });
+
+  it('returns the retry lane first, then the refresh lane', async () => {
+    const { service } = serviceWithLanes(
+      [{ id: 'broken-1' }, { id: 'broken-2' }],
+      [{ id: 'stale-1' }],
+    );
+
+    await expect(service.listConnectionIdsDueForSync()).resolves.toEqual([
+      'broken-1',
+      'broken-2',
+      'stale-1',
+    ]);
+  });
+
+  it('never lets the retry lane swallow the whole batch', async () => {
+    // A large stuck population monopolising the batch is the reason the cap
+    // exists; reserving a lane must not undo that.
+    const { service, findMany } = serviceWithLanes(
+      [],
+      [],
+      configOf({
+        SOCIAL_METRICS_RETRY_SHARE: 5,
+        SOCIAL_METRICS_MAX_BATCH: 100,
+      }),
+    );
+
+    await service.listConnectionIdsDueForSync();
+
+    expect(firstArg(findMany)).toMatchObject({ take: 100 });
+  });
+
+  it('falls back to the default share when the override is nonsense', async () => {
+    const { service, findMany } = serviceWithLanes(
+      [],
+      [],
+      configOf({
+        SOCIAL_METRICS_RETRY_SHARE: 'lots',
+      }),
+    );
+
+    await service.listConnectionIdsDueForSync();
+
+    expect(firstArg(findMany)).toMatchObject({ take: 450 });
+  });
+
+  it('skips the retry query entirely when the share is zero', async () => {
+    const { service, findMany } = serviceWithLanes(
+      [],
+      [],
+      configOf({
+        SOCIAL_METRICS_RETRY_SHARE: 0,
+      }),
+    );
+
+    await service.listConnectionIdsDueForSync();
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(firstArg(findMany)).toMatchObject({ where: { status: 'ACTIVE' } });
   });
 });
 

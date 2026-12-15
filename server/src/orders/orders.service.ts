@@ -362,6 +362,23 @@ const PAYMENT_FAILED_CREDIT_RETURNED_REASON =
   'the brand wallet and this checkout was closed. The brand was never ' +
   'charged; no refund is due.';
 
+/**
+ * The third way an order ends: an admin resolving a dispute in the brand's
+ * favour (adminRejectOrder). It credits the brand and closes the order just
+ * like a cancellation, but nobody cancelled it — the money moved on a ruling,
+ * so `cancelledOnBehalfOf` is deliberately left unset.
+ *
+ * Matched by the resolved dispute rather than by the missing side alone. A
+ * dispute resolved the other way restores the order, and the brand can then
+ * cancel it normally, which DOES record a side — so pairing the two clauses
+ * keeps this disjoint from the BRAND and CREATOR filters however an order
+ * got here.
+ */
+const DISPUTE_TERMINATION_WHERE = {
+  cancelledOnBehalfOf: null,
+  disputes: { some: { status: 'RESOLVED_REFUNDED' } },
+} as const satisfies Prisma.OrderWhereInput;
+
 // ─── Razorpay-driven refund flow (disabled — kept for reference) ──────────
 // Refunds are now issued manually by an admin (see adminTriggerRefund
 // below); the old Razorpay refund-API + webhook flow is preserved here,
@@ -6121,8 +6138,8 @@ export class OrdersService {
     inGracePeriod?: boolean;
     overdue?: boolean;
     awaitingProductShipment?: boolean;
-    /** Narrows a cancellation stage to the side it is attributed to. */
-    cancelledBy?: 'BRAND' | 'CREATOR';
+    /** Narrows a cancellation stage to how the order was ended. */
+    cancelledBy?: 'BRAND' | 'CREATOR' | 'DISPUTE';
     /** Free-text over creator/brand/agency names and the order id. */
     search?: string;
   }): Promise<AdminOrdersListResponseDto> {
@@ -6169,10 +6186,12 @@ export class OrdersService {
       listWhere = { ...baseWhere, status: { in: params.statuses } };
     }
 
-    // Who ended the order narrows whatever the tab already chose rather than
+    // How the order ended narrows whatever the tab already chose rather than
     // replacing it, so it stays a sub-filter of a cancellation stage and can
     // never widen the list on its own.
-    if (params.cancelledBy) {
+    if (params.cancelledBy === 'DISPUTE') {
+      listWhere = { ...listWhere, ...DISPUTE_TERMINATION_WHERE };
+    } else if (params.cancelledBy) {
       listWhere = { ...listWhere, cancelledOnBehalfOf: params.cancelledBy };
     }
 
@@ -6227,6 +6246,12 @@ export class OrdersService {
       cancelledOnBehalfOf: 'CREATOR',
     };
 
+    const cancelledViaDisputeCountWhere: Prisma.OrderWhereInput = {
+      ...baseWhere,
+      status: 'CANCELLED_CREDITED',
+      ...DISPUTE_TERMINATION_WHERE,
+    };
+
     const [
       total,
       rows,
@@ -6237,6 +6262,7 @@ export class OrdersService {
       awaitingProductShipmentCount,
       cancelledByBrandCount,
       cancelledByCreatorCount,
+      cancelledViaDisputeCount,
     ] = await this.prisma.$transaction([
       this.prisma.order.count({ where: listWhere }),
       this.prisma.order.findMany({
@@ -6316,6 +6342,7 @@ export class OrdersService {
       }),
       this.prisma.order.count({ where: cancelledByBrandCountWhere }),
       this.prisma.order.count({ where: cancelledByCreatorCountWhere }),
+      this.prisma.order.count({ where: cancelledViaDisputeCountWhere }),
     ]);
 
     const statusCounts: Record<string, number> = {};
@@ -6367,6 +6394,7 @@ export class OrdersService {
       awaitingProductShipmentCount,
       cancelledByBrandCount,
       cancelledByCreatorCount,
+      cancelledViaDisputeCount,
     };
   }
 

@@ -12,12 +12,14 @@ import OrderRow from "@/components/admin/OrderRow";
 import { OrderStageSidebar } from "@/components/admin/order-stage-sidebar";
 import {
   CancelledByTabs,
+  CANCELLED_BY_DESCRIPTION,
   parseCancelledBy,
   type CancelledByFilter,
 } from "@/components/admin/cancelled-by-tabs";
 import {
   ADMIN_ORDER_STAGE_GROUPS,
   ADMIN_ORDER_STAGE_TABS,
+  STATUS_TAB_GROUPS,
   tabCountsFromStatusCounts,
 } from "@/features/orders/constants";
 import {
@@ -37,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { AdminCreatorListSearch } from "@/features/admin/components/admin-creator-list-search";
 import { useAdminOrdersQuery } from "@/features/admin/hooks/use-admin-orders-query";
 
@@ -164,6 +167,7 @@ export default function OrderManagement() {
   const [awaitingShipmentCount, setAwaitingShipmentCount] = useState(0);
   const [cancelledByBrandCount, setCancelledByBrandCount] = useState(0);
   const [cancelledByCreatorCount, setCancelledByCreatorCount] = useState(0);
+  const [cancelledViaDisputeCount, setCancelledViaDisputeCount] = useState(0);
 
   // Filter and paginate the list on the server. Tab badges use statusCounts /
   // gracePeriodCount, which are aggregates over every order (not this page).
@@ -175,6 +179,14 @@ export default function OrderManagement() {
   // the list's position, and ignored elsewhere so a stale `by` left in a
   // link cannot silently filter a stage that has no such tabs.
   const showsCancelledByTabs = activeTab === "CANCELLED_CREDITED";
+  // Why an order ended is only ever filled in on a stage it ended at, so the
+  // column rides along with those stages instead of taking width on every
+  // other one to render a dash. The shared grouping keeps it from drifting
+  // away from the statuses OrderRow treats as terminations.
+  const showsCancellationReason = STATUS_TAB_GROUPS.cancelled.includes(
+    activeTab as (typeof STATUS_TAB_GROUPS.cancelled)[number],
+  );
+  const columnCount = showsCancellationReason ? 8 : 7;
   const cancelledBy: CancelledByFilter = showsCancelledByTabs
     ? parseCancelledBy(searchParams.get("by"))
     : "all";
@@ -219,6 +231,9 @@ export default function OrderManagement() {
     if (typeof data?.cancelledByCreatorCount === "number") {
       setCancelledByCreatorCount(data.cancelledByCreatorCount);
     }
+    if (typeof data?.cancelledViaDisputeCount === "number") {
+      setCancelledViaDisputeCount(data.cancelledViaDisputeCount);
+    }
   }, [
     data?.statusCounts,
     data?.dueTodayCount,
@@ -227,6 +242,7 @@ export default function OrderManagement() {
     data?.awaitingProductShipmentCount,
     data?.cancelledByBrandCount,
     data?.cancelledByCreatorCount,
+    data?.cancelledViaDisputeCount,
   ]);
 
   const items = useMemo(() => data?.items ?? [], [data?.items]);
@@ -323,6 +339,7 @@ export default function OrderManagement() {
                 all: tabCounts.CANCELLED_CREDITED ?? 0,
                 creator: cancelledByCreatorCount,
                 brand: cancelledByBrandCount,
+                dispute: cancelledViaDisputeCount,
               }}
             />
           ) : null}
@@ -339,7 +356,12 @@ export default function OrderManagement() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1280px] text-left border-collapse">
+              <table
+                className={cn(
+                  "w-full text-left border-collapse",
+                  showsCancellationReason ? "min-w-[1440px]" : "min-w-[1280px]",
+                )}
+              >
                 <thead className="bg-muted/50 dark:bg-card/30 text-[11px] text-muted-foreground uppercase tracking-[0.15em] font-black whitespace-nowrap">
                   <tr>
                     <th className="px-6 py-4">Creator & Brand</th>
@@ -349,6 +371,11 @@ export default function OrderManagement() {
                     <th className="px-6 py-4">Due Date</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Actioned By</th>
+                    {showsCancellationReason ? (
+                      <th className="px-6 py-4 w-[15rem]">
+                        Cancellation Reason
+                      </th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/10">
@@ -357,7 +384,7 @@ export default function OrderManagement() {
                   {!isLoading && isError && (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={columnCount}
                         className="px-6 py-20 text-center text-sm text-muted-foreground"
                       >
                         We could not load the order list right now. Try again
@@ -369,7 +396,7 @@ export default function OrderManagement() {
                   {!isLoading && !isError && items.length === 0 && (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={columnCount}
                         className="px-6 py-20 text-center text-sm text-muted-foreground"
                       >
                         {trimmedSearch
@@ -385,11 +412,7 @@ export default function OrderManagement() {
                                 : isAwaitingShippingTab
                                   ? "No orders are waiting on a product shipment."
                                   : cancelledBy !== "all"
-                                    ? `No cancelled orders were ended by the ${
-                                        cancelledBy === "BRAND"
-                                          ? "brand"
-                                          : "creator"
-                                      }.`
+                                    ? `No orders in this stage were ${CANCELLED_BY_DESCRIPTION[cancelledBy]}.`
                                     : "No orders are available yet."}
                       </td>
                     </tr>
@@ -406,6 +429,7 @@ export default function OrderManagement() {
                         cancelledByActor={item.cancelledByActor}
                         briefAcceptedByActor={item.briefAcceptedByActor}
                         delay={index * 60}
+                        showCancellationReason={showsCancellationReason}
                       />
                     ))}
                 </tbody>

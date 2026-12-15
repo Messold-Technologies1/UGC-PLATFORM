@@ -44,12 +44,23 @@ const SYNC_INTERVAL_DAYS = 3;
  * SOCIAL_METRICS_MAX_BATCH.
  *
  * The due set is unbounded by nature: every ERROR row qualifies with no
- * staleness check, so a night that fails en masse makes the next night's batch
- * larger, and the one after that larger again. Capping it keeps a bad night
- * from compounding, and keeps the batch inside what the queue's limiter can
- * comfortably drain (at the default 2/sec, 500 takes ~4 minutes).
+ * staleness check, so a night that fails en masse makes the next night's
+ * batch larger. The cap stops that compounding — but it has to clear the
+ * steady state first, or it quietly becomes the thing starving the sync.
+ *
+ * Size it from the estate, not from caution. Sustaining N connections on a
+ * SYNC_INTERVAL_DAYS cadence needs N / SYNC_INTERVAL_DAYS every night, and
+ * the retry lane takes its share before healthy connections get theirs. At
+ * ~1400 live connections on a 3-day cadence that is ~470 a night just to
+ * break even, which the previous 500 did not clear once the retry lane was
+ * served — followers and reach fell further behind every night.
+ *
+ * 1500 covers the whole estate becoming due at once (a backlog after an
+ * outage) in a single pass, and still bounds a runaway. The ceiling is time,
+ * and there is plenty: the limiter starts SOCIAL_METRICS_RATE_MAX syncs a
+ * second, so 1500 is ~12 minutes of a job that has all night.
  */
-const MAX_SYNC_BATCH = 500;
+const MAX_SYNC_BATCH = 1500;
 /**
  * Share of each batch reserved for connections in ERROR. Override with
  * SOCIAL_METRICS_RETRY_SHARE (0-1).

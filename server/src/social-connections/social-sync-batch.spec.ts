@@ -75,8 +75,8 @@ describe('listConnectionIdsDueForSync — bounded and rotating', () => {
     const refreshTake = calls[1][0].take as number;
     // The refresh lane only claims what the retry lane left, so the two
     // together can never exceed the cap however full the retry lane is.
-    expect(retryTake).toBeLessThanOrEqual(500);
-    expect(refreshTake).toBe(500);
+    expect(retryTake).toBeLessThanOrEqual(1500);
+    expect(refreshTake).toBe(1500);
   });
 
   it('takes the longest-untouched connections first in both lanes', async () => {
@@ -114,7 +114,7 @@ describe('listConnectionIdsDueForSync — bounded and rotating', () => {
 
     await service.listConnectionIdsDueForSync();
 
-    expect(firstArg(findMany)).toMatchObject({ take: 150 });
+    expect(firstArg(findMany)).toMatchObject({ take: 450 });
   });
 
   it('still returns the ids it found', async () => {
@@ -133,10 +133,10 @@ describe('the ERROR retry lane', () => {
 
     await service.listConnectionIdsDueForSync();
 
-    // 30% of 500.
+    // 30% of 1500.
     expect(firstArg(findMany)).toMatchObject({
       where: { status: 'ERROR' },
-      take: 150,
+      take: 450,
       orderBy: { updatedAt: 'asc' },
     });
   });
@@ -154,7 +154,7 @@ describe('the ERROR retry lane', () => {
     )[1][0];
     expect(refreshLane).toMatchObject({
       where: { status: 'ACTIVE' },
-      take: 498,
+      take: 1498,
     });
   });
 
@@ -199,7 +199,7 @@ describe('the ERROR retry lane', () => {
 
     await service.listConnectionIdsDueForSync();
 
-    expect(firstArg(findMany)).toMatchObject({ take: 150 });
+    expect(firstArg(findMany)).toMatchObject({ take: 450 });
   });
 
   it('skips the retry query entirely when the share is zero', async () => {

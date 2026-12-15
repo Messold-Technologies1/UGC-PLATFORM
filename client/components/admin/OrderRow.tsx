@@ -18,6 +18,13 @@ import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
 
 interface OrderRowProps extends AdminOrderListItemDto {
   delay?: number;
+  /**
+   * Render the cancellation-reason cell. Driven by the stage the list is on
+   * rather than by the row, so every row in a page has the same number of
+   * cells as the header — and so the column does not take width on the stages
+   * where it would read "—" all the way down.
+   */
+  showCancellationReason?: boolean;
 }
 
 function initials(value?: string | null) {
@@ -70,6 +77,7 @@ export default function OrderRow({
   cancelledByActor,
   briefAcceptedByActor,
   delay = 0,
+  showCancellationReason = false,
 }: OrderRowProps) {
   const router = useRouter();
   const listQuery = useSearchParams().toString();
@@ -107,12 +115,26 @@ export default function OrderRow({
     STATUS_TAB_GROUPS.cancelled.includes(order.status) && !!cancelledByActor;
   const actor = terminated ? cancelledByActor : (briefAcceptedByActor ?? null);
   const bySupport = actor?.role === "ADMIN";
+
+  // A third route ends an order without a side at all: an admin resolving a
+  // dispute in the brand's favour. It is an admin acting on a ruling, not on
+  // a party's behalf, so it gets its own verb and no "for <side>" suffix —
+  // which previously read "for creator" on every one of them.
   const actionVerb = terminated
     ? order.cancelledBy === "BRAND"
       ? "Cancelled"
-      : "Rejected"
+      : order.cancelledBy === "CREATOR"
+        ? "Rejected"
+        : "Closed on dispute"
     : "Accepted";
-  const onBehalf = order.cancelledBy === "BRAND" ? "brand" : "creator";
+  const onBehalf =
+    order.cancelledBy === "BRAND"
+      ? "brand"
+      : order.cancelledBy === "CREATOR"
+        ? "creator"
+        : null;
+
+  const cancellationReason = order.cancellationReason?.trim() || null;
 
   // One date, naming the stage the order is on, rather than every milestone
   // it has passed — see getOrderStageDate.
@@ -278,6 +300,22 @@ export default function OrderRow({
           </div>
         </div>
       </td>
+      {showCancellationReason ? (
+        <td className="px-6 py-6 align-top w-[15rem] max-w-[15rem]">
+          {cancellationReason ? (
+            // Shown whole rather than clipped to a few lines: a reason is the
+            // one free-text field on the row, and a truncated one is exactly
+            // the case where an admin would have to open the order anyway.
+            <p className="text-xs leading-relaxed text-muted-foreground wrap-anywhere">
+              {cancellationReason}
+            </p>
+          ) : (
+            <span className="text-xs text-muted-foreground/40">
+              No reason recorded
+            </span>
+          )}
+        </td>
+      ) : null}
       <td className="px-6 py-6">
         <p className="font-bold text-sm text-foreground">
           {order.packageNameSnapshot}
@@ -331,7 +369,7 @@ export default function OrderRow({
         <div className="flex flex-col items-start gap-1">
           <Badge
             variant="outline"
-            className={`${statusClass} px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest`}
+            className={`${statusClass} px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest whitespace-nowrap`}
           >
             {statusLabel}
           </Badge>
@@ -354,7 +392,7 @@ export default function OrderRow({
             </span>
             <span className="text-[10px] text-muted-foreground uppercase tracking-wide">
               {actionVerb}
-              {bySupport ? ` · for ${onBehalf}` : ""}
+              {bySupport && onBehalf ? ` · for ${onBehalf}` : ""}
             </span>
             {bySupport ? (
               <span

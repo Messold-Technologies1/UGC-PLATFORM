@@ -1487,6 +1487,13 @@ model Agency {
   /// notifications to stop without revoking it at the browser level. With no
   /// subscription on file the send skips regardless.
   pushNotificationsEnabled     Boolean  @default(true)
+  /// Attribution for the agency's registration, captured once at sign-up from
+  /// the gc_utm cookie the landing page set — mirrors BrandProfile. Lets the
+  /// admin see which campaign or message brought an agency to register. Null
+  /// when the agency arrived with no UTM.
+  utmSource                    String?
+  utmMedium                    String?
+  utmCampaign                  String?
   createdAt                    DateTime @default(now())
   updatedAt                    DateTime @updatedAt
 

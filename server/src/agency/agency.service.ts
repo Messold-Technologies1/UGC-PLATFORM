@@ -210,6 +210,12 @@ export class AgencyService {
         website,
         emailNotificationsEnabled: true,
         whatsappNotificationsEnabled: true,
+        // Attribution for this registration, read from the gc_utm cookie at
+        // sign-up. Blank/whitespace normalizes to null. Captured only here, on
+        // create — this method throws above if an agency already exists.
+        utmSource: input.utmSource?.trim() || null,
+        utmMedium: input.utmMedium?.trim() || null,
+        utmCampaign: input.utmCampaign?.trim() || null,
       },
       select: {
         id: true,
@@ -385,6 +391,9 @@ export class AgencyService {
               user.phoneOtpLastStatus === 'approved' &&
               contactPhone === user.phone,
             website: dto.website?.trim() || null,
+            utmSource: dto.utmSource,
+            utmMedium: dto.utmMedium,
+            utmCampaign: dto.utmCampaign,
           },
         );
 
@@ -604,6 +613,8 @@ export class AgencyService {
           contactPhone: true,
           logoUrl: true,
           brandNames: true,
+          utmSource: true,
+          utmMedium: true,
           createdAt: true,
           updatedAt: true,
           owner: {
@@ -629,6 +640,8 @@ export class AgencyService {
         contactPhone: agency.contactPhone ?? null,
         logoUrl: agency.logoUrl ?? null,
         status: agency.owner.status,
+        utmSource: agency.utmSource ?? null,
+        utmMedium: agency.utmMedium ?? null,
         brandNames: agency.brandNames,
         brandCount: agency.brandNames.length,
         createdAt: agency.createdAt,

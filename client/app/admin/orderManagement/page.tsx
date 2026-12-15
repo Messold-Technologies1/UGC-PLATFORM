@@ -11,8 +11,15 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import OrderRow from "@/components/admin/OrderRow";
 import { OrderStageSidebar } from "@/components/admin/order-stage-sidebar";
 import {
+  CancelledByTabs,
+  CANCELLED_BY_DESCRIPTION,
+  parseCancelledBy,
+  type CancelledByFilter,
+} from "@/components/admin/cancelled-by-tabs";
+import {
   ADMIN_ORDER_STAGE_GROUPS,
   ADMIN_ORDER_STAGE_TABS,
+  STATUS_TAB_GROUPS,
   tabCountsFromStatusCounts,
 } from "@/features/orders/constants";
 import {
@@ -32,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { AdminCreatorListSearch } from "@/features/admin/components/admin-creator-list-search";
 import { useAdminOrdersQuery } from "@/features/admin/hooks/use-admin-orders-query";
 
@@ -157,6 +165,9 @@ export default function OrderManagement() {
   const [gracePeriodCount, setGracePeriodCount] = useState(0);
   const [overdueCount, setOverdueCount] = useState(0);
   const [awaitingShipmentCount, setAwaitingShipmentCount] = useState(0);
+  const [cancelledByBrandCount, setCancelledByBrandCount] = useState(0);
+  const [cancelledByCreatorCount, setCancelledByCreatorCount] = useState(0);
+  const [cancelledViaDisputeCount, setCancelledViaDisputeCount] = useState(0);
 
   // Filter and paginate the list on the server. Tab badges use statusCounts /
   // gracePeriodCount, which are aggregates over every order (not this page).
@@ -164,6 +175,21 @@ export default function OrderManagement() {
   const isGraceTab = activeTab === "grace";
   const isOverdueTab = activeTab === "overdue";
   const isAwaitingShippingTab = activeTab === "awaitingShipping";
+  // Who-cancelled narrows one stage only. Read off the URL like the rest of
+  // the list's position, and ignored elsewhere so a stale `by` left in a
+  // link cannot silently filter a stage that has no such tabs.
+  const showsCancelledByTabs = activeTab === "CANCELLED_CREDITED";
+  // Why an order ended is only ever filled in on a stage it ended at, so the
+  // column rides along with those stages instead of taking width on every
+  // other one to render a dash. The shared grouping keeps it from drifting
+  // away from the statuses OrderRow treats as terminations.
+  const showsCancellationReason = STATUS_TAB_GROUPS.cancelled.includes(
+    activeTab as (typeof STATUS_TAB_GROUPS.cancelled)[number],
+  );
+  const columnCount = showsCancellationReason ? 8 : 7;
+  const cancelledBy: CancelledByFilter = showsCancelledByTabs
+    ? parseCancelledBy(searchParams.get("by"))
+    : "all";
   const activeStatuses =
     isDueTodayTab ||
     isGraceTab ||
@@ -181,6 +207,7 @@ export default function OrderManagement() {
     inGracePeriod: isGraceTab ? true : undefined,
     overdue: isOverdueTab ? true : undefined,
     awaitingProductShipment: isAwaitingShippingTab ? true : undefined,
+    cancelledBy: cancelledBy === "all" ? undefined : cancelledBy,
     search: trimmedSearch || undefined,
   });
 
@@ -198,12 +225,24 @@ export default function OrderManagement() {
     if (typeof data?.awaitingProductShipmentCount === "number") {
       setAwaitingShipmentCount(data.awaitingProductShipmentCount);
     }
+    if (typeof data?.cancelledByBrandCount === "number") {
+      setCancelledByBrandCount(data.cancelledByBrandCount);
+    }
+    if (typeof data?.cancelledByCreatorCount === "number") {
+      setCancelledByCreatorCount(data.cancelledByCreatorCount);
+    }
+    if (typeof data?.cancelledViaDisputeCount === "number") {
+      setCancelledViaDisputeCount(data.cancelledViaDisputeCount);
+    }
   }, [
     data?.statusCounts,
     data?.dueTodayCount,
     data?.gracePeriodCount,
     data?.overdueCount,
     data?.awaitingProductShipmentCount,
+    data?.cancelledByBrandCount,
+    data?.cancelledByCreatorCount,
+    data?.cancelledViaDisputeCount,
   ]);
 
   const items = useMemo(() => data?.items ?? [], [data?.items]);
@@ -233,7 +272,11 @@ export default function OrderManagement() {
     // One write, not two: each writeParams builds its query from the current
     // searchParams, so a second call in the same handler would discard what
     // the first had just set.
-    writeParams({ stage: tab === "all" ? null : tab, page: null });
+    writeParams({ stage: tab === "all" ? null : tab, page: null, by: null });
+  }
+
+  function handleCancelledByChange(next: CancelledByFilter) {
+    writeParams({ by: next === "all" ? null : next, page: null });
   }
 
   function handleSearchChange(next: string) {
@@ -250,7 +293,7 @@ export default function OrderManagement() {
       // it would otherwise answer out of that one stage, hiding the order the
       // admin is after behind a tab they have no reason to suspect. Only on the
       // way INTO a search, so a stage picked while already searching sticks.
-      ...(!wasSearching && isSearching ? { stage: null } : {}),
+      ...(!wasSearching && isSearching ? { stage: null, by: null } : {}),
     });
   }
 
@@ -288,6 +331,19 @@ export default function OrderManagement() {
         />
 
         <div className="min-w-0 flex-1 space-y-6">
+          {showsCancelledByTabs ? (
+            <CancelledByTabs
+              value={cancelledBy}
+              onChange={handleCancelledByChange}
+              counts={{
+                all: tabCounts.CANCELLED_CREDITED ?? 0,
+                creator: cancelledByCreatorCount,
+                brand: cancelledByBrandCount,
+                dispute: cancelledViaDisputeCount,
+              }}
+            />
+          ) : null}
+
           <section className="bg-card dark:bg-card/10 border border-border/50 dark:border-border/10 rounded-3xl overflow-hidden glass-panel shadow-sm">
             <div className="px-8 py-6 bg-muted/50 dark:bg-card/20 border-b border-border/50 dark:border-border/10">
               <h3 className="font-headline font-bold text-xl text-foreground">
@@ -300,10 +356,20 @@ export default function OrderManagement() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1280px] text-left border-collapse">
+              <table
+                className={cn(
+                  "w-full text-left border-collapse",
+                  showsCancellationReason ? "min-w-[1440px]" : "min-w-[1280px]",
+                )}
+              >
                 <thead className="bg-muted/50 dark:bg-card/30 text-[11px] text-muted-foreground uppercase tracking-[0.15em] font-black whitespace-nowrap">
                   <tr>
                     <th className="px-6 py-4">Creator & Brand</th>
+                    {showsCancellationReason ? (
+                      <th className="px-6 py-4 w-[15rem]">
+                        Cancellation Reason
+                      </th>
+                    ) : null}
                     <th className="px-6 py-4">Package Details</th>
                     <th className="px-6 py-4">Financials</th>
                     <th className="px-6 py-4">Stage Date</th>
@@ -318,7 +384,7 @@ export default function OrderManagement() {
                   {!isLoading && isError && (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={columnCount}
                         className="px-6 py-20 text-center text-sm text-muted-foreground"
                       >
                         We could not load the order list right now. Try again
@@ -330,7 +396,7 @@ export default function OrderManagement() {
                   {!isLoading && !isError && items.length === 0 && (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={columnCount}
                         className="px-6 py-20 text-center text-sm text-muted-foreground"
                       >
                         {trimmedSearch
@@ -345,7 +411,9 @@ export default function OrderManagement() {
                                 ? "No orders are past their grace deadline."
                                 : isAwaitingShippingTab
                                   ? "No orders are waiting on a product shipment."
-                                  : "No orders are available yet."}
+                                  : cancelledBy !== "all"
+                                    ? `No orders in this stage were ${CANCELLED_BY_DESCRIPTION[cancelledBy]}.`
+                                    : "No orders are available yet."}
                       </td>
                     </tr>
                   )}
@@ -361,6 +429,7 @@ export default function OrderManagement() {
                         cancelledByActor={item.cancelledByActor}
                         briefAcceptedByActor={item.briefAcceptedByActor}
                         delay={index * 60}
+                        showCancellationReason={showsCancellationReason}
                       />
                     ))}
                 </tbody>

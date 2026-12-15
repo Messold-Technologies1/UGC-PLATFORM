@@ -351,4 +351,120 @@ describe('OrdersService.listOrdersForAdmin', () => {
       expect.objectContaining({ where: { agencyId: 'agency-1' } }),
     );
   });
+
+  it('narrows a cancellation stage by the side it is attributed to', async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({
+      statuses: ['CANCELLED_CREDITED'] as never,
+      cancelledBy: 'CREATOR',
+      page: 1,
+      limit: 20,
+    });
+
+    // cancelledBy narrows the tab's own clause rather than replacing it, so
+    // the status filter has to survive alongside it.
+    const listWhere = {
+      status: { in: ['CANCELLED_CREDITED'] },
+      cancelledOnBehalfOf: 'CREATOR',
+    };
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: listWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: listWhere }),
+    );
+  });
+
+  it('counts each cancelling side within CANCELLED_CREDITED only', async () => {
+    const { service, count } = makeService();
+
+    await service.listOrdersForAdmin({ page: 1, limit: 20 });
+
+    // The two badges sit under the Cancelled (Credited) stage, so counting
+    // any other cancellation status would report totals its rows never match.
+    for (const side of ['BRAND', 'CREATOR']) {
+      expect(count).toHaveBeenCalledWith({
+        where: {
+          status: 'CANCELLED_CREDITED',
+          cancelledOnBehalfOf: side,
+        },
+      });
+    }
+  });
+
+  it('keeps the side counts independent of the active tab', async () => {
+    const { service, count } = makeService();
+
+    // Asking for one side must not narrow the other side's badge, or the tab
+    // an admin is not on would read 0 the moment they switched to this one.
+    await service.listOrdersForAdmin({
+      statuses: ['CANCELLED_CREDITED'] as never,
+      cancelledBy: 'BRAND',
+      page: 1,
+      limit: 20,
+    });
+
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        status: 'CANCELLED_CREDITED',
+        cancelledOnBehalfOf: 'CREATOR',
+      },
+    });
+  });
+
+  it('matches dispute terminations by their resolved dispute, not by the missing side', async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({
+      statuses: ['CANCELLED_CREDITED'] as never,
+      cancelledBy: 'DISPUTE',
+      page: 1,
+      limit: 20,
+    });
+
+    // An admin ruling records no side, so a bare `cancelledOnBehalfOf: null`
+    // would also sweep up rows that simply never had one. Pairing it with the
+    // resolved-refunded dispute keeps this tab to orders a dispute actually
+    // closed — and keeps it disjoint from the BRAND and CREATOR tabs, which a
+    // dispute resolved the other way (restore, then cancel) would otherwise
+    // overlap.
+    const listWhere = {
+      status: { in: ['CANCELLED_CREDITED'] },
+      cancelledOnBehalfOf: null,
+      disputes: { some: { status: 'RESOLVED_REFUNDED' } },
+    };
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: listWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: listWhere }),
+    );
+  });
+
+  it('counts dispute terminations within CANCELLED_CREDITED only', async () => {
+    const { service, count } = makeService();
+
+    await service.listOrdersForAdmin({ page: 1, limit: 20 });
+
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        status: 'CANCELLED_CREDITED',
+        cancelledOnBehalfOf: null,
+        disputes: { some: { status: 'RESOLVED_REFUNDED' } },
+      },
+    });
+  });
+
+  it('returns all three route counts off one query batch', async () => {
+    const { service } = makeService();
+
+    const res = await service.listOrdersForAdmin({ page: 1, limit: 20 });
+
+    // Every badge comes back on the same response, so switching sub-tab never
+    // leaves one of the three reading stale or zero.
+    expect(res.cancelledByBrandCount).toBe(15);
+    expect(res.cancelledByCreatorCount).toBe(15);
+    expect(res.cancelledViaDisputeCount).toBe(15);
+  });
 });

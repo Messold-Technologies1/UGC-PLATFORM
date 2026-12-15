@@ -273,6 +273,10 @@ export interface AdminCreatorListItemDto extends PendingCreatorApprovalListItemD
   profileImageUrl?: string | null;
   completeProfile: boolean;
   isListed: boolean;
+  /** Last-touch attribution captured when the profile was completed (go-live). */
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
   isFeatured: boolean;
   firstOrderFreeEnabled: boolean;
   featureRank?: number | null;
@@ -413,6 +417,8 @@ export interface AdminBrandListItemDto {
   categories: BrandCategoryApi[];
   logoUrl: string | null;
   status: string;
+  utmSource: string | null;
+  utmMedium: string | null;
   orderCount: number;
   ongoingOrderCount: number;
   wishlistCount: number;
@@ -443,6 +449,8 @@ export interface AdminAgencyListItemDto {
   contactPhone: string | null;
   logoUrl: string | null;
   status: string;
+  utmSource: string | null;
+  utmMedium: string | null;
   brandNames: string[];
   brandCount: number;
   createdAt: string;
@@ -511,6 +519,13 @@ export interface AdminOrdersQueryDto {
    * physical product the brand has not marked shipped yet.
    */
   awaitingProductShipment?: boolean;
+  /**
+   * Narrows a cancellation stage to how the order ended: "BRAND" (the brand
+   * cancelled), "CREATOR" (the creator rejected the brief) or "DISPUTE" (an
+   * admin resolved a dispute in the brand's favour, which records no side).
+   * Only ever narrows a list already scoped to a cancellation status.
+   */
+  cancelledBy?: "BRAND" | "CREATOR" | "DISPUTE";
   /**
    * Free-text over the parties on the order and its id: creator display name,
    * brand name, agency name, the client brand on the brief, the agency
@@ -605,6 +620,15 @@ export interface AdminOrdersListResponseDto {
   overdueCount: number;
   /** Orders waiting on the brand to ship the physical product. */
   awaitingProductShipmentCount: number;
+  /**
+   * CANCELLED_CREDITED orders by how they ended — the badges for that stage's
+   * sub-tabs. Scoped to that one status. The three are disjoint but need not
+   * sum to the stage total: an order ended with no side and no resolved
+   * dispute counts in none of them.
+   */
+  cancelledByBrandCount: number;
+  cancelledByCreatorCount: number;
+  cancelledViaDisputeCount: number;
 }
 
 export interface AdminCreatorPayoutDetailsDto {

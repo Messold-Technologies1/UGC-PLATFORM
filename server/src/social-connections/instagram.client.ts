@@ -200,7 +200,7 @@ export class InstagramClient {
       const reason =
         (err as Error)?.name === 'TimeoutError'
           ? `timed out after ${timeoutMs}ms`
-          : (err as Error)?.message;
+          : describeFetchFailure(err);
       this.logger.warn(
         `instagram ${label}: request failed in ${elapsed}ms — ${reason}`,
       );
@@ -550,6 +550,57 @@ export class InstagramClient {
       isRateLimited(res, e?.code),
     );
   }
+}
+
+/**
+ * What actually went wrong on a failed `fetch`.
+ *
+ * Node reports every network-level failure as the literal message
+ * "fetch failed" and hides the real reason on `cause`: a system error
+ * carrying a `code` (ENOTFOUND, ECONNREFUSED, ECONNRESET,
+ * UND_ERR_CONNECT_TIMEOUT, CERT_HAS_EXPIRED, ...), or an AggregateError
+ * holding one attempt per resolved address. Reading `err.message` alone, a
+ * DNS failure, blocked egress, a reset connection and an expired certificate
+ * were all recorded as "fetch failed" — enough to know the request never
+ * reached Graph, and nothing more. The cause is the whole diagnosis, so it
+ * goes in the message that reaches the logs and the admin page.
+ */
+export function describeFetchFailure(err: unknown): string {
+  const top = (err as Error)?.message ?? String(err);
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+
+  let current: unknown = (err as { cause?: unknown })?.cause;
+  while (current && !seen.has(current) && parts.length < 4) {
+    seen.add(current);
+
+    // An AggregateError means every address was tried and all failed; the
+    // individual attempts carry the codes worth seeing.
+    const aggregated = (current as { errors?: unknown[] })?.errors;
+    if (Array.isArray(aggregated)) {
+      for (const inner of aggregated.slice(0, 3)) {
+        const code = (inner as { code?: string })?.code;
+        const message = (inner as Error)?.message;
+        if (message) parts.push(code ? `${message} (${code})` : message);
+      }
+      break;
+    }
+
+    const code = (current as { code?: string })?.code;
+    const message = (current as Error)?.message;
+    if (message)
+      parts.push(
+        code && !message.includes(code) ? `${message} (${code})` : message,
+      );
+    else if (code) parts.push(code);
+
+    current = (current as { cause?: unknown })?.cause;
+  }
+
+  if (parts.length === 0) return top;
+  // Keep the top-level text: "fetch failed" is uninformative alone but does
+  // say the failure was below HTTP, which a bare errno does not.
+  return `${top}: ${parts.join('; ')}`;
 }
 
 /**

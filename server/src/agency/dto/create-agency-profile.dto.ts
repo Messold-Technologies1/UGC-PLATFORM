@@ -38,4 +38,27 @@ export class CreateAgencyProfileDto {
   @IsOptional()
   @IsString()
   logoKey?: string;
+
+  /**
+   * Last-touch attribution from the gc_utm cookie, read in the browser at
+   * sign-up. Stored once on the agency so the admin can trace a registration
+   * to the campaign or message that drove it. Mirrors the brand capture.
+   */
+  @ApiPropertyOptional({ example: 'notification' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmSource?: string;
+
+  @ApiPropertyOptional({ example: 'whatsapp' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmMedium?: string;
+
+  @ApiPropertyOptional({ example: 'agency-welcome' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  utmCampaign?: string;
 }

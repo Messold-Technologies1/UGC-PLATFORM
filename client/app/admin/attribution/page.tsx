@@ -14,7 +14,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAdminCreatorAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-creator-attribution-summary-query";
-import { useAdminBrandAttributionSummaryQuery } from "@/features/admin/hooks/use-admin-brand-attribution-summary-query";
 import { useNotificationOrderClicksQuery } from "@/features/notifications/hooks/use-notification-clicks";
 import type { NotificationChannelName } from "@/features/notifications/types";
 
@@ -29,7 +28,7 @@ const RANGE_OPTIONS = [
   { value: "0", label: "All time" },
 ] as const;
 
-type Tab = "orders" | "creators" | "brands";
+type Tab = "orders" | "creators";
 
 /**
  * The medium tells you the channel the click came through. Our notification
@@ -200,84 +199,6 @@ function CreatorsView({ windowDays }: { windowDays: number }) {
   );
 }
 
-/** Brands view: a registration is the conversion, so count only (no value). */
-function BrandsView({ windowDays }: { windowDays: number }) {
-  const { data, isLoading, isError, error } =
-    useAdminBrandAttributionSummaryQuery(windowDays);
-
-  if (isError) {
-    return (
-      <Card className="p-6 text-sm text-destructive">
-        Could not load attribution
-        {error instanceof Error ? `: ${error.message}` : "."}
-      </Card>
-    );
-  }
-  if (isLoading) return <LoadingState />;
-  if (!data) return null;
-
-  const share =
-    data.totalRegistrations > 0
-      ? Math.round((data.attributedRegistrations / data.totalRegistrations) * 100)
-      : 0;
-
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Attributed registrations"
-          value={data.attributedRegistrations.toLocaleString("en-IN")}
-          hint={`${share}% of ${data.totalRegistrations.toLocaleString("en-IN")} brand registrations in this window`}
-          icon={<Megaphone className="size-3.5" />}
-        />
-        <StatCard
-          label="UTM cohorts"
-          value={data.rows.length.toLocaleString("en-IN")}
-          hint="Distinct source / medium / campaign combinations"
-        />
-      </div>
-
-      {data.rows.length === 0 ? (
-        <EmptyState what="registrations" conversion="brand registers" />
-      ) : (
-        <Card className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/40 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">Source</th>
-                  <th className="px-4 py-3">Medium</th>
-                  <th className="px-4 py-3">Campaign</th>
-                  <th className="px-4 py-3 text-right">Registrations</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.map((row, i) => (
-                  <tr
-                    key={`${row.source}|${row.medium}|${row.campaign}|${i}`}
-                    className="border-b last:border-0 hover:bg-accent/40"
-                  >
-                    <td className="px-4 py-3 font-medium">{row.source || "—"}</td>
-                    <td className="px-4 py-3">
-                      <MediumBadge medium={row.medium} />
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {row.campaign || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                      {row.registrations.toLocaleString("en-IN")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-    </div>
-  );
-}
-
 /** Channel badge for the clicks tab (clicks carry an uppercase channel, not a UTM medium). */
 function ChannelBadge({ channel }: { channel: NotificationChannelName }) {
   const map = {
@@ -400,7 +321,6 @@ export default function AttributionPage() {
   const tabs: { id: Tab; label: string }[] = [
     { id: "orders", label: "Orders" },
     { id: "creators", label: "Creator profiles" },
-    { id: "brands", label: "Brand registrations" },
   ];
 
   return (
@@ -415,10 +335,9 @@ export default function AttributionPage() {
             How our notifications and campaigns drive the business.{" "}
             <strong>Orders</strong> shows which orders were opened from a
             notification click — which event opened it and the medium.{" "}
-            <strong>Creator profiles</strong> and{" "}
-            <strong>Brand registrations</strong> track creators who finished
-            their profile and brands that signed up after arriving with a UTM
-            tag.
+            <strong>Creator profiles</strong> tracks creators who finished their
+            profile after arriving with a UTM tag. (Brand and agency sign-up
+            sources now show on the Brands list.)
           </p>
         </div>
 
@@ -455,10 +374,8 @@ export default function AttributionPage() {
 
       {tab === "orders" ? (
         <OrdersView windowDays={windowDays} />
-      ) : tab === "creators" ? (
-        <CreatorsView windowDays={windowDays} />
       ) : (
-        <BrandsView windowDays={windowDays} />
+        <CreatorsView windowDays={windowDays} />
       )}
     </div>
   );

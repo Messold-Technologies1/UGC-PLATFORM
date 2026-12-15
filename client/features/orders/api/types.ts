@@ -99,8 +99,10 @@ export interface OrderListSummary {
   travelAddOnAvailable?: boolean;
   refundedAt?: string | null;
   /**
-   * Reason captured when the creator rejected the brief or the brand cancelled
-   * the order before acceptance (both set status = REJECTED).
+   * Why the order ended: the note the creator gave rejecting the brief, the
+   * brand gave cancelling before acceptance, or the admin gave resolving a
+   * dispute in the brand's favour. Also carries the system wording for a
+   * superseded or failed checkout, which no human wrote.
    */
   cancellationReason?: string | null;
   /** When the order was rejected/cancelled. */

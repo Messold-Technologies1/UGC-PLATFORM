@@ -220,6 +220,12 @@ export const ENDPOINTS = {
       `/api/social/creators/${encodeURIComponent(creatorProfileId)}/instagram/refresh`,
     DISCONNECT: (platform: string) =>
       `/api/social/${encodeURIComponent(platform.toLowerCase())}`,
+    ADMIN_INSTAGRAM_HEALTH: "/api/social/admin/instagram/health",
+    ADMIN_INSTAGRAM_CONNECTIONS: "/api/social/admin/instagram/connections",
+    ADMIN_INSTAGRAM_CONNECTION_FOR_CREATOR: (creatorProfileId: string) =>
+      `/api/social/admin/instagram/connections/${encodeURIComponent(creatorProfileId)}`,
+    ADMIN_INSTAGRAM_REFRESH_TOKENS:
+      "/api/social/admin/instagram/refresh-tokens",
   },
   CREATOR_PORTFOLIO: {
     UPLOADS_PRESIGN: "/api/creator-portfolio/uploads/presign",

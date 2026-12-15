@@ -27,6 +27,7 @@ export class SocialMetricsCron {
   private syncRunning = false;
   private reelSyncRunning = false;
   private reelReconcileRunning = false;
+  private tokenRefreshRunning = false;
 
   constructor(
     private readonly config: ConfigService,
@@ -46,17 +47,47 @@ export class SocialMetricsCron {
    */
   @Cron('30 18 * * *')
   async syncDue(): Promise<void> {
-    if (!this.enabled() || this.syncRunning) return;
+    if (!this.enabled()) {
+      this.logger.warn(
+        'social sync skipped: SOCIAL_METRICS_SYNC_ENABLED=false. Follower ' +
+          'counts, reach and demographics will go stale, and a dead token ' +
+          'will not be noticed until a creator or an admin opens the page.',
+      );
+      return;
+    }
+    if (this.syncRunning) {
+      this.logger.warn(
+        'social sync skipped: the previous run is still in flight.',
+      );
+      return;
+    }
     this.syncRunning = true;
     try {
       const ids = await this.service.listConnectionIdsDueForSync();
-      if (ids.length === 0) return;
-      this.logger.log(`social sync: enqueuing ${ids.length} due connection(s)`);
+      // Log the empty case too. This pass is how an invalidated token is
+      // discovered at all (the sync is what calls Graph and gets the 190),
+      // so a silent no-op run is worth being able to see.
+      this.logger.log(
+        `social sync: ${ids.length} connection(s) due (never synced, older ` +
+          'than the interval, or retrying after an error)',
+      );
       for (const id of ids) {
-        await this.queue.enqueue(id);
+        // bulk: no per-job watchdog. With the whole batch queued at once,
+        // sitting in `wait` is the normal state, not a stuck job — see
+        // SocialMetricsQueueService.enqueue.
+        await this.queue.enqueue(id, { bulk: true });
+      }
+      if (ids.length > 0) {
+        this.logger.log(
+          `social sync: enqueued ${ids.length} connection(s); the queue ` +
+            'drains them under its rate limiter',
+        );
       }
     } catch (err) {
-      this.logger.error(`social sync failed: ${(err as Error)?.message}`);
+      this.logger.error(
+        `social sync failed: ${(err as Error)?.message}`,
+        (err as Error)?.stack,
+      );
     } finally {
       this.syncRunning = false;
     }
@@ -138,19 +169,54 @@ export class SocialMetricsCron {
     }
   }
 
-  /** Refresh long-lived Instagram tokens nearing their 60-day expiry. */
+  /**
+   * Refresh long-lived Instagram tokens nearing their 60-day expiry.
+   *
+   * Logs on every path, including the ones that do nothing. An Instagram
+   * token that lapses is unrecoverable — the creator has to reconnect by
+   * hand — so "the cron ran and had nothing to do" and "the cron never ran"
+   * must not look the same in the logs. They used to: this logged only when
+   * it refreshed at least one token, and returned silently when the sync
+   * flag was off.
+   */
   @Cron('0 3 * * *')
   async refreshTokens(): Promise<void> {
-    if (!this.enabled()) return;
+    if (!this.enabled()) {
+      this.logger.warn(
+        'social token refresh skipped: SOCIAL_METRICS_SYNC_ENABLED=false. ' +
+          'Long-lived Instagram tokens expire 60 days after issue and cannot ' +
+          'be recovered once they do.',
+      );
+      return;
+    }
+    if (this.tokenRefreshRunning) {
+      this.logger.warn(
+        'social token refresh skipped: the previous run is still in flight.',
+      );
+      return;
+    }
+    this.tokenRefreshRunning = true;
     try {
-      const count = await this.service.refreshExpiringTokens();
-      if (count > 0) {
-        this.logger.log(`social token refresh: refreshed ${count} token(s)`);
+      const result = await this.service.refreshExpiringTokens('cron');
+      if (result.skippedReason) {
+        // Already warned in detail by the service; repeat the headline here
+        // so the cron's own log line tells the whole story.
+        this.logger.warn(
+          `social token refresh: nothing done — ${result.skippedReason}`,
+        );
+        return;
       }
+      this.logger.log(
+        `social token refresh: due=${result.due} refreshed=${result.refreshed} ` +
+          `failed=${result.failed}`,
+      );
     } catch (err) {
       this.logger.error(
         `social token refresh failed: ${(err as Error)?.message}`,
+        (err as Error)?.stack,
       );
+    } finally {
+      this.tokenRefreshRunning = false;
     }
   }
 }

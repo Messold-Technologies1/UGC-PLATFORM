@@ -2,13 +2,14 @@
 
 import { cn } from "@/lib/utils";
 
-/** The side a termination is attributed to, or "all" for no narrowing. */
-export type CancelledByFilter = "all" | "CREATOR" | "BRAND";
+/** How a termination came about, or "all" for no narrowing. */
+export type CancelledByFilter = "all" | "CREATOR" | "BRAND" | "DISPUTE";
 
 export const CANCELLED_BY_VALUES: readonly CancelledByFilter[] = [
   "all",
   "CREATOR",
   "BRAND",
+  "DISPUTE",
 ];
 
 /**
@@ -17,45 +18,61 @@ export const CANCELLED_BY_VALUES: readonly CancelledByFilter[] = [
  * show.
  */
 export function parseCancelledBy(raw: string | null): CancelledByFilter {
-  return raw === "CREATOR" || raw === "BRAND" ? raw : "all";
+  return raw === "CREATOR" || raw === "BRAND" || raw === "DISPUTE"
+    ? raw
+    : "all";
 }
+
+/** Human wording for a side, for empty states and the like. */
+export const CANCELLED_BY_DESCRIPTION: Record<
+  Exclude<CancelledByFilter, "all">,
+  string
+> = {
+  BRAND: "cancelled by the brand",
+  CREATOR: "rejected by the creator",
+  DISPUTE: "closed by a dispute ruling",
+};
 
 interface CancelledByTabsProps {
   value: CancelledByFilter;
   onChange: (next: CancelledByFilter) => void;
-  counts: { all: number; creator: number; brand: number };
+  counts: { all: number; creator: number; brand: number; dispute: number };
 }
 
 const TABS: ReadonlyArray<{
   key: CancelledByFilter;
   label: string;
-  countKey: "all" | "creator" | "brand";
+  countKey: "all" | "creator" | "brand" | "dispute";
 }> = [
   { key: "all", label: "All", countKey: "all" },
   { key: "CREATOR", label: "Cancelled by Creator", countKey: "creator" },
   { key: "BRAND", label: "Cancelled by Brand", countKey: "brand" },
+  { key: "DISPUTE", label: "Cancelled via Dispute", countKey: "dispute" },
 ];
 
 /**
- * Splits a cancellation stage by the side that ended the order.
+ * Splits a cancellation stage by how the order ended.
  *
- * Every termination records which side it is attributed to
- * (`Order.cancelledOnBehalfOf`), but the list had no way to ask: telling a
- * brand's cancellation from a creator's brief rejection meant reading the
- * Actioned By column row by row. These sit directly above the table rather
- * than in the stage sidebar, because they narrow the stage already chosen
- * there instead of being stages of their own.
+ * Three routes land in the same stage: the brand cancels, the creator rejects
+ * the brief, or an admin resolves a dispute in the brand's favour. The first
+ * two record a side (`Order.cancelledOnBehalfOf`); the third deliberately
+ * does not, because nobody cancelled — the money moved on a ruling — so it is
+ * matched by its resolved dispute instead. Telling them apart used to mean
+ * reading the Actioned By column row by row. These sit directly above the
+ * table rather than in the stage sidebar, because they narrow the stage
+ * already chosen there instead of being stages of their own.
  */
 export function CancelledByTabs({
   value,
   onChange,
   counts,
 }: Readonly<CancelledByTabsProps>) {
-  // The two sides need not sum to the stage total — an order terminated with
-  // no attributed side (the admin refund path) is in neither — so say so
-  // rather than leave the arithmetic looking broken.
-  const attributed = counts.creator + counts.brand;
-  const unattributed = Math.max(0, counts.all - attributed);
+  // The three routes are disjoint but need not sum to the stage total: an
+  // order ended with no side and no resolved dispute — legacy rows written
+  // before the dispute ruling was mirrored onto the order — is in none of
+  // them, so say so rather than leave the arithmetic looking broken.
+  const accounted = counts.creator + counts.brand + counts.dispute;
+  const unattributed = Math.max(0, counts.all - accounted);
 
   return (
     <div className="flex flex-col gap-2">
@@ -100,8 +117,9 @@ export function CancelledByTabs({
 
       {unattributed > 0 ? (
         <p className="px-1 text-[11px] text-muted-foreground">
-          {unattributed} of these {counts.all} record no side — they were ended
-          without a brand or creator attribution, so they appear only under All.
+          {unattributed} of these {counts.all} match none of the three routes —
+          they were ended without an attributed side and without a resolved
+          dispute, so they appear only under All.
         </p>
       ) : null}
     </div>

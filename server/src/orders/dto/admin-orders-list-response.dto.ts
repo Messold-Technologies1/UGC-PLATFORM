@@ -79,10 +79,20 @@ export class AdminOrdersListResponseDto {
     description:
       'CANCELLED_CREDITED orders the creator ended by rejecting the brief ' +
       '(cancelledOnBehalfOf = CREATOR). Scoped to that one status, as the ' +
-      'badge for a sub-tab of the Cancelled (Credited) stage. Note the two ' +
-      'need not sum to the stage total: an order terminated with no ' +
-      'attributed side counts in neither.',
+      'badge for a sub-tab of the Cancelled (Credited) stage.',
     example: 8,
   })
   cancelledByCreatorCount!: number;
+
+  @ApiProperty({
+    description:
+      'CANCELLED_CREDITED orders an admin ended by resolving a dispute in ' +
+      "the brand's favour: no attributed side, and a dispute resolved " +
+      'RESOLVED_REFUNDED. Scoped to that one status, as the badge for a ' +
+      'sub-tab of the Cancelled (Credited) stage. The three are disjoint, ' +
+      'but need not sum to the stage total — an order ended with no side ' +
+      'and no resolved dispute counts in none of them.',
+    example: 3,
+  })
+  cancelledViaDisputeCount!: number;
 }

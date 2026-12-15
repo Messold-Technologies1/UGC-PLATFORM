@@ -512,12 +512,12 @@ export interface AdminOrdersQueryDto {
    */
   awaitingProductShipment?: boolean;
   /**
-   * Narrows a cancellation stage to the side the termination is attributed
-   * to: "BRAND" (the order was cancelled) or "CREATOR" (the brief was
-   * rejected). Only ever narrows a list already scoped to a cancellation
-   * status; orders with no attributed side match neither value.
+   * Narrows a cancellation stage to how the order ended: "BRAND" (the brand
+   * cancelled), "CREATOR" (the creator rejected the brief) or "DISPUTE" (an
+   * admin resolved a dispute in the brand's favour, which records no side).
+   * Only ever narrows a list already scoped to a cancellation status.
    */
-  cancelledBy?: "BRAND" | "CREATOR";
+  cancelledBy?: "BRAND" | "CREATOR" | "DISPUTE";
   /**
    * Free-text over the parties on the order and its id: creator display name,
    * brand name, agency name, the client brand on the brief, the agency
@@ -613,12 +613,14 @@ export interface AdminOrdersListResponseDto {
   /** Orders waiting on the brand to ship the physical product. */
   awaitingProductShipmentCount: number;
   /**
-   * CANCELLED_CREDITED orders by the side that ended them — the badges for
-   * that stage's sub-tabs. Scoped to that one status, and they need not sum
-   * to the stage total: an order with no attributed side counts in neither.
+   * CANCELLED_CREDITED orders by how they ended — the badges for that stage's
+   * sub-tabs. Scoped to that one status. The three are disjoint but need not
+   * sum to the stage total: an order ended with no side and no resolved
+   * dispute counts in none of them.
    */
   cancelledByBrandCount: number;
   cancelledByCreatorCount: number;
+  cancelledViaDisputeCount: number;
 }
 
 export interface AdminCreatorPayoutDetailsDto {

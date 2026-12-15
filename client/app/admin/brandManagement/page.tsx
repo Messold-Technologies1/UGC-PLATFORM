@@ -56,6 +56,33 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge variant="muted">{STATUS_LABELS[status] ?? status}</Badge>;
 }
 
+/**
+ * Acquisition source + medium captured at registration (from the gc_utm
+ * cookie). Empty for anyone who registered without a UTM tag (organic, or
+ * before tracking shipped).
+ */
+function SourceMedium({
+  source,
+  medium,
+}: {
+  source: string | null;
+  medium: string | null;
+}) {
+  if (!source && !medium) {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
+  return (
+    <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+      <span className="truncate">{source || "—"}</span>
+      {medium ? (
+        <Badge variant="muted" className="font-medium">
+          {medium}
+        </Badge>
+      ) : null}
+    </div>
+  );
+}
+
 const BRAND_MANAGEMENT_FIXTURE_TOTAL = 24;
 
 const BRAND_MANAGEMENT_FIXTURE_ITEMS: AdminBrandListItemDto[] = [
@@ -70,6 +97,8 @@ const BRAND_MANAGEMENT_FIXTURE_ITEMS: AdminBrandListItemDto[] = [
     categories: ["APPAREL_AND_FASHION"],
     logoUrl: null,
     status: "ACTIVE",
+    utmSource: "ig",
+    utmMedium: "paid",
     orderCount: 0,
     ongoingOrderCount: 0,
     wishlistCount: 0,
@@ -87,6 +116,8 @@ const BRAND_MANAGEMENT_FIXTURE_ITEMS: AdminBrandListItemDto[] = [
     categories: ["APPAREL_AND_FASHION"],
     logoUrl: null,
     status: "ACTIVE",
+    utmSource: "ig",
+    utmMedium: "paid",
     orderCount: 2,
     ongoingOrderCount: 0,
     wishlistCount: 1,
@@ -104,6 +135,8 @@ const BRAND_MANAGEMENT_FIXTURE_ITEMS: AdminBrandListItemDto[] = [
     categories: ["APPAREL_AND_FASHION"],
     logoUrl: null,
     status: "ACTIVE",
+    utmSource: "ig",
+    utmMedium: "paid",
     orderCount: 3,
     ongoingOrderCount: 1,
     wishlistCount: 2,
@@ -125,6 +158,8 @@ const AGENCY_MANAGEMENT_FIXTURE_ITEMS: AdminAgencyListItemDto[] = [
     contactPhone: "+91 98765 11111",
     logoUrl: null,
     status: "ACTIVE",
+    utmSource: "ig",
+    utmMedium: "paid",
     brandNames: ["Northstar Labs", "Peak Home", "Tailwind Coffee"],
     brandCount: 3,
     createdAt: "2026-03-01T09:00:00.000Z",
@@ -140,6 +175,8 @@ const AGENCY_MANAGEMENT_FIXTURE_ITEMS: AdminAgencyListItemDto[] = [
     contactPhone: "+91 98765 22222",
     logoUrl: null,
     status: "ACTIVE",
+    utmSource: "ig",
+    utmMedium: "paid",
     brandNames: ["GlowUp Skincare", "Blue Basin"],
     brandCount: 2,
     createdAt: "2026-02-12T09:00:00.000Z",
@@ -331,7 +368,7 @@ function BrandManagementContent({
                       </div>
                     </div>
 
-                    <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-4 w-full">
+                    <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2 md:gap-4 w-full">
                       <div className="flex flex-col">
                         <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-0.5">
                           Email
@@ -361,6 +398,15 @@ function BrandManagementContent({
                             {brand.contactPhone ?? "—"}
                           </span>
                         </div>
+                      </div>
+                      <div className="flex flex-col">
+                        <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-0.5">
+                          Source / medium
+                        </p>
+                        <SourceMedium
+                          source={brand.utmSource}
+                          medium={brand.utmMedium}
+                        />
                       </div>
                     </div>
 
@@ -599,7 +645,7 @@ function AgencyManagementContent({
                   </div>
                 </div>
 
-                <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-4 w-full">
+                <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2 md:gap-4 w-full">
                   <div className="flex flex-col">
                     <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-0.5">
                       Email
@@ -627,6 +673,15 @@ function AgencyManagementContent({
                         {agency.contactPhone ?? "—"}
                       </span>
                     </div>
+                  </div>
+                  <div className="flex flex-col">
+                    <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-0.5">
+                      Source / medium
+                    </p>
+                    <SourceMedium
+                      source={agency.utmSource}
+                      medium={agency.utmMedium}
+                    />
                   </div>
                 </div>
 

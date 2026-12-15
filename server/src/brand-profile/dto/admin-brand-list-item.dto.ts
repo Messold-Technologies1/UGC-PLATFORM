@@ -38,6 +38,20 @@ export class AdminBrandListItemDto {
   @ApiProperty({ example: 'ACTIVE' })
   status!: string;
 
+  @ApiPropertyOptional({
+    example: 'ig',
+    nullable: true,
+    description: 'utm_source captured at registration (acquisition source).',
+  })
+  utmSource!: string | null;
+
+  @ApiPropertyOptional({
+    example: 'paid',
+    nullable: true,
+    description: 'utm_medium captured at registration.',
+  })
+  utmMedium!: string | null;
+
   @ApiProperty({ example: 4, description: 'Total orders placed by this brand' })
   orderCount!: number;
 

@@ -694,6 +694,8 @@ export class BrandProfileService {
           ) ?? [],
         logoUrl: user.brandProfile?.logoUrl ?? null,
         status: user.status,
+        utmSource: user.brandProfile?.utmSource ?? null,
+        utmMedium: user.brandProfile?.utmMedium ?? null,
         orderCount: user.brandProfile?._count?.orders ?? 0,
         ongoingOrderCount: user.brandProfile?.id
           ? (ongoingByBrandId.get(user.brandProfile.id) ?? 0)

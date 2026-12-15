@@ -2070,6 +2070,13 @@ model SocialConnection {
   lastSyncedAt   DateTime?
   lastSyncStatus String?
   lastSyncError  String?
+  /// Meta's numeric `error.code` from the last failure (190 = token dead,
+  /// 4/17 = rate limited, 10/200 = permissions). Null for rows written before
+  /// the column existed, and for failures that never reached Graph.
+  lastSyncErrorCode    Int?
+  /// Meta's `error.error_subcode`, which distinguishes causes sharing a code
+  /// (190/460 is a password change; 190/463 is a plain expiry).
+  lastSyncErrorSubcode Int?
   connectedAt    DateTime  @default(now())
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -2086,6 +2093,8 @@ model SocialConnection {
   @@index([status])
   @@index([creatorProfileId])
   @@index([tokenExpiresAt])
+  /// Serves the admin "failures by cause" tally.
+  @@index([status, lastSyncErrorCode])
 }
 
 /// An account's *audience demographics* — one row per connection, overwritten

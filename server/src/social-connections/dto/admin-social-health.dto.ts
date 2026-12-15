@@ -190,6 +190,14 @@ export class AdminInstagramConnectionDto {
 
   @ApiPropertyOptional()
   lastSyncedAt?: string;
+  @ApiPropertyOptional({
+    description:
+      "Meta's numeric error.code from the last failure (190 = token dead, " +
+      '4/17 = rate limited). Absent on rows written before the column ' +
+      'existed, and on failures that never reached Graph.',
+  })
+  lastSyncErrorCode?: number;
+
   /**
    * When the connection row was last written — the closest proxy for "last
    * checked". A failure leaves `lastSyncedAt` on the previous success, so

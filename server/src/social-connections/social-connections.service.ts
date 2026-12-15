@@ -35,6 +35,16 @@ import {
 import { describeInstagramConnection } from './instagram-connection-reason.util';
 import { NotificationEventsService } from '../notifications/dispatch/notification-events.service';
 
+/** Meta's numeric error code, when the failure actually came back from Graph. */
+function graphCode(err: unknown): number | null {
+  return err instanceof InstagramApiError ? (err.code ?? null) : null;
+}
+
+/** Meta's error_subcode — 190/460 is a password change, 190/463 a plain expiry. */
+function graphSubcode(err: unknown): number | null {
+  return err instanceof InstagramApiError ? (err.subcode ?? null) : null;
+}
+
 /** Rolling window (days) each sync summarises for reach/views/profile-views. */
 const METRICS_WINDOW_DAYS = 30;
 /** A connection is re-synced only if its last sync is older than this. */
@@ -114,6 +124,8 @@ const ADMIN_CONNECTION_SELECT = {
       lastSyncedAt: true,
       lastSyncStatus: true,
       lastSyncError: true,
+      lastSyncErrorCode: true,
+      lastSyncErrorSubcode: true,
       // Last time anything was WRITTEN to this row, which is the closest
       // thing we have to "last attempted": a failed sync updates the row but
       // deliberately leaves lastSyncedAt pointing at the last success. Without
@@ -144,10 +156,13 @@ function toAdminConnectionRow(
     reason: describeInstagramConnection({
       status: conn?.status ?? null,
       lastSyncError: conn?.lastSyncError,
+      lastSyncErrorCode: conn?.lastSyncErrorCode,
+      lastSyncErrorSubcode: conn?.lastSyncErrorSubcode,
       tokenExpiresAt: conn?.tokenExpiresAt,
       now,
     }),
     lastSyncError: conn?.lastSyncError ?? undefined,
+    lastSyncErrorCode: conn?.lastSyncErrorCode ?? undefined,
     lastSyncStatus: conn?.lastSyncStatus ?? undefined,
     connectedAt: conn?.connectedAt?.toISOString(),
     tokenExpiresAt: conn?.tokenExpiresAt?.toISOString(),
@@ -332,6 +347,8 @@ export class SocialConnectionsService {
             followersCount: account.followersCount,
             mediaCount: account.mediaCount,
             lastSyncError: null,
+            lastSyncErrorCode: null,
+            lastSyncErrorSubcode: null,
             connectedAt: new Date(),
           },
           select: { id: true },
@@ -572,6 +589,8 @@ export class SocialConnectionsService {
           lastSyncedAt: new Date(),
           lastSyncStatus: 'ok',
           lastSyncError: null,
+          lastSyncErrorCode: null,
+          lastSyncErrorSubcode: null,
         },
       });
 
@@ -672,6 +691,8 @@ export class SocialConnectionsService {
         data: {
           lastSyncStatus: 'rate_limited',
           lastSyncError: err.message.slice(0, 500),
+          lastSyncErrorCode: err.code ?? null,
+          lastSyncErrorSubcode: err.subcode ?? null,
         },
       })
       .catch((e) =>
@@ -698,6 +719,11 @@ export class SocialConnectionsService {
           : SocialConnectionStatus.ERROR,
         lastSyncStatus: 'error',
         lastSyncError: message.slice(0, 500),
+        // Meta's own numbers, so classifying this later does not depend on
+        // the wording of `message`. Null when the failure never reached
+        // Graph — a network fault has no Graph code.
+        lastSyncErrorCode: graphCode(err),
+        lastSyncErrorSubcode: graphSubcode(err),
       },
     });
     if (authError) {
@@ -787,6 +813,11 @@ export class SocialConnectionsService {
           status: SocialConnectionStatus.EXPIRED,
           lastSyncStatus: 'error',
           lastSyncError: message.slice(0, 500),
+          // Handed a message, not the error object, so there is no code to
+          // store. Cleared rather than left stale from an earlier failure,
+          // which would describe a different cause.
+          lastSyncErrorCode: null,
+          lastSyncErrorSubcode: null,
         },
       })
       .catch((err) =>

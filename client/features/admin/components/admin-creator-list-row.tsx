@@ -473,6 +473,23 @@ export function AdminCreatorListRow({
                 </div>
               </div>
               <StatusBadges creator={creator} />
+              {creator.utmSource || creator.utmMedium || creator.utmCampaign ? (
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs">
+                  <span className="text-muted-foreground">Source:</span>
+                  <span className="font-medium">
+                    {creator.utmSource ?? "—"}
+                    {creator.utmMedium ? ` · ${creator.utmMedium}` : ""}
+                  </span>
+                  {creator.utmCampaign ? (
+                    <span
+                      className="truncate text-muted-foreground"
+                      title={creator.utmCampaign}
+                    >
+                      · {creator.utmCampaign}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
               <MissingRequirements missing={creator.missingRequirements} />
               {creator.rejectionReason ? (
                 <p className="line-clamp-2 text-sm text-muted-foreground">
@@ -520,32 +537,6 @@ export function AdminCreatorListRow({
             <RowMetric label={dateColumn.label}>
               <span>{dateColumn.value}</span>
             </RowMetric>
-
-            {isSelfCompletedSegment ||
-            creator.utmSource ||
-            creator.utmMedium ||
-            creator.utmCampaign ? (
-              <RowMetric label="Source" className="min-w-[150px]">
-                {creator.utmSource || creator.utmMedium ? (
-                  <div className="flex min-w-0 flex-col">
-                    <span className="truncate font-medium">
-                      {creator.utmSource ?? "—"}
-                      {creator.utmMedium ? ` · ${creator.utmMedium}` : ""}
-                    </span>
-                    {creator.utmCampaign ? (
-                      <span
-                        className="truncate text-[11px] text-muted-foreground"
-                        title={creator.utmCampaign}
-                      >
-                        {creator.utmCampaign}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : (
-                  <span className="text-muted-foreground">—</span>
-                )}
-              </RowMetric>
-            ) : null}
 
             {isAwaitingReviewSegment ? (
               <RowMetric label="Review sent by" className="min-w-[130px]">

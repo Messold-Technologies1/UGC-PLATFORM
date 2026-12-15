@@ -1,5 +1,8 @@
 import { SocialConnectionStatus } from '@prisma/client';
-import { describeInstagramConnection } from './instagram-connection-reason.util';
+import {
+  describeInstagramConnection,
+  type InstagramConnectionFacts,
+} from './instagram-connection-reason.util';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -48,7 +51,49 @@ describe('describeInstagramConnection', () => {
     });
 
     expect(reason.code).toBe('token_lapsed');
-    expect(reason.detail).toMatch(/cron/i);
+    // Still has to say the renewal is what failed — this one is our fault,
+    // not the creator's, and the copy must not quietly blame them. It just
+    // says so without the word "cron", which means nothing to a reader.
+    expect(reason.detail).toMatch(/renew/i);
+  });
+
+  it('keeps every explanation short enough to read at a glance', () => {
+    // These render as a paragraph under a badge in the admin table. The
+    // originals ran to five or six lines of operational detail and nobody
+    // read them; the raw Graph message and the last-attempted time are shown
+    // separately, so the explanation does not need to carry either.
+    const cases: InstagramConnectionFacts[] = [
+      { status: null },
+      { status: SocialConnectionStatus.ACTIVE },
+      { status: SocialConnectionStatus.REVOKED },
+      { status: SocialConnectionStatus.ERROR, lastSyncError: 'fetch failed' },
+      {
+        status: SocialConnectionStatus.ERROR,
+        lastSyncError: 'account type is not business or creator',
+      },
+      {
+        status: SocialConnectionStatus.ERROR,
+        lastSyncError: 'rate limit reached',
+      },
+      { status: SocialConnectionStatus.ERROR, lastSyncError: 'something odd' },
+      {
+        status: SocialConnectionStatus.EXPIRED,
+        lastSyncError: 'the user changed their password',
+      },
+      {
+        status: SocialConnectionStatus.EXPIRED,
+        lastSyncError: 'OAuthException validating access token',
+      },
+      { status: SocialConnectionStatus.EXPIRED, lastSyncError: '' },
+    ];
+
+    for (const facts of cases) {
+      const { detail } = describeInstagramConnection(facts);
+      expect(detail.length).toBeLessThanOrEqual(220);
+      // The raw message has its own disclosure in the UI; repeating it here
+      // is what made these unreadable.
+      expect(detail).not.toMatch(/Graph said:|Reported:/);
+    }
   });
 
   it('separates a missing row from a dead token', () => {

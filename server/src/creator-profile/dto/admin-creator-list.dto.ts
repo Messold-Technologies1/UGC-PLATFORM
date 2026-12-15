@@ -155,6 +155,29 @@ export class AdminCreatorListItemDto {
   @ApiProperty({ example: false })
   isListed!: boolean;
 
+  @ApiPropertyOptional({
+    example: 'notification',
+    nullable: true,
+    description:
+      'utm_source captured when the profile was completed (last-touch): ' +
+      '"notification" if a reminder drove it, else the acquisition source (e.g. "ig").',
+  })
+  utmSource!: string | null;
+
+  @ApiPropertyOptional({
+    example: 'email',
+    nullable: true,
+    description: 'utm_medium at completion (email/whatsapp/push, or e.g. "paid").',
+  })
+  utmMedium!: string | null;
+
+  @ApiPropertyOptional({
+    example: 'creator-profile-resubmit-reminder',
+    nullable: true,
+    description: 'utm_campaign at completion (the reminder event, or an ad campaign).',
+  })
+  utmCampaign!: string | null;
+
   @ApiProperty({ example: false })
   isFeatured!: boolean;
 

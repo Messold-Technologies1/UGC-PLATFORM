@@ -521,6 +521,32 @@ export function AdminCreatorListRow({
               <span>{dateColumn.value}</span>
             </RowMetric>
 
+            {isSelfCompletedSegment ||
+            creator.utmSource ||
+            creator.utmMedium ||
+            creator.utmCampaign ? (
+              <RowMetric label="Source" className="min-w-[150px]">
+                {creator.utmSource || creator.utmMedium ? (
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate font-medium">
+                      {creator.utmSource ?? "—"}
+                      {creator.utmMedium ? ` · ${creator.utmMedium}` : ""}
+                    </span>
+                    {creator.utmCampaign ? (
+                      <span
+                        className="truncate text-[11px] text-muted-foreground"
+                        title={creator.utmCampaign}
+                      >
+                        {creator.utmCampaign}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </RowMetric>
+            ) : null}
+
             {isAwaitingReviewSegment ? (
               <RowMetric label="Review sent by" className="min-w-[130px]">
                 <span className="truncate" title={creator.reviewSentByName ?? undefined}>

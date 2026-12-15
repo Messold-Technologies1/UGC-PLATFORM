@@ -273,6 +273,10 @@ export interface AdminCreatorListItemDto extends PendingCreatorApprovalListItemD
   profileImageUrl?: string | null;
   completeProfile: boolean;
   isListed: boolean;
+  /** Last-touch attribution captured when the profile was completed (go-live). */
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
   isFeatured: boolean;
   firstOrderFreeEnabled: boolean;
   featureRank?: number | null;

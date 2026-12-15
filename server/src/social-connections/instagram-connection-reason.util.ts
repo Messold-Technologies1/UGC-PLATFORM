@@ -45,9 +45,7 @@ export interface InstagramConnectionFacts {
 }
 
 const RECONNECT_HINT =
-  'Only the creator can fix this, by reconnecting Instagram from ' +
-  'their profile settings — no server-side refresh can revive an ' +
-  'invalidated token.';
+  'The creator needs to reconnect Instagram in their profile settings.';
 
 /**
  * Meta does not give us the numeric error code on the stored row: the client
@@ -110,10 +108,7 @@ export function describeInstagramConnection(
     return reason(
       'never_connected',
       'Never connected',
-      'This creator has no Instagram connection on file. If they had one ' +
-        'before, disconnecting deletes the row outright, so a deleted ' +
-        'connection is indistinguishable from one that never existed — ' +
-        'portfolio videos with an Instagram source are the only trace left.',
+      'This creator has never connected Instagram, or disconnected it.',
       true,
       'critical',
     );
@@ -123,8 +118,7 @@ export function describeInstagramConnection(
     return reason(
       'revoked_by_creator',
       'Access revoked',
-      'The creator removed this app from their Instagram or Facebook ' +
-        `account. ${RECONNECT_HINT}`,
+      `GoCollab was removed from this Instagram account. ${RECONNECT_HINT}`,
       true,
       'critical',
     );
@@ -134,10 +128,9 @@ export function describeInstagramConnection(
     if (lapsed) {
       return reason(
         'token_lapsed',
-        'Token past expiry',
-        'The stored token is past its 60-day expiry but the connection is ' +
-          'still marked active, which means no sync has run since it ' +
-          'lapsed. Check that the daily token-refresh cron is running.',
+        'Login expired',
+        'The saved login passed its 60-day limit and was not renewed in ' +
+          'time. The nightly renewal may not be running.',
         true,
         'critical',
       );
@@ -145,7 +138,7 @@ export function describeInstagramConnection(
     return reason(
       'healthy',
       'Connected',
-      'Token is valid and syncing normally.',
+      'Connected and syncing normally.',
       false,
       'ok',
     );
@@ -156,12 +149,10 @@ export function describeInstagramConnection(
       return reason(
         'account_type_unsupported',
         'Switched to a personal account',
-        'Instagram only reports insights for Business and Creator accounts, ' +
-          'and this one is now personal. The connection is live and the ' +
-          'token is valid, but every sync will keep failing until the ' +
-          'creator switches the account back to Business or Creator in the ' +
-          'Instagram app. Retrying cannot fix it, and reconnecting will not ' +
-          'either while the account type is personal.',
+        'This is now a personal Instagram account, and Instagram only ' +
+          'shares insights for Business or Creator accounts. The creator ' +
+          'needs to switch it back in the Instagram app — reconnecting ' +
+          'will not help until they do.',
         false,
         'critical',
       );
@@ -170,14 +161,9 @@ export function describeInstagramConnection(
       return reason(
         'network_unreachable',
         'Cannot reach Instagram',
-        'The sync could not open a connection to Instagram, so no answer ' +
-          'came back. This is on our side, not the creator or their token — ' +
-          'most often our own nightly batch running more requests at once ' +
-          'than the connection pool can carry, which clears on the next ' +
-          'attempt. Treat it as a server fault only if it keeps happening ' +
-          'once the connection has actually been retried (check when it was ' +
-          'last attempted, not when it last succeeded). The token is still ' +
-          `refreshed meanwhile, so nothing is lost. Reported: ${error}`,
+        'We could not reach Instagram on the last try. Nothing is wrong ' +
+          'with this creator or their account — the problem is on our ' +
+          'side and usually clears on its own.',
         false,
         'warning',
       );
@@ -186,9 +172,8 @@ export function describeInstagramConnection(
       return reason(
         'rate_limited',
         'Rate limited',
-        'Instagram throttled our requests. The token is fine and the sync ' +
-          'retries automatically — no action needed unless it persists for ' +
-          'more than a day.',
+        'Instagram is limiting how often we can ask for data. This ' +
+          'retries on its own.',
         false,
         'warning',
       );
@@ -196,10 +181,8 @@ export function describeInstagramConnection(
     return reason(
       'sync_failing',
       'Sync failing',
-      'Repeated sync failures that are not token problems. The connection ' +
-        'is still live and is retried on every sync pass; the token is also ' +
-        'still refreshed, so this does not become a dead connection. ' +
-        `Graph said: ${error || 'no error recorded'}`,
+      'The last few syncs did not go through. The account is still ' +
+        'connected and will be tried again.',
       false,
       'warning',
     );
@@ -210,9 +193,8 @@ export function describeInstagramConnection(
     return reason(
       'password_changed',
       'Password changed',
-      'Instagram invalidated the token because the creator changed their ' +
-        'Instagram or Facebook password, or Meta reset the session for ' +
-        `security. This can happen days after connecting. ${RECONNECT_HINT}`,
+      'Their Instagram or Facebook password was changed, which signs us ' +
+        `out. ${RECONNECT_HINT}`,
       true,
       'critical',
     );
@@ -222,8 +204,7 @@ export function describeInstagramConnection(
     return reason(
       'permissions_removed',
       'Permissions withdrawn',
-      'The creator removed a permission this app needs, so Instagram will ' +
-        `no longer answer for their account. ${RECONNECT_HINT}`,
+      `A permission we need was turned off. ${RECONNECT_HINT}`,
       true,
       'critical',
     );
@@ -232,11 +213,9 @@ export function describeInstagramConnection(
   if (lapsed && !TOKEN_INVALID.test(error)) {
     return reason(
       'token_lapsed',
-      'Token expired at 60 days',
-      'The long-lived token reached its 60-day expiry without being ' +
-        'refreshed. This one IS preventable: the daily refresh cron rotates ' +
-        'tokens 7 days before expiry, so a token reaching this state means ' +
-        `the cron did not run or could not reach Instagram. ${RECONNECT_HINT}`,
+      'Login expired',
+      'The saved login reached its 60-day limit before it was renewed. ' +
+        `The nightly renewal did not reach Instagram in time. ${RECONNECT_HINT}`,
       true,
       'critical',
     );
@@ -245,9 +224,8 @@ export function describeInstagramConnection(
   if (TOKEN_INVALID.test(error)) {
     return reason(
       'token_invalidated',
-      'Token invalidated',
-      `Instagram rejected the stored token. ${RECONNECT_HINT} ` +
-        `Graph said: ${error}`,
+      'Instagram signed us out',
+      `Instagram no longer accepts our saved login. ${RECONNECT_HINT}`,
       true,
       'critical',
     );
@@ -256,9 +234,7 @@ export function describeInstagramConnection(
   return reason(
     'unknown',
     'Disconnected',
-    'The connection is marked expired but the stored error does not match ' +
-      `a known cause. ${RECONNECT_HINT} ` +
-      `Graph said: ${error || 'no error recorded'}`,
+    `Instagram disconnected this account. ${RECONNECT_HINT}`,
     true,
     'critical',
   );

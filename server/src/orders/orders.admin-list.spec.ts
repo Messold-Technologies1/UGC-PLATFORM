@@ -351,4 +351,65 @@ describe('OrdersService.listOrdersForAdmin', () => {
       expect.objectContaining({ where: { agencyId: 'agency-1' } }),
     );
   });
+
+  it('narrows a cancellation stage by the side it is attributed to', async () => {
+    const { service, count, findMany } = makeService();
+
+    await service.listOrdersForAdmin({
+      statuses: ['CANCELLED_CREDITED'] as never,
+      cancelledBy: 'CREATOR',
+      page: 1,
+      limit: 20,
+    });
+
+    // cancelledBy narrows the tab's own clause rather than replacing it, so
+    // the status filter has to survive alongside it.
+    const listWhere = {
+      status: { in: ['CANCELLED_CREDITED'] },
+      cancelledOnBehalfOf: 'CREATOR',
+    };
+    expect(count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: listWhere }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: listWhere }),
+    );
+  });
+
+  it('counts each cancelling side within CANCELLED_CREDITED only', async () => {
+    const { service, count } = makeService();
+
+    await service.listOrdersForAdmin({ page: 1, limit: 20 });
+
+    // The two badges sit under the Cancelled (Credited) stage, so counting
+    // any other cancellation status would report totals its rows never match.
+    for (const side of ['BRAND', 'CREATOR']) {
+      expect(count).toHaveBeenCalledWith({
+        where: {
+          status: 'CANCELLED_CREDITED',
+          cancelledOnBehalfOf: side,
+        },
+      });
+    }
+  });
+
+  it('keeps the side counts independent of the active tab', async () => {
+    const { service, count } = makeService();
+
+    // Asking for one side must not narrow the other side's badge, or the tab
+    // an admin is not on would read 0 the moment they switched to this one.
+    await service.listOrdersForAdmin({
+      statuses: ['CANCELLED_CREDITED'] as never,
+      cancelledBy: 'BRAND',
+      page: 1,
+      limit: 20,
+    });
+
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        status: 'CANCELLED_CREDITED',
+        cancelledOnBehalfOf: 'CREATOR',
+      },
+    });
+  });
 });

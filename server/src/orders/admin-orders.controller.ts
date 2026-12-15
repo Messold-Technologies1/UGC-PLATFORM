@@ -70,6 +70,7 @@ export class AdminOrdersController {
       inGracePeriod: query.inGracePeriod,
       overdue: query.overdue,
       awaitingProductShipment: query.awaitingProductShipment,
+      cancelledBy: query.cancelledBy,
       search: query.search,
     });
   }

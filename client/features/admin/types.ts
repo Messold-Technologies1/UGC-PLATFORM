@@ -512,6 +512,13 @@ export interface AdminOrdersQueryDto {
    */
   awaitingProductShipment?: boolean;
   /**
+   * Narrows a cancellation stage to the side the termination is attributed
+   * to: "BRAND" (the order was cancelled) or "CREATOR" (the brief was
+   * rejected). Only ever narrows a list already scoped to a cancellation
+   * status; orders with no attributed side match neither value.
+   */
+  cancelledBy?: "BRAND" | "CREATOR";
+  /**
    * Free-text over the parties on the order and its id: creator display name,
    * brand name, agency name, the client brand on the brief, the agency
    * credited with placing it, or an order id (whole uuid or the leading
@@ -605,6 +612,13 @@ export interface AdminOrdersListResponseDto {
   overdueCount: number;
   /** Orders waiting on the brand to ship the physical product. */
   awaitingProductShipmentCount: number;
+  /**
+   * CANCELLED_CREDITED orders by the side that ended them — the badges for
+   * that stage's sub-tabs. Scoped to that one status, and they need not sum
+   * to the stage total: an order with no attributed side counts in neither.
+   */
+  cancelledByBrandCount: number;
+  cancelledByCreatorCount: number;
 }
 
 export interface AdminCreatorPayoutDetailsDto {

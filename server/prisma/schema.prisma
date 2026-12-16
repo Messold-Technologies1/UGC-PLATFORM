@@ -38,6 +38,21 @@ enum EmailSuppressionReason {
   COMPLAINT
 }
 
+/// The fixed options the brand picks from when cancelling an order before the
+/// creator accepts. Deliberately a short list: a dropdown nobody reads to the
+/// bottom collects worse data than free text.
+///
+/// The stored label for each is in order-cancellation-reasons.ts, not here, so
+/// the wording can be changed without a migration.
+enum OrderCancellationReason {
+  PLACED_BY_MISTAKE
+  CAMPAIGN_POSTPONED
+  CREATOR_SLOW_TO_ACCEPT
+  CREATOR_NOT_THE_RIGHT_FIT
+  WRONG_ADD_ONS
+  OTHER
+}
+
 enum ApprovalStatus {
   PENDING
   APPROVED
@@ -790,6 +805,16 @@ model Order {
   /// cancels the order before the creator accepts. Both paths set status =
   /// REJECTED; the note is shown to both parties and included in their emails.
   cancellationReason  String?
+  /// The option the brand picked from the cancel dialog, kept beside the
+  /// human sentence in cancellationReason rather than replacing it. The
+  /// sentence is what people read (emails, admin, the credit note); this is
+  /// what can be counted — "how many orders does this creator lose to
+  /// CREATOR_SLOW_TO_ACCEPT" is a question only a code can answer.
+  ///
+  /// Null on every order cancelled before this existed, and on every path
+  /// that is not the brand's own cancel dialog: creator rejections, admin
+  /// actions on either side, and the refund path.
+  cancellationReasonCode OrderCancellationReason?
   cancelledAt         DateTime?
   /// The user who ended the order early — the brand user, the creator user, or
   /// (when support acts on their behalf) the admin user. Resolve their role to

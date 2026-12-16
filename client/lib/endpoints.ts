@@ -114,6 +114,7 @@ export const ENDPOINTS = {
     REJECT_BRIEF: (id: string) =>
       `/api/orders/${encodeURIComponent(id)}/brief/reject`,
     CANCEL: (id: string) => `/api/orders/${encodeURIComponent(id)}/cancel`,
+    CANCELLATION_REASONS: `/api/orders/cancellation-reasons`,
     PRODUCT_SHIPMENT: (id: string) =>
       `/api/orders/${encodeURIComponent(id)}/product-shipment`,
     PRODUCT_RECEIVED: (id: string) =>

@@ -14,8 +14,13 @@ import {
   OrderDisputeStatus,
   OrderDisputeOpenedBy,
   OrderAcceptedBy,
+  OrderCancellationReason,
 } from '@prisma/client';
 import type { CreatorAddOn } from '@prisma/client';
+import {
+  buildCancellationReasonText,
+  cancellationReasonRequiresNote,
+} from './order-cancellation-reasons';
 import type { AdminOrdersListResponseDto } from './dto/admin-orders-list-response.dto';
 import type { AdminAttributionSummaryDto } from './dto/admin-attribution-summary.dto';
 import type { AdminOrderListItemDto } from './dto/admin-order-list-item.dto';
@@ -2877,16 +2882,28 @@ export class OrdersService {
    * REJECTED (refund handled by an admin afterwards), records the reason, and
    * emails both parties with the note.
    */
+  /**
+   * The brand ends the order before the creator has accepted the brief.
+   *
+   * The reason arrives as one of a fixed set of options plus an optional note,
+   * and both are kept: the code in `cancellationReasonCode` for counting, the
+   * sentence in `cancellationReason` for the creator's email, the admin view
+   * and the store-credit description. Resolving the sentence here rather than
+   * trusting one sent by the client is what stops the stored text drifting
+   * from the option the brand actually picked.
+   */
   async cancelOrderByBrand(params: {
     actorUserId: string;
     brandProfileId?: string | null;
     orderId: string;
-    note: string;
+    reasonCode: OrderCancellationReason;
+    note?: string | null;
   }): Promise<void> {
-    const note = params.note?.trim();
-    if (!note) {
+    const note = params.note?.trim() ?? '';
+    if (cancellationReasonRequiresNote(params.reasonCode) && !note) {
       throw new BadRequestException('A cancellation note is required');
     }
+    const reasonText = buildCancellationReasonText(params.reasonCode, note);
 
     const actor = await this.resolveBrandActor({
       actorUserId: params.actorUserId,
@@ -2898,7 +2915,8 @@ export class OrdersService {
       onBehalfOf: 'BRAND',
       actorUserId: params.actorUserId,
       bySupport: false,
-      note,
+      note: reasonText,
+      reasonCode: params.reasonCode,
       allowedStatuses: ['BRIEF_SUBMISSION_PENDING', 'BRIEF_SUBMITTED'],
       notAllowedMessage:
         'Order can only be cancelled before the creator accepts the brief',
@@ -3021,6 +3039,12 @@ export class OrdersService {
     actorUserId: string;
     bySupport: boolean;
     note: string;
+    /**
+     * Only the brand's own cancel dialog has one. Every other caller — creator
+     * rejections, admin actions on either side — leaves it null, which is the
+     * honest answer: they did not pick from this list.
+     */
+    reasonCode?: OrderCancellationReason;
     allowedStatuses: string[];
     notAllowedMessage: string;
     requireCreatorId?: string;
@@ -3088,6 +3112,7 @@ export class OrdersService {
           data: {
             status: shouldCredit ? 'CANCELLED_CREDITED' : 'REJECTED',
             cancellationReason: params.note,
+            cancellationReasonCode: params.reasonCode ?? null,
             cancelledAt: now,
             cancelledByUserId: params.actorUserId,
             cancelledOnBehalfOf: params.onBehalfOf,

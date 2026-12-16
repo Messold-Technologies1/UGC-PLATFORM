@@ -392,6 +392,18 @@ export class StorageService {
     return key.startsWith(`brand-pronunciation-temp/${userId}/`);
   }
 
+  /**
+   * A pronunciation key already in its permanent home, under a brand profile
+   * or under a brief.
+   *
+   * The temp prefix is `brand-pronunciation-temp/`, which does not start with
+   * `brand-pronunciation/` — the character after "pronunciation" is a hyphen,
+   * not a slash — so a temp key never passes this.
+   */
+  isPermanentBrandPronunciationAudioKey(key: string): boolean {
+    return key.startsWith('brand-pronunciation/');
+  }
+
   isOrderChatVoiceKeyForUser(
     orderId: string,
     userId: string,

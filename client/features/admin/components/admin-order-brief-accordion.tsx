@@ -9,7 +9,6 @@ import {
   Link2,
   Loader2,
   MapPin,
-  Volume2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,6 +16,7 @@ import { useGetOrderBriefQuery } from "@/features/orders/hooks/use-get-order-bri
 import type { OrderBriefPayload } from "@/features/orders/api/get-order-brief";
 import { formatBriefScript } from "@/features/briefs/lib/format-brief-script";
 import { getBriefOfferLabels } from "@/features/briefs/lib/brief-offer-labels";
+import { BriefPronunciationAudio } from "@/features/briefs/components/brief-pronunciation-audio";
 import {
   formatContentType,
   formatDuration,
@@ -90,17 +90,10 @@ function BriefDetails({
             </div>
           ) : null}
           {brief.brandPronunciationAudio?.url ? (
-            <div className="space-y-2 sm:col-span-2 lg:col-span-3">
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                <Volume2 className="h-3 w-3" />
-                Brand pronunciation audio
-              </p>
-              <audio
-                controls
-                src={brief.brandPronunciationAudio.url}
-                className="h-10 w-full max-w-md"
-              />
-            </div>
+            <BriefPronunciationAudio
+              url={brief.brandPronunciationAudio.url}
+              className="sm:col-span-2 lg:col-span-3"
+            />
           ) : null}
         </div>
       </section>

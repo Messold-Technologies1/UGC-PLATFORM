@@ -128,6 +128,60 @@ describe('StorageService', () => {
     expect(sendMock).toHaveBeenCalledTimes(2);
   });
 
+  it('presigns brief pronunciation audio to a TEMP key, which is why it must be finalized', () => {
+    // The brief form presigns through the brand-profile endpoint, which passes
+    // no brandProfileId — so the browser always uploads to a temp prefix. A
+    // brief that stores this key as-is ends up serving a 403 once the object
+    // goes, which is exactly what happened before it was finalized.
+    const storage = new StorageService(config as any);
+    const key = storage.buildObjectKey({
+      kind: 'brand_pronunciation_audio',
+      userId: 'u1',
+      contentType: 'audio/webm',
+    });
+    expect(key.startsWith('brand-pronunciation-temp/u1/')).toBe(true);
+    expect(key.endsWith('.webm')).toBe(true);
+  });
+
+  it('finalizes a brief pronunciation audio key under the brief, not a brand', async () => {
+    // Keyed on the brief because an agency-placed brief has no brandId at all,
+    // and kept under the same brand-pronunciation/ prefix as profile audio so
+    // one serving rule covers both.
+    sendMock.mockClear();
+    const storage = new StorageService(config as any);
+    const finalKey = await storage.finalizeBriefPronunciationAudioKey({
+      tempKey: 'brand-pronunciation-temp/u1/a.webm',
+      briefId: 'b1',
+    });
+    expect(finalKey).toBe('brand-pronunciation/brief/b1/a.webm');
+    // Copy, then delete the temp object.
+    expect(sendMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not copy a brief pronunciation audio key that is already final', async () => {
+    sendMock.mockClear();
+    const storage = new StorageService(config as any);
+    const finalKey = await storage.finalizeBriefPronunciationAudioKey({
+      tempKey: 'brand-pronunciation/brief/b1/a.webm',
+      briefId: 'b1',
+    });
+    expect(finalKey).toBe('brand-pronunciation/brief/b1/a.webm');
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('copies a parent brief pronunciation audio to a fork without deleting it', async () => {
+    // A fork that shared the parent's object would lose its audio the moment
+    // the parent replaced it, so it gets its own copy — and the parent's stays.
+    sendMock.mockClear();
+    const storage = new StorageService(config as any);
+    const forkKey = await storage.copyBriefPronunciationAudioToBrief({
+      sourceKey: 'brand-pronunciation/brief/b1/a.webm',
+      briefId: 'b2',
+    });
+    expect(forkKey).toBe('brand-pronunciation/brief/b2/a.webm');
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
   it('buildObjectKey creates an order chat voice message key', () => {
     const storage = new StorageService(config as any);
     const key = storage.buildObjectKey({

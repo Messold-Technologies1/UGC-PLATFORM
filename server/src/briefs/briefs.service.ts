@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -115,6 +116,8 @@ function mapBriefRow(b: {
 
 @Injectable()
 export class BriefsService {
+  private readonly logger = new Logger(BriefsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -187,6 +190,117 @@ export class BriefsService {
   ): void {
     if (!this.storage.isTempBriefProductImageKeyForUser(brandUserId, key)) {
       throw new BadRequestException('Invalid productImageKey');
+    }
+  }
+
+  /**
+   * The pronunciation audio the brief form just uploaded, if this request
+   * carries one that still needs promoting out of the temp prefix.
+   *
+   * The form presigns through the brand-profile endpoint, which hands back a
+   * `brand-pronunciation-temp/{userId}/...` key. Anything else is either a key
+   * already finalized on a previous save (echoed back unchanged by the client)
+   * or not this user's to claim, and is left alone.
+   */
+  private pendingPronunciationAudioKey(
+    actorUserId: string,
+    key: string | null | undefined,
+  ): string | null {
+    const trimmed = key?.trim();
+    if (!trimmed) return null;
+    return this.storage.isTempBrandPronunciationAudioKeyForUser(
+      actorUserId,
+      trimmed,
+    )
+      ? trimmed
+      : null;
+  }
+
+  /**
+   * Copy a brief's pronunciation audio to its permanent home and point the row
+   * at it.
+   *
+   * Without this the brief kept the temp key the browser uploaded to, and the
+   * stored CDN URL 403s once that object goes — a dead `<audio>` element on
+   * the brand, creator and admin views of the brief. The product image has
+   * always been promoted this way; the audio was the one asset that was not.
+   *
+   * Best-effort on purpose: a brief that is otherwise saved should not fail
+   * because S3 would not copy one optional file. The row then keeps the temp
+   * URL it would have had anyway.
+   */
+  /**
+   * A fork starts out pointing at whatever audio key it inherited. Replace it
+   * with the fork's own object: the freshly uploaded temp one when this
+   * revision recorded new audio, otherwise a copy of the parent's.
+   *
+   * Best-effort, like the finalize it sits beside — a revision that is already
+   * saved should not fail over one optional file.
+   */
+  private async giveForkItsOwnPronunciationAudio(params: {
+    forkId: string;
+    forkAudioKey: string | null;
+    finalizeAudioKey: string | null;
+  }): Promise<void> {
+    if (params.finalizeAudioKey) {
+      await this.finalizeBriefPronunciationAudio({
+        briefId: params.forkId,
+        tempKey: params.finalizeAudioKey,
+      });
+      return;
+    }
+    if (!params.forkAudioKey) return;
+
+    try {
+      const copiedKey = await this.storage.copyBriefPronunciationAudioToBrief({
+        sourceKey: params.forkAudioKey,
+        briefId: params.forkId,
+      });
+      if (copiedKey === params.forkAudioKey) return;
+
+      await this.prisma.brief.update({
+        where: { id: params.forkId },
+        data: {
+          brandPronunciationAudioKey: copiedKey,
+          brandPronunciationAudioUrl: this.storage.buildCdnUrl(copiedKey),
+        },
+      });
+    } catch (error) {
+      this.logger.error(
+        `brief ${params.forkId}: could not copy pronunciation audio ${params.forkAudioKey}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+    }
+  }
+
+  private async finalizeBriefPronunciationAudio(params: {
+    briefId: string;
+    tempKey: string;
+    previousKey?: string | null;
+  }): Promise<void> {
+    try {
+      const finalKey = await this.storage.finalizeBriefPronunciationAudioKey({
+        tempKey: params.tempKey,
+        briefId: params.briefId,
+        deleteTemp: true,
+      });
+
+      await this.prisma.brief.update({
+        where: { id: params.briefId },
+        data: {
+          brandPronunciationAudioKey: finalKey,
+          brandPronunciationAudioUrl: this.storage.buildCdnUrl(finalKey),
+        },
+      });
+
+      if (params.previousKey && params.previousKey !== finalKey) {
+        await this.storage.deleteObjectIfExists(params.previousKey);
+      }
+    } catch (error) {
+      this.logger.error(
+        `brief ${params.briefId}: could not finalize pronunciation audio ${params.tempKey}`,
+        error instanceof Error ? error.stack : undefined,
+      );
     }
   }
 
@@ -378,6 +492,17 @@ export class BriefsService {
       });
     }
 
+    const pendingAudioKey = this.pendingPronunciationAudioKey(
+      params.actorUserId,
+      params.dto.brandPronunciationAudioKey,
+    );
+    if (pendingAudioKey) {
+      await this.finalizeBriefPronunciationAudio({
+        briefId: created.id,
+        tempKey: pendingAudioKey,
+      });
+    }
+
     return { id: created.id };
   }
 
@@ -442,7 +567,7 @@ export class BriefsService {
     }
     await this.assertBriefNotAcceptedAnywhere(existing.id);
 
-    const { data, finalizeImageKey, clearsProductImage } =
+    const { data, finalizeImageKey, finalizeAudioKey, clearsProductImage } =
       await this.resolveBriefEdit({
         actorUserId: params.actorUserId,
         ctx,
@@ -476,6 +601,14 @@ export class BriefsService {
       if (existing.productImageKey && existing.productImageKey !== finalKey) {
         await this.storage.deleteObjectIfExists(existing.productImageKey);
       }
+    }
+
+    if (finalizeAudioKey) {
+      await this.finalizeBriefPronunciationAudio({
+        briefId: existing.id,
+        tempKey: finalizeAudioKey,
+        previousKey: existing.brandPronunciationAudioKey,
+      });
     }
 
     await this.recordAgencyBrandName(ctx, params.dto.brandName);
@@ -528,6 +661,7 @@ export class BriefsService {
   }): Promise<{
     data: Record<string, unknown>;
     finalizeImageKey: string | null;
+    finalizeAudioKey: string | null;
     clearsProductImage: boolean;
     merged: {
       isProduct: boolean;
@@ -620,6 +754,13 @@ export class BriefsService {
     return {
       data,
       finalizeImageKey,
+      // Promoted after the row is written, same as the image: the final key
+      // is derived from the brief id, which an edit already has but a create
+      // only learns once the row exists.
+      finalizeAudioKey: this.pendingPronunciationAudioKey(
+        params.actorUserId,
+        dto.brandPronunciationAudioKey,
+      ),
       clearsProductImage,
       merged: {
         isProduct,
@@ -709,12 +850,13 @@ export class BriefsService {
     if (!existing) throw new NotFoundException('Brief not found');
     this.assertBriefOwnedByContext(existing, ctx);
 
-    const { data, finalizeImageKey, merged } = await this.resolveBriefEdit({
-      actorUserId: params.actorUserId,
-      ctx,
-      existing,
-      dto: params.dto,
-    });
+    const { data, finalizeImageKey, finalizeAudioKey, merged } =
+      await this.resolveBriefEdit({
+        actorUserId: params.actorUserId,
+        ctx,
+        existing,
+        dto: params.dto,
+      });
 
     // Ownership of the order, its status, and whether the edited brief is one
     // this order can actually run on — all settled before the fork exists.
@@ -775,6 +917,15 @@ export class BriefsService {
         },
       });
     }
+
+    // Same story for the pronunciation audio: a newly recorded one is promoted
+    // out of temp, and one carried over from the parent is copied so the two
+    // briefs cannot blank each other's audio later.
+    await this.giveForkItsOwnPronunciationAudio({
+      forkId: fork.id,
+      forkAudioKey: fork.brandPronunciationAudioKey,
+      finalizeAudioKey,
+    });
 
     await this.ordersService.resubmitBrief({
       actorUserId: params.actorUserId,

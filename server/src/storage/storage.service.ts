@@ -607,6 +607,77 @@ export class StorageService {
     return finalKey;
   }
 
+  /**
+   * Give a forked brief its own copy of the parent's pronunciation audio.
+   *
+   * Mirrors {@link copyBriefProductImageToBrief} and for the same reason: a
+   * fork that shared the parent's object would lose its audio the moment the
+   * parent replaced or cleared it, and vice versa.
+   */
+  async copyBriefPronunciationAudioToBrief(input: {
+    sourceKey: string;
+    briefId: string;
+  }): Promise<string> {
+    const fileName = input.sourceKey.split('/').pop();
+    if (!fileName?.includes('.')) {
+      throw new Error('Invalid brief pronunciation audio key');
+    }
+    const finalKey = `brand-pronunciation/brief/${input.briefId}/${fileName}`;
+    if (finalKey === input.sourceKey) return finalKey;
+
+    await this.s3.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket,
+        Key: finalKey,
+        CopySource: `${this.bucket}/${input.sourceKey}`,
+      }),
+    );
+
+    return finalKey;
+  }
+
+  /**
+   * Promote a brief's pronunciation audio out of the temp prefix.
+   *
+   * Separate from {@link finalizeBrandPronunciationAudioKey} because that one
+   * keys on a brand profile, and an agency-placed brief has no brandId at all
+   * — the brief is the only id guaranteed to exist. Kept under the same
+   * `brand-pronunciation/` top-level prefix as profile audio so both are
+   * served by whatever rule already covers that path; `brief/` cannot collide
+   * with a brandProfileId, which is always a UUID.
+   */
+  async finalizeBriefPronunciationAudioKey(input: {
+    tempKey: string;
+    briefId: string;
+    deleteTemp?: boolean;
+  }): Promise<string> {
+    const fileName = input.tempKey.split('/').pop();
+    if (!fileName?.includes('.')) {
+      throw new Error('Invalid temporary brief pronunciation audio key');
+    }
+    const finalKey = `brand-pronunciation/brief/${input.briefId}/${fileName}`;
+    if (finalKey === input.tempKey) return finalKey;
+
+    await this.s3.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket,
+        Key: finalKey,
+        CopySource: `${this.bucket}/${input.tempKey}`,
+      }),
+    );
+
+    if (input.deleteTemp ?? true) {
+      await this.s3.send(
+        new DeleteObjectCommand({
+          Bucket: this.bucket,
+          Key: input.tempKey,
+        }),
+      );
+    }
+
+    return finalKey;
+  }
+
   async finalizeBrandPronunciationAudioKey(input: {
     tempKey: string;
     brandProfileId: string;

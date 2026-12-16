@@ -18,7 +18,6 @@ import {
   MapPin,
   Package,
   Send,
-  Volume2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { useGetBriefQuery } from "@/features/briefs/hooks/use-get-brief-query";
 import { useListBriefsQuery } from "@/features/briefs/hooks/use-list-briefs-query";
+import { BriefPronunciationAudio } from "./brief-pronunciation-audio";
 import { formatBriefScript } from "@/features/briefs/lib/format-brief-script";
 import { getBriefOfferLabels } from "@/features/briefs/lib/brief-offer-labels";
 import {
@@ -189,19 +189,11 @@ export function SavedBriefDetails({ briefId }: { briefId: string }) {
                     <DetailRow label="Brand Logo" value={null} />
                   )}
                   {brief.brandPronunciationAudioUrl ? (
-                    <div className="space-y-2 md:col-span-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                        <Volume2 className="size-3" />
-                        Brand Pronunciation Audio
-                      </p>
-                      <audio
-                        controls
-                        src={brief.brandPronunciationAudioUrl}
-                        className="w-full max-w-md h-10"
-                      >
-                        Your browser does not support the audio element.
-                      </audio>
-                    </div>
+                    <BriefPronunciationAudio
+                      url={brief.brandPronunciationAudioUrl}
+                      label="Brand Pronunciation Audio"
+                      className="md:col-span-2"
+                    />
                   ) : (
                     <DetailRow label="Pronunciation Audio" value={null} />
                   )}

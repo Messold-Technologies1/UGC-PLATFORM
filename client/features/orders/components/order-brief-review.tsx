@@ -18,13 +18,13 @@ import {
   MapPin,
   ScrollText,
   StickyNote,
-  Volume2,
   Wallet,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { BriefPronunciationAudio } from "@/features/briefs/components/brief-pronunciation-audio";
 import { formatBriefScript } from "@/features/briefs/lib/format-brief-script";
 import { getBriefOfferLabels } from "@/features/briefs/lib/brief-offer-labels";
 import {
@@ -321,17 +321,10 @@ function BrandProductSection({
 
         {brief.brandPronunciationAudio?.url ? (
           <div className="mt-6 border-t border-border/50 pt-5">
-            <p className="mb-2 flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Volume2 className="size-3.5" />
-              Brand pronunciation
-            </p>
-            <audio
-              controls
-              src={brief.brandPronunciationAudio.url}
-              className="h-10 w-full max-w-md"
-            >
-              Your browser does not support the audio element.
-            </audio>
+            <BriefPronunciationAudio
+              url={brief.brandPronunciationAudio.url}
+              label="Brand pronunciation"
+            />
           </div>
         ) : null}
       </Card>

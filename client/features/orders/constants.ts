@@ -317,3 +317,28 @@ export const AVATAR_GRADIENTS = [
   "linear-gradient(135deg, #6d3bd6, #ff5da2)",
   "linear-gradient(135deg, #1a9a5b, #62d6ff)",
 ] as const;
+
+/**
+ * Order stages an admin can still force-cancel from — every stage where the
+ * order is open and the money is still on the platform. Mirrors
+ * ADMIN_FORCE_CANCELLABLE_STATUSES on the server, which is the real gate; this
+ * copy exists only so the button can be disabled instead of offering an action
+ * that would come back a 400.
+ *
+ * The five left out: REJECTED / REFUNDED / CANCELLED_CREDITED /
+ * PAYMENT_EXPIRED are already closed, and CREATOR_PAYMENT_DONE has paid the
+ * creator, so there is nothing left to credit back.
+ */
+export const ADMIN_FORCE_CANCELLABLE_STATUSES: ReadonlySet<string> = new Set([
+  "PENDING_PAYMENT",
+  "BRIEF_SUBMISSION_PENDING",
+  "BRIEF_SUBMITTED",
+  "BRIEF_ACCEPTED",
+  "PRODUCT_SHIPPED",
+  "PRODUCT_RECEIVED",
+  "DELIVERED",
+  "REVISION_REQUESTED",
+  "REVISION_SUBMITTED",
+  "DISPUTED",
+  "ACCEPTED",
+]);

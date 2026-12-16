@@ -32,6 +32,11 @@ export enum AdminCreatorListSegment {
   /// Listed but still missing something — the outreach cohort.
   LISTED_INCOMPLETE = 'listed_incomplete',
   FEATURED = 'featured',
+  /// Serving an admin ban right now. Its own stage because a ban leaves the
+  /// creator's real stage untouched underneath — they return to it when the
+  /// ban lapses — so a banned creator has to be lifted out of the stage they
+  /// would otherwise still count towards.
+  BANNED = 'banned',
 }
 
 export class AdminCreatorsListQueryDto extends CreatorFilterQueryDto {
@@ -154,6 +159,24 @@ export class AdminCreatorListItemDto {
 
   @ApiProperty({ example: false })
   isListed!: boolean;
+
+  @ApiProperty({
+    example: false,
+    description:
+      'Serving an admin ban right now. Independent of isListed, which a ban ' +
+      'deliberately leaves alone so the creator returns to their own stage ' +
+      'when it lapses.',
+  })
+  banned!: boolean;
+
+  @ApiPropertyOptional({ nullable: true, description: 'When the ban lifts' })
+  bannedUntil?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  bannedReason?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  bannedDays?: number | null;
 
   @ApiPropertyOptional({
     example: 'notification',
@@ -350,6 +373,9 @@ export class AdminCreatorSegmentCountsDto {
 
   @ApiProperty({ example: 5 })
   featured!: number;
+
+  @ApiProperty({ example: 1, description: 'Creators serving a ban right now' })
+  banned!: number;
 }
 
 /**

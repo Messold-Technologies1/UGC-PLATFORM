@@ -404,24 +404,29 @@ export default function AdminBrandDetailPage() {
             <table className="w-full text-left">
               <thead className="bg-muted/50 text-[11px] font-black uppercase tracking-[0.15em] text-muted-foreground dark:bg-card/30">
                 <tr>
+                  {/* One header per cell OrderRow renders, in its order. The
+                      row is shared with the admin orders list, so a heading
+                      list of its own drifts the moment that row changes. */}
                   <th className="px-8 py-4">Creator &amp; Brand</th>
-                  <th className="px-8 py-4">Package Details</th>
                   <th className="px-8 py-4">Total Paid</th>
+                  <th className="px-8 py-4">Stage Date</th>
+                  <th className="px-8 py-4">Due Date</th>
                   <th className="px-8 py-4">Status</th>
-                  <th className="px-8 py-4 text-right">Actions</th>
+                  <th className="px-8 py-4">Actioned By</th>
+                  <th className="px-8 py-4">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/10">
                 {ordersQuery.isLoading ? (
                   <tr>
-                    <td colSpan={5} className="px-8 py-16 text-center">
+                    <td colSpan={7} className="px-8 py-16 text-center">
                       <Spinner className="mx-auto size-6 text-muted-foreground" />
                     </td>
                   </tr>
                 ) : ordersQuery.isError ? (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={7}
                       className="px-8 py-16 text-center text-sm text-muted-foreground"
                     >
                       We could not load this brand&apos;s orders right now.
@@ -430,7 +435,7 @@ export default function AdminBrandDetailPage() {
                 ) : orders.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={7}
                       className="px-8 py-16 text-center text-sm text-muted-foreground"
                     >
                       This brand has no orders yet.

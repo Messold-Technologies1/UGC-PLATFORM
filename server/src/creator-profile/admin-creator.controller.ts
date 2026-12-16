@@ -26,6 +26,10 @@ import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { SuperAdminGuard } from '../auth/guards/super-admin.guard';
+import {
+  BanCreatorDto,
+  CreatorBanStatusDto,
+} from './dto/admin-creator-ban.dto';
 import { CreatorProfileResponseDto } from './dto/creator-profile-response.dto';
 import { UpdateCreatorProfileDto } from './dto/update-creator-profile.dto';
 import { PendingCreatorsListResponseDto } from './dto/pending-creators-list-response.dto';
@@ -331,6 +335,59 @@ export class AdminCreatorController {
       req.user.id,
       id,
     );
+  }
+
+  @Get(':id/ban-status')
+  @ApiOperation({
+    summary: 'Whether a creator can be banned, and which orders are in the way',
+    description:
+      'Returns the current ban (if any) plus every order still in flight for ' +
+      'this creator. A ban is refused while that list is non-empty, so the ' +
+      'same response both answers "can I ban?" and names what to chase.',
+  })
+  @ApiOkResponse({ type: CreatorBanStatusDto })
+  async getBanStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<CreatorBanStatusDto> {
+    return this.creatorProfileService.getCreatorBanStatus(id);
+  }
+
+  @Post(':id/ban')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Ban a creator for a number of days (admin only)',
+    description:
+      'Hides the creator from brand browse, 404s their public profile and ' +
+      'blocks new orders until the ban lapses. They can still sign in. ' +
+      'Nothing else on the profile changes, so when the ban expires they are ' +
+      'back in whichever stage they were in. 409 while orders are in flight.',
+  })
+  @ApiOkResponse({ type: CreatorBanStatusDto })
+  async banCreator(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: BanCreatorDto,
+    @Req() req: Request & { user: { id: string } },
+  ): Promise<CreatorBanStatusDto> {
+    return this.creatorProfileService.banCreator({
+      creatorProfileId: id,
+      adminUserId: req.user.id,
+      days: dto.days,
+      reason: dto.reason,
+    });
+  }
+
+  @Post(':id/unban')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Lift a creator ban early (admin only)' })
+  @ApiOkResponse({ type: CreatorBanStatusDto })
+  async unbanCreator(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request & { user: { id: string } },
+  ): Promise<CreatorBanStatusDto> {
+    return this.creatorProfileService.unbanCreator({
+      creatorProfileId: id,
+      adminUserId: req.user.id,
+    });
   }
 
   @Patch(':id/first-order-free')

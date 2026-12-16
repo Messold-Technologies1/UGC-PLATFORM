@@ -176,7 +176,7 @@ export default function OrderManagement() {
   const showsCancellationReason = STATUS_TAB_GROUPS.cancelled.includes(
     activeTab as (typeof STATUS_TAB_GROUPS.cancelled)[number],
   );
-  const columnCount = showsCancellationReason ? 7 : 6;
+  const columnCount = showsCancellationReason ? 8 : 7;
   const cancelledBy: CancelledByFilter = showsCancelledByTabs
     ? parseCancelledBy(searchParams.get("by"))
     : "all";
@@ -349,7 +349,7 @@ export default function OrderManagement() {
               <table
                 className={cn(
                   "w-full text-left border-collapse",
-                  showsCancellationReason ? "min-w-[1320px]" : "min-w-[1160px]",
+                  showsCancellationReason ? "min-w-[1480px]" : "min-w-[1320px]",
                 )}
               >
                 <thead className="bg-muted/50 dark:bg-card/30 text-[11px] text-muted-foreground uppercase tracking-[0.15em] font-black whitespace-nowrap">
@@ -365,6 +365,7 @@ export default function OrderManagement() {
                     <th className="px-6 py-4">Due Date</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Actioned By</th>
+                    <th className="px-6 py-4">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/10">

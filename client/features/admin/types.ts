@@ -190,7 +190,8 @@ export type AdminCreatorListSegment =
   | "listed"
   | "listed_complete"
   | "listed_incomplete"
-  | "featured";
+  | "featured"
+  | "banned";
 
 /**
  * Search and filters that apply to the creator list regardless of stage.
@@ -255,6 +256,7 @@ export interface AdminCreatorSegmentCountsDto {
   listedComplete: number;
   listedIncomplete: number;
   featured: number;
+  banned: number;
 }
 
 export interface BuildingProfileFieldStatDto {
@@ -273,6 +275,15 @@ export interface AdminCreatorListItemDto extends PendingCreatorApprovalListItemD
   profileImageUrl?: string | null;
   completeProfile: boolean;
   isListed: boolean;
+  /**
+   * Serving an admin ban right now. Independent of isListed, which a ban
+   * deliberately leaves alone so the creator drops back into their own stage
+   * when it lapses.
+   */
+  banned?: boolean;
+  bannedUntil?: string | null;
+  bannedReason?: string | null;
+  bannedDays?: number | null;
   /** Last-touch attribution captured when the profile was completed (go-live). */
   utmSource?: string | null;
   utmMedium?: string | null;
@@ -773,6 +784,41 @@ export interface AdminRejectOrderPayload extends AdminOrderActionPayload {
 /** Admin acting on a party's behalf for the brief flow (reject / cancel). */
 export interface AdminBriefActionPayload extends AdminOrderActionPayload {
   note: string;
+}
+
+/** Admin force-cancelling an order at any open stage. The reason is required. */
+export interface AdminForceCancelOrderPayload extends AdminOrderActionPayload {
+  reason: string;
+}
+
+/** An order standing between a creator and a ban. */
+export interface CreatorBanBlockingOrderDto {
+  id: string;
+  status: string;
+  packageNameSnapshot: string;
+  buyerName?: string | null;
+  createdAt: string;
+}
+
+/**
+ * Whether a creator can be banned, and what is in the way. The blocking orders
+ * come back with the answer so the dialog can list them instead of sending the
+ * admin to the orders tab to find out.
+ */
+export interface CreatorBanStatusDto {
+  banned: boolean;
+  bannedUntil?: string | null;
+  bannedAt?: string | null;
+  bannedReason?: string | null;
+  bannedDays?: number | null;
+  canBan: boolean;
+  blockingOrders: CreatorBanBlockingOrderDto[];
+}
+
+export interface BanCreatorPayload {
+  creatorId: string;
+  days: number;
+  reason: string;
 }
 
 export interface AdminResolveDisputePayload extends AdminOrderActionPayload {

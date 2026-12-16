@@ -12,6 +12,10 @@ import type {
 } from './dto/list-creators-query.dto';
 import { AdminCreatorListSegment } from './dto/admin-creator-list.dto';
 import {
+  bannedCreatorWhere,
+  notBannedCreatorWhere,
+} from './creator-ban.util';
+import {
   type CreatorOnboardingMode,
   getCreatorOnboardingMode,
 } from '../config/creator-onboarding-mode';
@@ -146,6 +150,10 @@ export function buildListCreatorsWhere(
 
   if (requireApproved) {
     clauses.push({ isListed: true });
+    // A banned creator stays listed — the ban is a window in time, not a
+    // delisting — so discovery has to exclude them explicitly or they keep
+    // showing up in browse for the length of the ban.
+    clauses.push(notBannedCreatorWhere());
   }
 
   const city = query.city?.trim();
@@ -524,10 +532,24 @@ export function buildAdminCreatorsListWhere(
     case AdminCreatorListSegment.LISTED_INCOMPLETE:
       segmentClause = { isListed: true };
       break;
+    case AdminCreatorListSegment.BANNED:
+      segmentClause = bannedCreatorWhere();
+      break;
     default:
       segmentClause = {};
   }
 
-  if (!searchClause) return segmentClause;
-  return { AND: [segmentClause, searchClause] };
+  const parts: Prisma.CreatorProfileWhereInput[] = [segmentClause];
+
+  // A ban leaves the underlying stage alone, so without this a banned creator
+  // would still be counted and listed under Listed (or Pending, or whichever
+  // stage they were in) while being invisible to brands — the admin list would
+  // disagree with the marketplace. Banned is the one tab that wants them.
+  if (segment !== AdminCreatorListSegment.BANNED) {
+    parts.push(notBannedCreatorWhere());
+  }
+
+  if (searchClause) parts.push(searchClause);
+
+  return parts.length === 1 ? parts[0] : { AND: parts };
 }

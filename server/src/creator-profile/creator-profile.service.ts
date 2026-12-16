@@ -90,6 +90,13 @@ import {
   withAdminCreatorExtraFilters,
   type AdminCreatorExtraFilters,
 } from './creator-list-filters.util';
+import {
+  banBlockingOrdersWhere,
+  isCreatorBanned,
+  MAX_CREATOR_BAN_DAYS,
+  notBannedCreatorWhere,
+} from './creator-ban.util';
+import type { CreatorBanStatusDto } from './dto/admin-creator-ban.dto';
 import { isProfileFirstOnboardingMode } from '../config/creator-onboarding-mode';
 import { nextReshuffleAt } from './creator-ranking.constants';
 import {
@@ -1485,6 +1492,9 @@ export class CreatorProfileService {
       where: {
         id: { in: uniqueIds },
         isListed: true,
+        // A ban does not clear isListed, so wishlists and curated boards would
+        // keep serving a banned creator to brands without this.
+        ...notBannedCreatorWhere(),
       },
       include: creatorProfileWithRelationsInclude as any,
     });
@@ -1558,6 +1568,7 @@ export class CreatorProfileService {
         AND: [
           { id: { not: anchorCreatorId } },
           { isListed: true },
+          notBannedCreatorWhere(),
           {
             facetSelections: {
               some: {
@@ -1813,6 +1824,14 @@ export class CreatorProfileService {
       throw new NotFoundException('Creator not found');
     }
 
+    // A ban hides the profile from everyone but its owner and admins, with the
+    // same 404 an unapproved profile gets: the public page and the brand-facing
+    // drawer both come through here, so one check covers both. The creator
+    // keeps their own account and can still see their profile while banned.
+    if (isCreatorBanned(profile) && !isOwner && !admin) {
+      throw new NotFoundException('Creator not found');
+    }
+
     const [orderCounts, topReviews] = await Promise.all([
       this.countCreatorOrders(profile.id),
       this.creatorReviews.listTopForCreator({ creatorId: profile.id }),
@@ -2031,6 +2050,13 @@ export class CreatorProfileService {
       profileImageUrl: profile.profileImageUrl ?? null,
       completeProfile: profile.completeProfile ?? false,
       isListed: profile.isListed ?? false,
+      // The ban window, not a stored flag: `isListed` above is untouched by a
+      // ban, so the row needs the dates to tell a banned creator from a live
+      // one and to show when the ban lifts.
+      banned: isCreatorBanned(profile, now),
+      bannedUntil: profile.bannedUntil ?? null,
+      bannedReason: profile.bannedReason ?? null,
+      bannedDays: profile.bannedDays ?? null,
       utmSource: profile.utmSource ?? null,
       utmMedium: profile.utmMedium ?? null,
       utmCampaign: profile.utmCampaign ?? null,
@@ -2789,6 +2815,149 @@ export class CreatorProfileService {
     return { items, total, page, limit };
   }
 
+  /**
+   * Can this creator be banned, and if not, what is in the way?
+   *
+   * The blocking orders come back with the answer rather than behind a second
+   * call, because a refused ban is only actionable once the admin knows which
+   * orders to chase — and the ban dialog shows that list in place.
+   */
+  async getCreatorBanStatus(
+    creatorProfileId: string,
+  ): Promise<CreatorBanStatusDto> {
+    const creator = await this.prisma.creatorProfile.findUnique({
+      where: { id: creatorProfileId },
+      select: {
+        id: true,
+        bannedUntil: true,
+        bannedAt: true,
+        bannedReason: true,
+        bannedDays: true,
+      },
+    });
+    if (!creator) throw new NotFoundException('Creator not found');
+
+    const blocking = await this.prisma.order.findMany({
+      where: banBlockingOrdersWhere(creatorProfileId),
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        status: true,
+        packageNameSnapshot: true,
+        createdAt: true,
+        brand: { select: { brandName: true } },
+        agency: { select: { name: true } },
+      },
+    });
+
+    return {
+      banned: isCreatorBanned(creator),
+      bannedUntil: creator.bannedUntil,
+      bannedAt: creator.bannedAt,
+      bannedReason: creator.bannedReason,
+      bannedDays: creator.bannedDays,
+      canBan: blocking.length === 0,
+      blockingOrders: blocking.map((o) => ({
+        id: o.id,
+        status: o.status,
+        packageNameSnapshot: o.packageNameSnapshot,
+        buyerName: o.agency?.name ?? o.brand?.brandName ?? null,
+        createdAt: o.createdAt,
+      })),
+    };
+  }
+
+  /**
+   * Ban a creator for `days` days from now.
+   *
+   * Only the ban columns are written: `isListed`, the approval row and the
+   * go-live state are left exactly as they are. That is deliberate — the ban
+   * expires by the clock, so the creator comes back to the stage they were
+   * already in without a job to run or a saved "previous stage" to restore,
+   * and a ban can be applied to any creator, listed or not.
+   *
+   * Refused while any order is in flight, so a ban can never strand a brand
+   * mid-order. The refusal names the orders.
+   */
+  async banCreator(params: {
+    creatorProfileId: string;
+    adminUserId: string;
+    days: number;
+    reason: string;
+  }): Promise<CreatorBanStatusDto> {
+    const reason = params.reason?.trim();
+    if (!reason) throw new BadRequestException('A ban reason is required');
+    if (
+      !Number.isInteger(params.days) ||
+      params.days < 1 ||
+      params.days > MAX_CREATOR_BAN_DAYS
+    ) {
+      throw new BadRequestException(
+        `Ban length must be between 1 and ${MAX_CREATOR_BAN_DAYS} days`,
+      );
+    }
+
+    const status = await this.getCreatorBanStatus(params.creatorProfileId);
+    if (!status.canBan) {
+      throw new ConflictException({
+        message:
+          'This creator has orders in flight. Close or cancel them before banning.',
+        blockingOrders: status.blockingOrders,
+      });
+    }
+
+    const now = new Date();
+    const bannedUntil = new Date(
+      now.getTime() + params.days * 24 * 60 * 60 * 1000,
+    );
+
+    await this.prisma.creatorProfile.update({
+      where: { id: params.creatorProfileId },
+      data: {
+        bannedUntil,
+        bannedAt: now,
+        bannedReason: reason,
+        bannedDays: params.days,
+        bannedById: params.adminUserId,
+      },
+    });
+
+    this.logger.log(
+      `[ban] creator=${params.creatorProfileId} banned ${params.days}d until=${bannedUntil.toISOString()} by=${params.adminUserId}`,
+    );
+
+    return this.getCreatorBanStatus(params.creatorProfileId);
+  }
+
+  /**
+   * Lift a ban early. Clears `bannedUntil` only — the reason, the date it was
+   * applied and who applied it stay as the audit trail of the last ban.
+   */
+  async unbanCreator(params: {
+    creatorProfileId: string;
+    adminUserId: string;
+  }): Promise<CreatorBanStatusDto> {
+    const creator = await this.prisma.creatorProfile.findUnique({
+      where: { id: params.creatorProfileId },
+      select: { id: true, bannedUntil: true },
+    });
+    if (!creator) throw new NotFoundException('Creator not found');
+    if (!isCreatorBanned(creator)) {
+      throw new BadRequestException('This creator is not banned');
+    }
+
+    await this.prisma.creatorProfile.update({
+      where: { id: params.creatorProfileId },
+      data: { bannedUntil: null },
+    });
+
+    this.logger.log(
+      `[ban] creator=${params.creatorProfileId} ban lifted early by=${params.adminUserId}`,
+    );
+
+    return this.getCreatorBanStatus(params.creatorProfileId);
+  }
+
   async getAdminCreatorSegmentCounts(
     query: AdminCreatorSegmentCountsQueryDto = {},
   ): Promise<AdminCreatorSegmentCountsDto> {
@@ -2801,6 +2970,7 @@ export class CreatorProfileService {
       AdminCreatorListSegment.SELF_COMPLETED,
       AdminCreatorListSegment.WITHDRAWN,
       AdminCreatorListSegment.LISTED,
+      AdminCreatorListSegment.BANNED,
     ] as const;
 
     const now = new Date();
@@ -2855,6 +3025,7 @@ export class CreatorProfileService {
       listedComplete,
       listedIncomplete: listedMissing.size - listedComplete,
       featured: featuredCount,
+      banned: counts[7],
     };
   }
 

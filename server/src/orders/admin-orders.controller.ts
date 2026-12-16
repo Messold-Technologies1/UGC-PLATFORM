@@ -24,6 +24,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { AdminRejectOrderDto } from './dto/admin-reject-order.dto';
 import { AdminBriefActionDto } from './dto/admin-brief-action.dto';
+import { AdminForceCancelOrderDto } from './dto/admin-force-cancel-order.dto';
 import { AcceptBriefResponseDto } from './dto/accept-brief-response.dto';
 import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { OrdersService } from './orders.service';
@@ -217,6 +218,27 @@ export class AdminOrdersController {
       orderId: id,
       adminUserId: req.user.id,
       note: dto.note,
+    });
+  }
+
+  @Post(':id/force-cancel')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary:
+      'Cancel an order at any open stage (admin only); credits the brand wallet and notifies both parties',
+    description:
+      "Unlike POST :id/cancel, which only works before the creator accepts the brief, this ends an order from any stage it is still open in. The full net amount is credited to the brand's store credit and the order lands on CANCELLED_CREDITED. Refused once the creator has been paid out.",
+  })
+  @ApiNoContentResponse()
+  async forceCancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminForceCancelOrderDto,
+    @Req() req: Request & { user: { id: string } },
+  ): Promise<void> {
+    await this.orders.adminForceCancelOrder({
+      orderId: id,
+      adminUserId: req.user.id,
+      reason: dto.reason,
     });
   }
 

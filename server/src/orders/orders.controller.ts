@@ -32,6 +32,12 @@ import { OrdersService } from './orders.service';
 import { SubmitBriefDto } from './dto/submit-brief.dto';
 import { RejectBriefDto } from './dto/reject-brief.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
+import { OrderCancellationReasonsResponseDto } from './dto/order-cancellation-reasons-response.dto';
+import {
+  ORDER_CANCELLATION_REASONS,
+  ORDER_CANCELLATION_REASON_LABELS,
+  cancellationReasonRequiresNote,
+} from './order-cancellation-reasons';
 import { OpenDisputeDto } from './dto/open-dispute.dto';
 import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { BrandOrdersListResponseDto } from './dto/brand-orders-list-response.dto';
@@ -335,13 +341,30 @@ export class OrdersController {
     });
   }
 
+  @Get('cancellation-reasons')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'The options the brand picks from when cancelling an order. Served rather than hard-coded in the client so the label the brand reads and the sentence stored on the order cannot drift apart.',
+  })
+  @ApiOkResponse({ type: OrderCancellationReasonsResponseDto })
+  getCancellationReasons(): OrderCancellationReasonsResponseDto {
+    return {
+      reasons: ORDER_CANCELLATION_REASONS.map((code) => ({
+        code,
+        label: ORDER_CANCELLATION_REASON_LABELS[code],
+        requiresNote: cancellationReasonRequiresNote(code),
+      })),
+    };
+  }
+
   @Post(':id/cancel')
   @RequiredWorkspace('BRAND')
   @UseGuards(JwtAuthGuard, WorkspacePermissionGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary:
-      'Brand cancels the order before the creator accepts (allowed while BRIEF_SUBMISSION_PENDING or BRIEF_SUBMITTED); requires a note; both parties are emailed',
+      'Brand cancels the order before the creator accepts (allowed while BRIEF_SUBMISSION_PENDING or BRIEF_SUBMITTED); requires one of the options from GET /orders/cancellation-reasons, and a note when that option is OTHER; both parties are emailed',
   })
   @ApiParam({ name: 'id', description: 'Order ID (UUID)', format: 'uuid' })
   @ApiNoContentResponse({ description: 'Order cancelled' })
@@ -353,6 +376,7 @@ export class OrdersController {
     await this.ordersService.cancelOrderByBrand({
       ...brandActorParams(req),
       orderId: id,
+      reasonCode: dto.reasonCode,
       note: dto.note,
     });
   }

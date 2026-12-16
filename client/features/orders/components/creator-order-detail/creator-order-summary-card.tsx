@@ -162,7 +162,9 @@ export function CreatorOrderSummaryCard({
   const brandLabel = brand.agencyName?.trim()
     ? brandDisplayName(brand.agencyName)
     : brandDisplayName(brand.brandName);
-  const [isAddOnsExpanded, setIsAddOnsExpanded] = useState(false);
+  // Open by default, as on the brand card: which add-ons the order includes is
+  // work the creator has to deliver, so it should not be a click away.
+  const [isAddOnsExpanded, setIsAddOnsExpanded] = useState(true);
 
   const showDeadline =
     !cancelled &&

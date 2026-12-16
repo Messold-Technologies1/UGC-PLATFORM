@@ -795,6 +795,67 @@ export default function AdminOrderDetailsPage() {
                     const led = order.pricingLedger!;
                     const inr = (paise: number) =>
                       formatCurrency((paise ?? 0) / 100, order.currency);
+                    // Snapshot prices are rupee strings ("1500.00"); the ledger
+                    // is integer paise, so round once on the way in.
+                    const toPaise = (amount?: string | null) =>
+                      Math.round(Number(amount ?? 0) * 100) || 0;
+                    const addOns = order.addOnsSnapshot ?? [];
+                    const addOnsTotalPaise = addOns.reduce(
+                      (sum, a) => sum + toPaise(a.priceAmount),
+                      0,
+                    );
+                    const basePackagePaise = toPaise(order.priceAmountSnapshot);
+                    // What the "Base package + add-ons" row above shows: the
+                    // pre-coupon gross when a coupon was applied, otherwise the
+                    // ledger's own base.
+                    const baseRowPaise = order.coupon
+                      ? order.coupon.grossAmountPaise
+                      : led.basePlusAddOnsPaise;
+                    // Free orders (and any legacy row) can carry listing prices
+                    // that don't add up to what was actually charged — say so
+                    // instead of letting the sub-lines look like a mismatch.
+                    const breakdownTallies =
+                      basePackagePaise + addOnsTotalPaise === baseRowPaise;
+                    const addOnBreakdown =
+                      addOns.length > 0 ? (
+                        <div className="space-y-1.5 rounded-xl bg-muted/40 px-3 py-2.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="truncate pr-2 text-muted-foreground">
+                              {order.packageNameSnapshot || "Package"}
+                            </span>
+                            <span className="shrink-0 font-semibold tabular-nums text-muted-foreground">
+                              {inr(basePackagePaise)}
+                            </span>
+                          </div>
+                          {addOns.map((a) => (
+                            <div
+                              key={a.id}
+                              className="flex items-center justify-between text-xs"
+                            >
+                              <span className="truncate pr-2 text-muted-foreground">
+                                + {a.name}
+                              </span>
+                              <span className="shrink-0 font-semibold tabular-nums text-muted-foreground">
+                                {inr(toPaise(a.priceAmount))}
+                              </span>
+                            </div>
+                          ))}
+                          <div className="flex items-center justify-between border-t border-border/50 pt-1.5 text-xs">
+                            <span className="font-semibold text-muted-foreground">
+                              Add-ons ({addOns.length})
+                            </span>
+                            <span className="font-bold tabular-nums text-muted-foreground">
+                              {inr(addOnsTotalPaise)}
+                            </span>
+                          </div>
+                          {!breakdownTallies ? (
+                            <p className="pt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                              Listed prices at checkout — the amount above is
+                              what this order was actually placed for.
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null;
                     return (
                       <div className="grid gap-8 lg:grid-cols-2">
                         <div className="space-y-2.5">
@@ -811,6 +872,7 @@ export default function AdminOrderDetailsPage() {
                                   {inr(order.coupon.grossAmountPaise)}
                                 </span>
                               </div>
+                              {addOnBreakdown}
                               <div className="flex items-center justify-between text-sm">
                                 <span className="text-primary">
                                   Coupon · {order.coupon.code}
@@ -821,14 +883,17 @@ export default function AdminOrderDetailsPage() {
                               </div>
                             </>
                           ) : (
-                            <div className="flex items-center justify-between text-sm">
-                              <span className="text-muted-foreground">
-                                Base package + add-ons
-                              </span>
-                              <span className="font-semibold">
-                                {inr(led.basePlusAddOnsPaise)}
-                              </span>
-                            </div>
+                            <>
+                              <div className="flex items-center justify-between text-sm">
+                                <span className="text-muted-foreground">
+                                  Base package + add-ons
+                                </span>
+                                <span className="font-semibold">
+                                  {inr(led.basePlusAddOnsPaise)}
+                                </span>
+                              </div>
+                              {addOnBreakdown}
+                            </>
                           )}
                           <div className="flex items-center justify-between text-sm">
                             <span className="text-muted-foreground">

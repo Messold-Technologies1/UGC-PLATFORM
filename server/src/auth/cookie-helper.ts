@@ -9,6 +9,7 @@ const isProduction = process.env.NODE_ENV === 'production';
  * the frontend host and the API/WebSocket host. Set via COOKIE_DOMAIN in production.
  */
 function getAuthCookieDomain(): string | undefined {
+  if (!isProduction) return undefined;
   const raw = process.env.COOKIE_DOMAIN?.trim();
   if (!raw) return undefined;
   return raw.startsWith('.') ? raw : `.${raw}`;

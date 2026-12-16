@@ -14,8 +14,13 @@ import {
   OrderDisputeStatus,
   OrderDisputeOpenedBy,
   OrderAcceptedBy,
+  OrderCancellationReason,
 } from '@prisma/client';
 import type { CreatorAddOn } from '@prisma/client';
+import {
+  buildCancellationReasonText,
+  cancellationReasonRequiresNote,
+} from './order-cancellation-reasons';
 import type { AdminOrdersListResponseDto } from './dto/admin-orders-list-response.dto';
 import type { AdminAttributionSummaryDto } from './dto/admin-attribution-summary.dto';
 import type { AdminOrderListItemDto } from './dto/admin-order-list-item.dto';
@@ -71,6 +76,7 @@ import {
 import { buildAdminOrdersSearchWhere } from './admin-orders-search.util';
 import { mapUnavailabilityToPublicAvailability } from '../creator-profile/creator-unavailability.util';
 import { ON_LOCATION_SHOOT_OPTION_SLUG } from '../creator-profile/on-location-shoot.util';
+import { isCreatorBanned } from '../creator-profile/creator-ban.util';
 import type { OrderDeliveriesResponseDto } from './dto/order-deliveries-response.dto';
 import type { OrderDeliveryItemDto } from './dto/order-delivery-item.dto';
 import type { OrderDeliveryAssetDto } from './dto/order-delivery-asset.dto';
@@ -318,6 +324,34 @@ const TRAVEL_REQUIRING_SHOOT_LOCATIONS = new Set([
  * (fully credit-paid) or at least ₹1. Mirrors coupons' MIN_NET_PAISE.
  */
 const RAZORPAY_MIN_CHARGE_PAISE = 100;
+
+/**
+ * Stages an admin can force-cancel from. Everything an order can still be
+ * doing, which is "any stage" in the sense that matters — the five left out are
+ * the ones where there is nothing left to cancel:
+ *
+ * - REJECTED / REFUNDED / CANCELLED_CREDITED / PAYMENT_EXPIRED are already
+ *   terminal.
+ * - CREATOR_PAYMENT_DONE has paid the creator, so crediting the brand the full
+ *   amount would be a platform loss rather than a cancellation.
+ *
+ * ACCEPTED is deliberately IN: the brand has signed the work off but the payout
+ * has not run, so there is still money on the platform to give back and the
+ * call is admin's to make.
+ */
+const ADMIN_FORCE_CANCELLABLE_STATUSES = [
+  OrderStatus.PENDING_PAYMENT,
+  OrderStatus.BRIEF_SUBMISSION_PENDING,
+  OrderStatus.BRIEF_SUBMITTED,
+  OrderStatus.BRIEF_ACCEPTED,
+  OrderStatus.PRODUCT_SHIPPED,
+  OrderStatus.PRODUCT_RECEIVED,
+  OrderStatus.DELIVERED,
+  OrderStatus.REVISION_REQUESTED,
+  OrderStatus.REVISION_SUBMITTED,
+  OrderStatus.DISPUTED,
+  OrderStatus.ACCEPTED,
+] as const;
 
 /**
  * Everything an acceptance needs to read, whoever triggers it: ownership for
@@ -1143,6 +1177,15 @@ export class OrdersService {
     });
     if (!pkg) {
       throw new NotFoundException('Creator package not found');
+    }
+    // Banned creators stay listed underneath (a ban is a window in time, not a
+    // delisting), so the only thing stopping an order is this check. It sits in
+    // the shared package resolver, which every checkout path goes through —
+    // single, multi-creator and the free/zero-rupee one.
+    if (isCreatorBanned(pkg.creator)) {
+      throw new BadRequestException(
+        'This creator is not accepting orders right now',
+      );
     }
 
     const addOnIdList = [...new Set((params.addOnIds ?? []).filter(Boolean))];
@@ -2839,16 +2882,28 @@ export class OrdersService {
    * REJECTED (refund handled by an admin afterwards), records the reason, and
    * emails both parties with the note.
    */
+  /**
+   * The brand ends the order before the creator has accepted the brief.
+   *
+   * The reason arrives as one of a fixed set of options plus an optional note,
+   * and both are kept: the code in `cancellationReasonCode` for counting, the
+   * sentence in `cancellationReason` for the creator's email, the admin view
+   * and the store-credit description. Resolving the sentence here rather than
+   * trusting one sent by the client is what stops the stored text drifting
+   * from the option the brand actually picked.
+   */
   async cancelOrderByBrand(params: {
     actorUserId: string;
     brandProfileId?: string | null;
     orderId: string;
-    note: string;
+    reasonCode: OrderCancellationReason;
+    note?: string | null;
   }): Promise<void> {
-    const note = params.note?.trim();
-    if (!note) {
+    const note = params.note?.trim() ?? '';
+    if (cancellationReasonRequiresNote(params.reasonCode) && !note) {
       throw new BadRequestException('A cancellation note is required');
     }
+    const reasonText = buildCancellationReasonText(params.reasonCode, note);
 
     const actor = await this.resolveBrandActor({
       actorUserId: params.actorUserId,
@@ -2860,7 +2915,8 @@ export class OrdersService {
       onBehalfOf: 'BRAND',
       actorUserId: params.actorUserId,
       bySupport: false,
-      note,
+      note: reasonText,
+      reasonCode: params.reasonCode,
       allowedStatuses: ['BRIEF_SUBMISSION_PENDING', 'BRIEF_SUBMITTED'],
       notAllowedMessage:
         'Order can only be cancelled before the creator accepts the brief',
@@ -2922,6 +2978,53 @@ export class OrdersService {
   }
 
   /**
+   * Admin force-cancel: end an open order at ANY stage, not just before the
+   * creator accepts the brief.
+   *
+   * Settlement is the same one every other cancellation uses — the full net
+   * amount goes to the brand's store credit and the order lands on
+   * CANCELLED_CREDITED — so there is one way money comes back out of an order
+   * however late it is killed, and `adminCancelOrderOnBehalf` stays the
+   * narrower, pre-acceptance door.
+   *
+   * Refused once the creator has been paid out: crediting the brand in full
+   * after money has left the platform is a loss, not a cancellation, and
+   * quietly downgrading it to an uncredited REJECTED would hide that from the
+   * admin doing it. Those orders are settled by hand.
+   */
+  async adminForceCancelOrder(params: {
+    orderId: string;
+    adminUserId: string;
+    reason: string;
+  }): Promise<void> {
+    const reason = params.reason?.trim();
+    if (!reason) {
+      throw new BadRequestException('A cancellation reason is required');
+    }
+
+    const order = await this.prisma.order.findUnique({
+      where: { id: params.orderId },
+      select: { id: true, status: true, creatorPaidAt: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.creatorPaidAt != null) {
+      throw new BadRequestException(
+        'The creator has already been paid for this order — cancel it manually and settle the payout separately',
+      );
+    }
+
+    await this.applyBriefTermination({
+      orderId: params.orderId,
+      onBehalfOf: 'BRAND',
+      actorUserId: params.adminUserId,
+      bySupport: true,
+      note: reason,
+      allowedStatuses: [...ADMIN_FORCE_CANCELLABLE_STATUSES],
+      notAllowedMessage: 'This order is already closed',
+    });
+  }
+
+  /**
    * Shared brief-termination transition (creator reject / brand cancel, whether
    * self-serve or admin-on-behalf). Moves the order to REJECTED, records who did
    * it (cancelledByUserId) and which side it is attributed to
@@ -2936,6 +3039,12 @@ export class OrdersService {
     actorUserId: string;
     bySupport: boolean;
     note: string;
+    /**
+     * Only the brand's own cancel dialog has one. Every other caller — creator
+     * rejections, admin actions on either side — leaves it null, which is the
+     * honest answer: they did not pick from this list.
+     */
+    reasonCode?: OrderCancellationReason;
     allowedStatuses: string[];
     notAllowedMessage: string;
     requireCreatorId?: string;
@@ -2969,8 +3078,10 @@ export class OrdersService {
     // A paid order (net > 0) whose creator has not been paid out gets its full
     // net amount credited to the brand's store credit ("Credits"), and moves to
     // CANCELLED_CREDITED. Everything else (unpaid, or a ₹0 free order) keeps the
-    // legacy REJECTED terminal state — there is no money to credit. Termination
-    // here is always pre-acceptance, so the creator-paid guard is defensive.
+    // legacy REJECTED terminal state — there is no money to credit. The
+    // self-serve paths are always pre-acceptance; admin force-cancel reaches
+    // every open stage, and refuses up front once the creator has been paid, so
+    // the creator-paid guard here is the backstop rather than the gate.
     const shouldCredit =
       order.paidAt != null &&
       order.creatorPaidAt == null &&
@@ -3001,6 +3112,7 @@ export class OrdersService {
           data: {
             status: shouldCredit ? 'CANCELLED_CREDITED' : 'REJECTED',
             cancellationReason: params.note,
+            cancellationReasonCode: params.reasonCode ?? null,
             cancelledAt: now,
             cancelledByUserId: params.actorUserId,
             cancelledOnBehalfOf: params.onBehalfOf,

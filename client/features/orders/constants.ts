@@ -42,12 +42,12 @@ export const STATUS_TAB_GROUPS: Record<string, string[]> = {
   all: [],
   brief: ["BRIEF_SUBMISSION_PENDING"],
   payment: ["PENDING_PAYMENT"],
-  progress: [
-    "BRIEF_SUBMITTED",
-    "BRIEF_ACCEPTED",
-    "PRODUCT_SHIPPED",
-    "PRODUCT_RECEIVED",
-  ],
+  // Split out of "progress", where it was the one stage waiting on the
+  // creator rather than on the work. A brand looking at In Progress could
+  // not tell a brief nobody has accepted yet from a product already in
+  // transit, which are two very different things to chase.
+  submitted: ["BRIEF_SUBMITTED"],
+  progress: ["BRIEF_ACCEPTED", "PRODUCT_SHIPPED", "PRODUCT_RECEIVED"],
   review: ["DELIVERED", "REVISION_REQUESTED", "REVISION_SUBMITTED"],
   dispute: ["DISPUTED"],
   completed: ["ACCEPTED", "CREATOR_PAYMENT_DONE"],
@@ -58,6 +58,7 @@ export const STATUS_TABS = [
   { key: "all", label: "All" },
   { key: "brief", label: "Brief Required" },
   { key: "payment", label: "Awaiting Payment" },
+  { key: "submitted", label: "Brief Submitted" },
   { key: "progress", label: "In Progress" },
   { key: "review", label: "In Review" },
   { key: "dispute", label: "Dispute" },
@@ -294,6 +295,9 @@ export const STATUS_PILL_STYLE: Record<
 export const SPINE_COLOR: Record<string, string> = {
   brief: "#c4811a",
   payment: "#ef3e51",
+  // Its own blue rather than the progress cyan, so the card is readable as a
+  // distinct stage at a glance; matches the BRIEF_SUBMITTED status pill.
+  submitted: "#3b82f6",
   progress: "#0aa2d4",
   review: "#8b5cf6",
   dispute: "#ef3e51",
@@ -317,3 +321,28 @@ export const AVATAR_GRADIENTS = [
   "linear-gradient(135deg, #6d3bd6, #ff5da2)",
   "linear-gradient(135deg, #1a9a5b, #62d6ff)",
 ] as const;
+
+/**
+ * Order stages an admin can still force-cancel from — every stage where the
+ * order is open and the money is still on the platform. Mirrors
+ * ADMIN_FORCE_CANCELLABLE_STATUSES on the server, which is the real gate; this
+ * copy exists only so the button can be disabled instead of offering an action
+ * that would come back a 400.
+ *
+ * The five left out: REJECTED / REFUNDED / CANCELLED_CREDITED /
+ * PAYMENT_EXPIRED are already closed, and CREATOR_PAYMENT_DONE has paid the
+ * creator, so there is nothing left to credit back.
+ */
+export const ADMIN_FORCE_CANCELLABLE_STATUSES: ReadonlySet<string> = new Set([
+  "PENDING_PAYMENT",
+  "BRIEF_SUBMISSION_PENDING",
+  "BRIEF_SUBMITTED",
+  "BRIEF_ACCEPTED",
+  "PRODUCT_SHIPPED",
+  "PRODUCT_RECEIVED",
+  "DELIVERED",
+  "REVISION_REQUESTED",
+  "REVISION_SUBMITTED",
+  "DISPUTED",
+  "ACCEPTED",
+]);

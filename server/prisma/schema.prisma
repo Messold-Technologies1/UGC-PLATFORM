@@ -38,6 +38,21 @@ enum EmailSuppressionReason {
   COMPLAINT
 }
 
+/// The fixed options the brand picks from when cancelling an order before the
+/// creator accepts. Deliberately a short list: a dropdown nobody reads to the
+/// bottom collects worse data than free text.
+///
+/// The stored label for each is in order-cancellation-reasons.ts, not here, so
+/// the wording can be changed without a migration.
+enum OrderCancellationReason {
+  PLACED_BY_MISTAKE
+  CAMPAIGN_POSTPONED
+  CREATOR_SLOW_TO_ACCEPT
+  CREATOR_NOT_THE_RIGHT_FIT
+  WRONG_ADD_ONS
+  OTHER
+}
+
 enum ApprovalStatus {
   PENDING
   APPROVED
@@ -443,6 +458,26 @@ model CreatorProfile {
   /// Derived discovery gate = (approval APPROVED) AND completeProfile.
   /// Brands only ever see creators where this is true.
   isListed                     Boolean                     @default(false)
+  /// Admin ban. `bannedUntil` in the FUTURE means the creator is banned right
+  /// now: hidden from brand browse, their public profile 404s, and no new order
+  /// can be placed with them. They can still sign in.
+  ///
+  /// A ban deliberately touches NOTHING else — `isListed`, the approval row and
+  /// the go-live state are left exactly as they were — so the ban is a window
+  /// in time rather than a state change, and when it lapses the creator is back
+  /// in whichever stage they were in before (Listed stays Listed, Pending stays
+  /// Pending) with no job to run and nothing to restore.
+  bannedUntil                  DateTime?
+  /// When the ban was applied, and the admin reason recorded with it. Kept
+  /// after the ban lapses as the audit trail of the most recent ban.
+  bannedAt                     DateTime?
+  bannedReason                 String?
+  /// The ban length the admin typed, in days. Stored alongside `bannedUntil`
+  /// so the admin UI can show "14 days" rather than re-deriving it from dates.
+  bannedDays                   Int?
+  /// Admin who applied it. A plain column, not a relation: nothing reads back
+  /// from the User side, and a relation here would mean a wider migration.
+  bannedById                   String?                     @db.Uuid
   /// Admin "first order free" promo: when true, each brand's FIRST order with
   /// this creator is placed free (₹0, no payment). Consumed per brand once they
   /// have any prior placed order with this creator.
@@ -538,6 +573,10 @@ model CreatorProfile {
   @@index([createdAt])
   // Matches the browse-list hot path: WHERE isListed = true ORDER BY createdAt DESC.
   @@index([isListed, createdAt(sort: Desc)])
+  // Every browse and admin-segment query now carries a bannedUntil predicate
+  // (null OR <= now to exclude bans, > now for the Banned tab), and bans are a
+  // tiny fraction of the table, so the partial-shaped lookup wants its own index.
+  @@index([bannedUntil])
   // Trigram GIN indexes for free-text contains/ILIKE search (migration 20260714153600).
   @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin, map: "CreatorProfile_displayName_trgm_idx")
   @@index([city(ops: raw("gin_trgm_ops"))], type: Gin, map: "CreatorProfile_city_trgm_idx")
@@ -766,6 +805,16 @@ model Order {
   /// cancels the order before the creator accepts. Both paths set status =
   /// REJECTED; the note is shown to both parties and included in their emails.
   cancellationReason  String?
+  /// The option the brand picked from the cancel dialog, kept beside the
+  /// human sentence in cancellationReason rather than replacing it. The
+  /// sentence is what people read (emails, admin, the credit note); this is
+  /// what can be counted — "how many orders does this creator lose to
+  /// CREATOR_SLOW_TO_ACCEPT" is a question only a code can answer.
+  ///
+  /// Null on every order cancelled before this existed, and on every path
+  /// that is not the brand's own cancel dialog: creator rejections, admin
+  /// actions on either side, and the refund path.
+  cancellationReasonCode OrderCancellationReason?
   cancelledAt         DateTime?
   /// The user who ended the order early — the brand user, the creator user, or
   /// (when support acts on their behalf) the admin user. Resolve their role to

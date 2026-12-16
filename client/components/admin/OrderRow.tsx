@@ -15,6 +15,8 @@ import {
   getPromisedDeliveryDueAt,
 } from "@/features/orders/lib/delivery-timeline";
 import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
+import { resolveOrderTotalInr } from "@/features/orders/lib/creator-payout";
+import { AdminOrderRowActions } from "@/features/admin/components/admin-order-row-actions";
 
 interface OrderRowProps extends AdminOrderListItemDto {
   delay?: number;
@@ -38,11 +40,11 @@ function initials(value?: string | null) {
     .toUpperCase();
 }
 
-function formatMoney(amount: string, currency: string) {
+function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: currency || "USD",
-  }).format(Number.parseFloat(amount) || 0);
+  }).format(Number.isFinite(amount) ? amount : 0);
 }
 
 function formatDate(value: string) {
@@ -88,6 +90,13 @@ export default function OrderRow({
     STATUS_LABELS[order.status] ?? order.status.replaceAll("_", " ");
   const brandLabel = brand.brandName?.trim() || "Unnamed Brand";
   const creatorLabel = creator.displayName?.trim() || "Creator";
+
+  // The whole order, not just the package: expectedAmountPaise is base +
+  // add-ons (and any add-on bought after checkout), which is what the detail
+  // page's ledger settles on. Showing priceAmountSnapshot here made the list
+  // disagree with the order it links to on every order with an add-on. Falls
+  // back to the package price for a row that carries no paise total.
+  const orderTotal = resolveOrderTotalInr(order);
 
   // On a disputed order, name the side that raised it so admins can triage the
   // list without opening each order.
@@ -317,17 +326,9 @@ export default function OrderRow({
         </td>
       ) : null}
       <td className="px-6 py-6">
-        <p className="font-bold text-sm text-foreground">
-          {order.packageNameSnapshot}
-        </p>
-        <p className="text-[10px] text-primary/60 mt-1 font-semibold uppercase">
-          {formatDate(order.createdAt)}
-        </p>
-      </td>
-      <td className="px-6 py-6">
         <div className="flex flex-col">
           <span className="text-sm font-bold text-foreground">
-            {formatMoney(order.priceAmountSnapshot, order.currency)}
+            {formatMoney(orderTotal, order.currency)}
           </span>
           <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-tighter">
             {order.currency} / {order.deliveryDaysSnapshot} days
@@ -406,6 +407,14 @@ export default function OrderRow({
         ) : (
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
+      </td>
+      <td className="px-6 py-6 align-top">
+        <AdminOrderRowActions
+          orderId={order.id}
+          orderStatus={order.status}
+          creatorId={creator.id}
+          creatorName={creatorLabel}
+        />
       </td>
     </tr>
   );

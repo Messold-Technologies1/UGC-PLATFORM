@@ -19,11 +19,26 @@ import {
 import { AdminCreatorListSegment } from './dto/admin-creator-list.dto';
 import type { ListCreatorsQueryDto } from './dto/list-creators-query.dto';
 
+/**
+ * The not-banned gate every visible list now carries. A ban is a window in
+ * time rather than a flag on the profile, so "not banned" is a predicate over
+ * `bannedUntil` (never set, or already served) that rides along with the
+ * listing gate on browse and with every admin segment but Banned itself.
+ *
+ * `expect.any(Date)` because the builders stamp `new Date()` as they run.
+ */
+const NOT_BANNED = {
+  OR: [{ bannedUntil: null }, { bannedUntil: { lte: expect.any(Date) } }],
+};
+
+/** A segment's own shape, plus the gate the builder now appends to it. */
+const withBanGate = (shape: unknown) => ({ AND: [shape, NOT_BANNED] });
+
 describe('creator-list-filters.util', () => {
   describe('buildListCreatorsWhere', () => {
     it('requires listed creators when no other filters', () => {
       expect(buildListCreatorsWhere({})).toEqual({
-        isListed: true,
+        AND: [{ isListed: true }, NOT_BANNED],
       });
     });
 
@@ -37,6 +52,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere({ city: 'Mumbai' })).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { city: { contains: 'Mumbai', mode: 'insensitive' } },
         ],
       });
@@ -48,6 +64,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere({ city: 'Pun' })).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { city: { contains: 'Pun', mode: 'insensitive' } },
         ],
       });
@@ -64,6 +81,7 @@ describe('creator-list-filters.util', () => {
       ).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { stateName: { equals: 'Delhi', mode: 'insensitive' } },
         ],
       });
@@ -78,6 +96,7 @@ describe('creator-list-filters.util', () => {
       ).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { stateName: { equals: 'Odisha', mode: 'insensitive' } },
         ],
       });
@@ -92,6 +111,7 @@ describe('creator-list-filters.util', () => {
       ).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { countryName: { equals: 'India', mode: 'insensitive' } },
         ],
       });
@@ -108,6 +128,7 @@ describe('creator-list-filters.util', () => {
       ).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { countryName: { equals: 'Singapore', mode: 'insensitive' } },
         ],
       });
@@ -122,6 +143,7 @@ describe('creator-list-filters.util', () => {
       ).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { city: { contains: 'Pune', mode: 'insensitive' } },
         ],
       });
@@ -134,6 +156,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             facetSelections: {
               some: {
@@ -156,6 +179,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           { city: { contains: 'Kolkata', mode: 'insensitive' } },
           {
             facetSelections: {
@@ -176,6 +200,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             packages: {
               some: {
@@ -192,6 +217,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             packages: {
               some: {
@@ -208,6 +234,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             packages: {
               some: {
@@ -227,6 +254,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             socialConnections: {
               some: {
@@ -245,6 +273,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             socialConnections: {
               some: {
@@ -263,6 +292,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere(q)).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             packages: {
               some: {
@@ -279,6 +309,7 @@ describe('creator-list-filters.util', () => {
       expect(buildListCreatorsWhere({ search: 'fashion' })).toEqual({
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             OR: [
               { city: like },
@@ -353,9 +384,9 @@ describe('creator-list-filters.util', () => {
           undefined,
           'approval_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         creatorApproval: { status: ApprovalStatus.PENDING },
-      });
+      }));
     });
 
     it('filters pending submitted profiles in profile_first mode', () => {
@@ -365,10 +396,10 @@ describe('creator-list-filters.util', () => {
           undefined,
           'profile_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         creatorApproval: { status: ApprovalStatus.PENDING },
         completeProfile: true,
-      });
+      }));
     });
 
     it('filters approved creators', () => {
@@ -378,9 +409,9 @@ describe('creator-list-filters.util', () => {
           undefined,
           'approval_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         creatorApproval: { status: ApprovalStatus.APPROVED },
-      });
+      }));
     });
 
     it('filters rejected creators for non_approved segment', () => {
@@ -390,9 +421,9 @@ describe('creator-list-filters.util', () => {
           undefined,
           'approval_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         creatorApproval: { status: ApprovalStatus.REJECTED },
-      });
+      }));
     });
 
     it('filters incomplete profiles for approved creators only in approval_first mode', () => {
@@ -402,10 +433,10 @@ describe('creator-list-filters.util', () => {
           undefined,
           'approval_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         completeProfile: false,
         creatorApproval: { status: ApprovalStatus.APPROVED },
-      });
+      }));
     });
 
     it('filters incomplete pending or approved profiles in profile_first mode', () => {
@@ -415,14 +446,14 @@ describe('creator-list-filters.util', () => {
           undefined,
           'profile_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         completeProfile: false,
         creatorApproval: {
           status: {
             in: [ApprovalStatus.PENDING, ApprovalStatus.APPROVED],
           },
         },
-      });
+      }));
     });
 
     it('keeps every incomplete non-rejected profile in Building profile', () => {
@@ -433,14 +464,14 @@ describe('creator-list-filters.util', () => {
         undefined,
         'profile_first',
       );
-      expect(where).toEqual({
+      expect(where).toEqual(withBanGate({
         completeProfile: false,
         creatorApproval: {
           status: {
             in: [ApprovalStatus.PENDING, ApprovalStatus.APPROVED],
           },
         },
-      });
+      }));
       expect(JSON.stringify(where)).not.toContain('SHORTLISTED');
     });
 
@@ -451,10 +482,10 @@ describe('creator-list-filters.util', () => {
           undefined,
           'profile_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         completeProfile: true,
         creatorApproval: { status: ApprovalStatus.SELF_COMPLETED },
-      });
+      }));
     });
 
     it('keeps self completed profiles out of the awaiting review queue', () => {
@@ -463,10 +494,10 @@ describe('creator-list-filters.util', () => {
         undefined,
         'profile_first',
       );
-      expect(pending).toEqual({
+      expect(pending).toEqual(withBanGate({
         creatorApproval: { status: ApprovalStatus.PENDING },
         completeProfile: true,
-      });
+      }));
     });
 
     it('keeps self completed profiles out of the building profile queue', () => {
@@ -475,14 +506,14 @@ describe('creator-list-filters.util', () => {
         undefined,
         'profile_first',
       );
-      expect(incomplete).toEqual({
+      expect(incomplete).toEqual(withBanGate({
         completeProfile: false,
         creatorApproval: {
           status: {
             in: [ApprovalStatus.PENDING, ApprovalStatus.APPROVED],
           },
         },
-      });
+      }));
     });
 
     it('filters withdrawn profiles', () => {
@@ -492,9 +523,9 @@ describe('creator-list-filters.util', () => {
           undefined,
           'profile_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         creatorApproval: { status: ApprovalStatus.WITHDRAWN },
-      });
+      }));
     });
 
     it('keeps withdrawn profiles out of the building profile queue', () => {
@@ -504,11 +535,11 @@ describe('creator-list-filters.util', () => {
         'profile_first',
       );
       // INCOMPLETE only matches PENDING/APPROVED, so WITHDRAWN never leaks in.
-      expect(incomplete).not.toEqual(
+      expect(incomplete).not.toEqual(withBanGate(
         expect.objectContaining({
           creatorApproval: { status: ApprovalStatus.WITHDRAWN },
         }),
-      );
+      ));
     });
 
     it('puts all rejected creators in non_approved regardless of completeProfile', () => {
@@ -518,9 +549,9 @@ describe('creator-list-filters.util', () => {
           undefined,
           'profile_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         creatorApproval: { status: ApprovalStatus.REJECTED },
-      });
+      }));
     });
 
     it('filters listed creators', () => {
@@ -530,9 +561,9 @@ describe('creator-list-filters.util', () => {
           undefined,
           'approval_first',
         ),
-      ).toEqual({
+      ).toEqual(withBanGate({
         isListed: true,
-      });
+      }));
     });
 
     it('combines segment with search', () => {
@@ -543,8 +574,12 @@ describe('creator-list-filters.util', () => {
           'approval_first',
         ),
       ).toEqual({
+        // Flat, not nested: segment, then the ban gate, then the search. One
+        // AND however many parts there are, so adding the gate did not push
+        // the search a level deeper.
         AND: [
           { isListed: true },
+          NOT_BANNED,
           {
             OR: [
               { displayName: { contains: 'jane', mode: 'insensitive' } },
@@ -557,6 +592,33 @@ describe('creator-list-filters.util', () => {
           },
         ],
       });
+    });
+
+    it('keeps banned creators out of every stage but Banned', () => {
+      // A ban leaves isListed and the approval row alone, so without this gate
+      // a banned creator would still be counted under Listed while being
+      // invisible to brands — the admin list would disagree with the site.
+      for (const segment of [
+        AdminCreatorListSegment.LISTED,
+        AdminCreatorListSegment.PENDING,
+        AdminCreatorListSegment.APPROVED,
+        AdminCreatorListSegment.INCOMPLETE,
+      ]) {
+        expect(
+          buildAdminCreatorsListWhere(segment, undefined, 'approval_first'),
+        ).toEqual({ AND: [expect.anything(), NOT_BANNED] });
+      }
+    });
+
+    it('asks for exactly the banned creators on the Banned tab', () => {
+      // The one segment that wants them, so it carries no not-banned gate.
+      expect(
+        buildAdminCreatorsListWhere(
+          AdminCreatorListSegment.BANNED,
+          undefined,
+          'approval_first',
+        ),
+      ).toEqual({ bannedUntil: { gt: expect.any(Date) } });
     });
   });
 });

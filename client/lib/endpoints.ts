@@ -114,6 +114,7 @@ export const ENDPOINTS = {
     REJECT_BRIEF: (id: string) =>
       `/api/orders/${encodeURIComponent(id)}/brief/reject`,
     CANCEL: (id: string) => `/api/orders/${encodeURIComponent(id)}/cancel`,
+    CANCELLATION_REASONS: `/api/orders/cancellation-reasons`,
     PRODUCT_SHIPMENT: (id: string) =>
       `/api/orders/${encodeURIComponent(id)}/product-shipment`,
     PRODUCT_RECEIVED: (id: string) =>
@@ -284,6 +285,11 @@ export const ENDPOINTS = {
         `/api/admin/creators/${encodeURIComponent(id)}/payout-details`,
       PUBLIC_NAME: (id: string) =>
         `/api/admin/creators/${encodeURIComponent(id)}/public-name`,
+      BAN_STATUS: (id: string) =>
+        `/api/admin/creators/${encodeURIComponent(id)}/ban-status`,
+      BAN: (id: string) => `/api/admin/creators/${encodeURIComponent(id)}/ban`,
+      UNBAN: (id: string) =>
+        `/api/admin/creators/${encodeURIComponent(id)}/unban`,
     },
     BRANDS: {
       LIST: "/api/admin/brands",
@@ -333,6 +339,8 @@ export const ENDPOINTS = {
         `/api/admin/orders/${encodeURIComponent(id)}/brief/reject`,
       CANCEL: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/cancel`,
+      FORCE_CANCEL: (id: string) =>
+        `/api/admin/orders/${encodeURIComponent(id)}/force-cancel`,
       REFUND: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/refund`,
       CLOSE_DISPUTE: (id: string) =>

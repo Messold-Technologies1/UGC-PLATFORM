@@ -54,8 +54,15 @@ describe('BriefsService revise brief for order', () => {
     acceptedOrder?: Record<string, unknown> | null;
     /** Make the order-side validation refuse, as a bad edit would. */
     revisableError?: Error;
+    /** Make storing a newly recorded pronunciation fail. */
+    audioStoreError?: Error;
+    /** Make copying the parent's pronunciation object fail. */
+    audioCopyError?: Error;
   }) {
     const brief = opts?.brief === undefined ? savedBrief : opts.brief;
+    // The service generates the fork's id up front, so that it can store the
+    // fork's pronunciation audio before the row exists. Prisma honours an id
+    // passed in data, and so does this.
     const briefCreate = jest.fn((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ ...savedBrief, id: 'brief-fork-1', ...args.data }),
     );
@@ -93,6 +100,23 @@ describe('BriefsService revise brief for order', () => {
       buildCdnUrl: jest.fn((key: string) => `https://cdn.test/${key}`),
       deleteObjectIfExists: jest.fn().mockResolvedValue(undefined),
       isTempBriefProductImageKeyForUser: jest.fn(() => true),
+      isTempBrandPronunciationAudioKeyForUser: jest.fn(
+        (userId: string, key: string) =>
+          key.startsWith(`brand-pronunciation-temp/${userId}/`),
+      ),
+      isPermanentBrandPronunciationAudioKey: jest.fn((key: string) =>
+        key.startsWith('brand-pronunciation/'),
+      ),
+      finalizeBriefPronunciationAudioKey: opts?.audioStoreError
+        ? jest.fn().mockRejectedValue(opts.audioStoreError)
+        : jest.fn(({ briefId }: { briefId: string }) =>
+            Promise.resolve(`brand-pronunciation/brief/${briefId}/new.webm`),
+          ),
+      copyBriefPronunciationAudioToBrief: opts?.audioCopyError
+        ? jest.fn().mockRejectedValue(opts.audioCopyError)
+        : jest.fn(({ briefId }: { briefId: string }) =>
+            Promise.resolve(`brand-pronunciation/brief/${briefId}/old.webm`),
+          ),
     };
     const ordersService = {
       submitBrief: jest.fn().mockResolvedValue(undefined),
@@ -133,6 +157,7 @@ describe('BriefsService revise brief for order', () => {
     );
 
     const forkData = briefCreate.mock.calls[0][0].data;
+    const forkId = forkData.id as string;
     expect(forkData.productDescription).toBe('new description');
     // Untouched fields come along, so the fork is a whole brief.
     expect(forkData.productName).toBe('Acme Serum');
@@ -141,9 +166,9 @@ describe('BriefsService revise brief for order', () => {
 
     // And the order is moved onto the copy.
     expect(ordersService.resubmitBrief).toHaveBeenCalledWith(
-      expect.objectContaining({ orderId: 'order-1', briefId: 'brief-fork-1' }),
+      expect.objectContaining({ orderId: 'order-1', briefId: forkId }),
     );
-    expect(result.id).toBe('brief-fork-1');
+    expect(result.id).toBe(forkId);
   });
 
   it('a revision of a revision still points at the original library brief', async () => {
@@ -166,27 +191,76 @@ describe('BriefsService revise brief for order', () => {
   });
 
   it('gives the fork its own image object so neither brief can blank the other', async () => {
-    const { service, storage, briefUpdate } = makeService();
+    const { service, storage, briefUpdate, briefCreate } = makeService();
 
     await service.reviseBriefForOrder({
       ...revise,
       dto: { productDescription: 'new description' },
     });
 
+    const forkId = briefCreate.mock.calls[0][0].data.id as string;
     expect(storage.copyBriefProductImageToBrief).toHaveBeenCalledWith({
       sourceKey: 'brief-product/brief-1/serum.jpg',
-      briefId: 'brief-fork-1',
+      briefId: forkId,
     });
     expect(briefUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'brief-fork-1' },
+        where: { id: forkId },
         data: expect.objectContaining({
-          productImageKey: 'brief-product/brief-fork-1/serum.jpg',
+          productImageKey: `brief-product/${forkId}/serum.jpg`,
         }),
       }),
     );
     // The original's object is left where it is.
     expect(storage.deleteObjectIfExists).not.toHaveBeenCalled();
+  });
+
+  it('submits no revision when a new pronunciation recording cannot be stored', async () => {
+    // Same rule as on create: the fork is written only once the recording is
+    // in its permanent home, so the creator is never sent a revision whose
+    // audio will 403 on them.
+    const { service, briefCreate, ordersService } = makeService({
+      audioStoreError: new Error('NoSuchKey'),
+    });
+
+    await expect(
+      service.reviseBriefForOrder({
+        ...revise,
+        dto: {
+          brandPronunciationAudioKey:
+            'brand-pronunciation-temp/user-1/new.webm',
+        } as never,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(briefCreate).not.toHaveBeenCalled();
+    expect(ordersService.resubmitBrief).not.toHaveBeenCalled();
+  });
+
+  it('still revises when the audio inherited from the parent cannot be copied', async () => {
+    // Deliberately softer than the rule above, and this is the one place the
+    // two differ. The source here is whatever key an earlier save left on the
+    // parent, which for every brief written before this fix is a temp key
+    // whose object is long gone. Refusing would make those briefs permanently
+    // un-revisable over a recording that cannot be recovered either way.
+    const { service, ordersService } = makeService({
+      brief: {
+        ...savedBrief,
+        brandPronunciationAudioKey: 'brand-pronunciation-temp/user-1/old.webm',
+        brandPronunciationAudioUrl:
+          'https://cdn.test/brand-pronunciation-temp/user-1/old.webm',
+      },
+      audioCopyError: new Error('NoSuchKey'),
+    });
+
+    await expect(
+      service.reviseBriefForOrder({
+        ...revise,
+        dto: { ctaNote: 'Link in bio' },
+      }),
+    ).resolves.toBeTruthy();
+
+    expect(ordersService.resubmitBrief).toHaveBeenCalled();
   });
 
   it('writes nothing when the order refuses the edit', async () => {

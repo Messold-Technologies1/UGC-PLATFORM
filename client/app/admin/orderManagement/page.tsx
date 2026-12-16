@@ -371,7 +371,7 @@ export default function OrderManagement() {
                       </th>
                     ) : null}
                     <th className="px-6 py-4">Package Details</th>
-                    <th className="px-6 py-4">Order Total</th>
+                    <th className="px-6 py-4">Total Paid</th>
                     <th className="px-6 py-4">Stage Date</th>
                     <th className="px-6 py-4">Due Date</th>
                     <th className="px-6 py-4">Status</th>

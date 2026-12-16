@@ -53,7 +53,7 @@ export async function fetchAuthMe(): Promise<AuthUser | null> {
   }
 }
 
-export function useMeQuery() {
+export function useMeQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: authMeQueryKey,
     queryFn: fetchAuthMe,
@@ -61,6 +61,7 @@ export function useMeQuery() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,
+    enabled: options?.enabled ?? true,
   });
 }
 

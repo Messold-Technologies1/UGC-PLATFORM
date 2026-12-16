@@ -325,14 +325,6 @@ export default function OrderRow({
         </td>
       ) : null}
       <td className="px-6 py-6">
-        <p className="font-bold text-sm text-foreground">
-          {order.packageNameSnapshot}
-        </p>
-        <p className="text-[10px] text-primary/60 mt-1 font-semibold uppercase">
-          {formatDate(order.createdAt)}
-        </p>
-      </td>
-      <td className="px-6 py-6">
         <div className="flex flex-col">
           <span className="text-sm font-bold text-foreground">
             {formatMoney(orderTotal, order.currency)}

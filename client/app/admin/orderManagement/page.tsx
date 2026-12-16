@@ -77,16 +77,6 @@ function OrderTableSkeleton({ rows }: { rows: number }) {
             <Skeleton className="mt-2 h-3 w-20" />
           </td>
           <td className="px-6 py-6">
-            <div className="flex flex-col gap-2">
-              {Array.from({ length: 3 }).map((_, line) => (
-                <div key={line} className="space-y-1">
-                  <Skeleton className="h-2 w-20" />
-                  <Skeleton className="h-3 w-24" />
-                </div>
-              ))}
-            </div>
-          </td>
-          <td className="px-6 py-6">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="mt-2 h-3 w-16" />
           </td>
@@ -186,7 +176,7 @@ export default function OrderManagement() {
   const showsCancellationReason = STATUS_TAB_GROUPS.cancelled.includes(
     activeTab as (typeof STATUS_TAB_GROUPS.cancelled)[number],
   );
-  const columnCount = showsCancellationReason ? 8 : 7;
+  const columnCount = showsCancellationReason ? 7 : 6;
   const cancelledBy: CancelledByFilter = showsCancelledByTabs
     ? parseCancelledBy(searchParams.get("by"))
     : "all";
@@ -359,7 +349,7 @@ export default function OrderManagement() {
               <table
                 className={cn(
                   "w-full text-left border-collapse",
-                  showsCancellationReason ? "min-w-[1440px]" : "min-w-[1280px]",
+                  showsCancellationReason ? "min-w-[1320px]" : "min-w-[1160px]",
                 )}
               >
                 <thead className="bg-muted/50 dark:bg-card/30 text-[11px] text-muted-foreground uppercase tracking-[0.15em] font-black whitespace-nowrap">
@@ -370,7 +360,6 @@ export default function OrderManagement() {
                         Cancellation Reason
                       </th>
                     ) : null}
-                    <th className="px-6 py-4">Package Details</th>
                     <th className="px-6 py-4">Total Paid</th>
                     <th className="px-6 py-4">Stage Date</th>
                     <th className="px-6 py-4">Due Date</th>

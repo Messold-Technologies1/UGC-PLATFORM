@@ -20,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ReasonPromptDialog } from "../reason-prompt-dialog";
 import { useCancelOrderMutation } from "../../hooks/use-cancel-order-mutation";
+import { useOrderCancellationReasonsQuery } from "../../hooks/use-order-cancellation-reasons";
+import type { OrderCancellationReasonCode } from "../../api/cancel-order";
 import { getOrderWorkTimeline } from "../../lib/delivery-timeline";
 import type { OrderCreatorSnapshot, OrderDetailsPublic } from "../../api/types";
 
@@ -196,6 +198,11 @@ export function OrderSummaryCard({
   // Open by default: what the brand bought is the point of this card, and a
   // breakdown nobody clicks reads as "no breakdown". Still collapsible.
   const [isAddOnsExpanded, setIsAddOnsExpanded] = useState(true);
+  // Only once the dialog is open: the options are a fixed list that nobody
+  // needs fetched on every order page they visit.
+  const cancellationReasonsQuery =
+    useOrderCancellationReasonsQuery(isCancelOpen);
+
   const cancelOrderMutation = useCancelOrderMutation({
     onSuccess: () => setIsCancelOpen(false),
   });
@@ -476,14 +483,28 @@ export function OrderSummaryCard({
         onOpenChange={setIsCancelOpen}
         title="Cancel this order?"
         description={`The creator will be notified that you’ve cancelled this order, along with your reason. Any amount paid will be refunded. This can’t be undone.`}
-        label="Reason for cancelling"
+        optionsLabel="Reason for cancelling"
+        optionsPlaceholder="Select a reason"
+        options={(cancellationReasonsQuery.data ?? []).map((reason) => ({
+          value: reason.code,
+          label: reason.label,
+          requiresNote: reason.requiresNote,
+        }))}
+        label="Anything to add"
         placeholder="Let the creator know why you’re cancelling…"
         confirmLabel="Cancel Order"
         pendingLabel="Cancelling..."
         isPending={cancelOrderMutation.isPending}
-        onConfirm={(note) =>
-          cancelOrderMutation.mutate({ orderId: order.id, note })
-        }
+        onConfirm={(note, reasonCode) => {
+          // The dialog cannot confirm without a selection, so this is only
+          // narrowing the type rather than a case that can happen.
+          if (!reasonCode) return;
+          cancelOrderMutation.mutate({
+            orderId: order.id,
+            reasonCode: reasonCode as OrderCancellationReasonCode,
+            note: note || undefined,
+          });
+        }}
       />
     </div>
   );

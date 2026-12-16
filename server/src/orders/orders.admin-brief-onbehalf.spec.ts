@@ -256,6 +256,7 @@ describe('OrdersService admin brief actions on behalf', () => {
     await service.cancelOrderByBrand({
       actorUserId: 'user-1',
       orderId: 'order-1',
+      reasonCode: 'CAMPAIGN_POSTPONED',
       note: 'Changing brief scope.',
     });
 
@@ -290,6 +291,7 @@ describe('OrdersService admin brief actions on behalf', () => {
     await service.cancelOrderByBrand({
       actorUserId: 'agency-owner',
       orderId: 'order-1',
+      reasonCode: 'CAMPAIGN_POSTPONED',
       note: 'Client pulled the brief.',
     });
 

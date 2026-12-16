@@ -5,6 +5,7 @@ import {
   acceptBriefAdminOrder,
   cancelAdminOrder,
   closeDisputeAdminOrder,
+  forceCancelAdminOrder,
   markAdminOrderCreatorPaid,
   refundAdminOrder,
   rejectAdminOrder,
@@ -130,6 +131,31 @@ export function useRefundAdminOrderMutation() {
     },
     onError: (error) => {
       toast.error(getErrorMessage(error, "Unable to trigger the refund."));
+    },
+  });
+}
+
+/**
+ * Force-cancel at any open stage. Separate from useCancelAdminOrderMutation,
+ * which drives the narrower pre-acceptance cancel on the order detail page.
+ */
+export function useForceCancelAdminOrderMutation(options?: {
+  onSuccess?: () => void;
+}) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: ["admin", "orders", "force-cancel"],
+    mutationFn: forceCancelAdminOrder,
+    onSuccess: async () => {
+      toast.success(
+        "Order cancelled. The brand has been credited and both sides notified.",
+      );
+      await queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
+      options?.onSuccess?.();
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Unable to cancel this order."));
     },
   });
 }

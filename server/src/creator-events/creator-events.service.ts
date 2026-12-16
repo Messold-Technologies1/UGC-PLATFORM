@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ON_LOCATION_SHOOT_OPTION_SLUG } from '../creator-profile/on-location-shoot.util';
+import { notBannedCreatorWhere } from '../creator-profile/creator-ban.util';
 import {
   notExpiredFilter,
   resolveEventDates,
@@ -248,8 +249,9 @@ export class CreatorEventsService {
         deletedAt: null,
         hiddenAt: null,
         // The same discovery gate brand browse uses. Without it an unlisted
-        // creator would reach brands through this side door.
-        creator: { isListed: true },
+        // creator would reach brands through this side door — and the ban half
+        // matters just as much, because a ban leaves isListed alone.
+        creator: { isListed: true, ...notBannedCreatorWhere() },
         // A trip that finished last week is noise to a brand browsing today.
         // A post ending today still shows for all of today.
         ...notExpiredFilter(),

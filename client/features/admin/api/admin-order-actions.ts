@@ -2,6 +2,7 @@ import api from "@/lib/api";
 import { ENDPOINTS } from "@/lib/endpoints";
 import type {
   AdminBriefActionPayload,
+  AdminForceCancelOrderPayload,
   AdminOrderActionPayload,
   AdminOrderRefundResponseDto,
   AdminRejectOrderPayload,
@@ -85,4 +86,17 @@ export async function sendAdminOrderChatMessage({
     { text, clientMessageId },
   );
   return data;
+}
+
+/**
+ * Cancel an order at ANY open stage. Distinct from `cancelAdminOrder`, which
+ * only reaches orders the creator has not accepted the brief on yet: this one
+ * credits the brand's wallet in full and lands the order on
+ * CANCELLED_CREDITED, and the server refuses it once the creator was paid.
+ */
+export async function forceCancelAdminOrder({
+  orderId,
+  reason,
+}: AdminForceCancelOrderPayload): Promise<void> {
+  await api.post(ENDPOINTS.ADMIN.ORDERS.FORCE_CANCEL(orderId), { reason });
 }

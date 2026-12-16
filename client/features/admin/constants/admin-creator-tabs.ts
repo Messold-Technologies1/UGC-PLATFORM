@@ -5,6 +5,7 @@ import {
   Clock3,
   Globe,
   ListTodo,
+  Ban,
   OctagonAlert,
   SendHorizontal,
   Sparkles,
@@ -86,6 +87,15 @@ const APPROVAL_FIRST_TABS: AdminCreatorTabConfig[] = [
     icon: OctagonAlert,
     countKey: "listedIncomplete",
     badgeClassName: "bg-rose-100 text-rose-700",
+  },
+  {
+    value: "banned",
+    label: "Banned",
+    description:
+      "Serving an admin ban — hidden from brands and un-orderable until it lapses, then back in the stage they were in.",
+    icon: Ban,
+    countKey: "banned",
+    badgeClassName: "bg-red-100 text-red-700",
   },
   {
     value: "featured",
@@ -171,6 +181,15 @@ const PROFILE_FIRST_TABS: AdminCreatorTabConfig[] = [
     badgeClassName: "bg-red-100 text-red-700",
   },
   {
+    value: "banned",
+    label: "Banned",
+    description:
+      "Serving an admin ban — hidden from brands and un-orderable until it lapses, then back in the stage they were in.",
+    icon: Ban,
+    countKey: "banned",
+    badgeClassName: "bg-red-100 text-red-700",
+  },
+  {
     value: "featured",
     label: "Featured",
     description:
@@ -242,6 +261,8 @@ export function getAdminCreatorEmptyMessage(
       return "No listed creators have a fully complete profile yet.";
     case "listed_incomplete":
       return "Every listed creator has a complete profile — nothing to chase.";
+    case "banned":
+      return "Nobody is banned right now.";
     case "featured":
       return "No listed creators yet. Once a creator is listed they appear on the board, ready to be dragged into order.";
     default:

@@ -16,6 +16,7 @@ import {
 } from "@/features/orders/lib/delivery-timeline";
 import { getOrderStageDate } from "@/features/orders/lib/order-stage-date";
 import { resolveOrderTotalInr } from "@/features/orders/lib/creator-payout";
+import { AdminOrderRowActions } from "@/features/admin/components/admin-order-row-actions";
 
 interface OrderRowProps extends AdminOrderListItemDto {
   delay?: number;
@@ -406,6 +407,14 @@ export default function OrderRow({
         ) : (
           <span className="text-xs text-muted-foreground/40">—</span>
         )}
+      </td>
+      <td className="px-6 py-6 align-top">
+        <AdminOrderRowActions
+          orderId={order.id}
+          orderStatus={order.status}
+          creatorId={creator.id}
+          creatorName={creatorLabel}
+        />
       </td>
     </tr>
   );

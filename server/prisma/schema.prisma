@@ -443,6 +443,26 @@ model CreatorProfile {
   /// Derived discovery gate = (approval APPROVED) AND completeProfile.
   /// Brands only ever see creators where this is true.
   isListed                     Boolean                     @default(false)
+  /// Admin ban. `bannedUntil` in the FUTURE means the creator is banned right
+  /// now: hidden from brand browse, their public profile 404s, and no new order
+  /// can be placed with them. They can still sign in.
+  ///
+  /// A ban deliberately touches NOTHING else — `isListed`, the approval row and
+  /// the go-live state are left exactly as they were — so the ban is a window
+  /// in time rather than a state change, and when it lapses the creator is back
+  /// in whichever stage they were in before (Listed stays Listed, Pending stays
+  /// Pending) with no job to run and nothing to restore.
+  bannedUntil                  DateTime?
+  /// When the ban was applied, and the admin reason recorded with it. Kept
+  /// after the ban lapses as the audit trail of the most recent ban.
+  bannedAt                     DateTime?
+  bannedReason                 String?
+  /// The ban length the admin typed, in days. Stored alongside `bannedUntil`
+  /// so the admin UI can show "14 days" rather than re-deriving it from dates.
+  bannedDays                   Int?
+  /// Admin who applied it. A plain column, not a relation: nothing reads back
+  /// from the User side, and a relation here would mean a wider migration.
+  bannedById                   String?                     @db.Uuid
   /// Admin "first order free" promo: when true, each brand's FIRST order with
   /// this creator is placed free (₹0, no payment). Consumed per brand once they
   /// have any prior placed order with this creator.
@@ -538,6 +558,10 @@ model CreatorProfile {
   @@index([createdAt])
   // Matches the browse-list hot path: WHERE isListed = true ORDER BY createdAt DESC.
   @@index([isListed, createdAt(sort: Desc)])
+  // Every browse and admin-segment query now carries a bannedUntil predicate
+  // (null OR <= now to exclude bans, > now for the Banned tab), and bans are a
+  // tiny fraction of the table, so the partial-shaped lookup wants its own index.
+  @@index([bannedUntil])
   // Trigram GIN indexes for free-text contains/ILIKE search (migration 20260714153600).
   @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin, map: "CreatorProfile_displayName_trgm_idx")
   @@index([city(ops: raw("gin_trgm_ops"))], type: Gin, map: "CreatorProfile_city_trgm_idx")

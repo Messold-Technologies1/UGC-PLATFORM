@@ -367,7 +367,7 @@ export default function AdminAgencyDetailPage() {
                 <tr>
                   <th className="px-8 py-4">Creator &amp; Brand</th>
                   <th className="px-8 py-4">Package Details</th>
-                  <th className="px-8 py-4">Financials</th>
+                  <th className="px-8 py-4">Total Paid</th>
                   <th className="px-8 py-4">Status</th>
                   <th className="px-8 py-4 text-right">Actions</th>
                 </tr>

@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -115,6 +117,8 @@ function mapBriefRow(b: {
 
 @Injectable()
 export class BriefsService {
+  private readonly logger = new Logger(BriefsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -187,6 +191,140 @@ export class BriefsService {
   ): void {
     if (!this.storage.isTempBriefProductImageKeyForUser(brandUserId, key)) {
       throw new BadRequestException('Invalid productImageKey');
+    }
+  }
+
+  /**
+   * The pronunciation audio the brief form just uploaded, if this request
+   * carries one that still needs promoting out of the temp prefix.
+   *
+   * The form presigns through the brand-profile endpoint, which hands back a
+   * `brand-pronunciation-temp/{userId}/...` key. A key already in its
+   * permanent home is one echoed back unchanged from a previous save and
+   * needs nothing done to it, so it returns null.
+   *
+   * Anything else is rejected rather than stored. There are only two honest
+   * shapes, and a third — another user's temp prefix, say, or a hand-typed
+   * path — is the one case that would slip past {@link
+   * storeBriefPronunciationAudio} and land in the database as a URL that
+   * cannot be played, which is the whole failure this is here to prevent.
+   */
+  private pendingPronunciationAudioKey(
+    actorUserId: string,
+    key: string | null | undefined,
+  ): string | null {
+    const trimmed = key?.trim();
+    if (!trimmed) return null;
+    if (
+      this.storage.isTempBrandPronunciationAudioKeyForUser(actorUserId, trimmed)
+    ) {
+      return trimmed;
+    }
+    if (this.storage.isPermanentBrandPronunciationAudioKey(trimmed)) {
+      return null;
+    }
+    throw new BadRequestException('Invalid brand pronunciation audio key');
+  }
+
+  /**
+   * Put a freshly uploaded pronunciation recording in its permanent home and
+   * hand back the key and URL the brief should be written with.
+   *
+   * Strict on purpose, and this is the whole point of the method: the caller
+   * stores what this returns, so a brief is never written pointing at a
+   * `brand-pronunciation-temp/` key. That is exactly the row that used to be
+   * saved happily and then 403 on playback, because the temp object does not
+   * survive. If the copy fails there is nothing worth saving, so the save
+   * fails and the brand is told to record again — a brief rejected now is
+   * recoverable, a brief saved with a dead URL is not.
+   *
+   * The temp object is deliberately left behind (`deleteTemp: false`). It is
+   * swept up only once the row that points at the copy is committed, so a
+   * failure between the two leaves the browser's upload intact and the brand
+   * can simply save again.
+   */
+  private async storeBriefPronunciationAudio(params: {
+    briefId: string;
+    tempKey: string;
+  }): Promise<{ key: string; url: string }> {
+    try {
+      const key = await this.storage.finalizeBriefPronunciationAudioKey({
+        tempKey: params.tempKey,
+        briefId: params.briefId,
+        deleteTemp: false,
+      });
+      return { key, url: this.storage.buildCdnUrl(key) };
+    } catch (error) {
+      this.logger.error(
+        `brief ${params.briefId}: could not store pronunciation audio ${params.tempKey}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      throw new BadRequestException(
+        'Your brand pronunciation recording could not be saved. Please record it again and resubmit.',
+      );
+    }
+  }
+
+  /**
+   * Delete an object nothing points at any more.
+   *
+   * Best-effort by design — every caller has already committed the row that
+   * made this object garbage, so failing here would turn a successful save
+   * into an error the brand cannot act on. `deleteObjectIfExists` does throw
+   * despite its name, hence the catch.
+   */
+  private async discardObject(
+    key: string | null | undefined,
+    context: string,
+  ): Promise<void> {
+    if (!key) return;
+    try {
+      await this.storage.deleteObjectIfExists(key);
+    } catch (error) {
+      this.logger.warn(
+        `${context}: could not delete ${key}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+    }
+  }
+
+  /**
+   * A fork that carried over the parent's audio key needs its own copy of the
+   * object, or deleting or replacing the audio on either brief would blank it
+   * on the other.
+   *
+   * Tolerant, unlike {@link storeBriefPronunciationAudio}: the source here is
+   * a key some *earlier* brief was saved with, which for every brief written
+   * before the fix is a temp key whose object is already gone. Failing hard
+   * would make those briefs permanently un-revisable over an audio file that
+   * cannot be recovered either way. The fork keeps the parent's key, which is
+   * no worse than what it inherited.
+   */
+  private async giveForkItsOwnPronunciationAudio(params: {
+    forkId: string;
+    forkAudioKey: string | null;
+  }): Promise<void> {
+    if (!params.forkAudioKey) return;
+
+    try {
+      const copiedKey = await this.storage.copyBriefPronunciationAudioToBrief({
+        sourceKey: params.forkAudioKey,
+        briefId: params.forkId,
+      });
+      if (copiedKey === params.forkAudioKey) return;
+
+      await this.prisma.brief.update({
+        where: { id: params.forkId },
+        data: {
+          brandPronunciationAudioKey: copiedKey,
+          brandPronunciationAudioUrl: this.storage.buildCdnUrl(copiedKey),
+        },
+      });
+    } catch (error) {
+      this.logger.error(
+        `brief ${params.forkId}: could not copy inherited pronunciation audio ${params.forkAudioKey}`,
+        error instanceof Error ? error.stack : undefined,
+      );
     }
   }
 
@@ -312,6 +450,24 @@ export class BriefsService {
       }
     }
 
+    // The audio is promoted out of temp BEFORE the row exists, so the brief
+    // is either written pointing at a permanent object or not written at all.
+    // That needs the id up front; Prisma's own default is a uuid too, so
+    // generating it here changes nothing about the row.
+    const briefId = randomUUID();
+    const pendingAudioKey = this.pendingPronunciationAudioKey(
+      params.actorUserId,
+      params.dto.brandPronunciationAudioKey,
+    );
+    const audio = pendingAudioKey
+      ? await this.storeBriefPronunciationAudio({
+          briefId,
+          tempKey: pendingAudioKey,
+        })
+      : null;
+    const audioKey =
+      audio?.key ?? params.dto.brandPronunciationAudioKey?.trim() ?? null;
+
     const created = await this.prisma.$transaction(async (tx) => {
       if (shouldPersistBrandNameOnProfile && brand && !ctx.isAgencyWorkspace) {
         await tx.brandProfile.update({
@@ -327,12 +483,17 @@ export class BriefsService {
 
       return tx.brief.create({
         data: {
+          id: briefId,
           brandId: brand?.id ?? null,
           agencyId: ctx.agency?.id ?? null,
           ...this.brandAccess.actorAttributionCreateData(ctx),
           brandName: briefBrandName,
-          brandPronunciationAudioKey: params.dto.brandPronunciationAudioKey,
-          brandPronunciationAudioUrl: params.dto.brandPronunciationAudioUrl,
+          brandPronunciationAudioKey: audioKey,
+          // Derived, never the client's own url field: the two are stored
+          // separately and only the key has been checked.
+          brandPronunciationAudioUrl: audioKey
+            ? (audio?.url ?? this.storage.buildCdnUrl(audioKey))
+            : null,
           industry: params.dto.industry,
           brandLogoKey: params.dto.brandLogoKey,
           brandLogoUrl: params.dto.brandLogoUrl,
@@ -376,6 +537,11 @@ export class BriefsService {
           productImageUrl: this.storage.buildCdnUrl(finalProductImageKey),
         },
       });
+    }
+
+    // The row now points at the copy, so the browser's upload is garbage.
+    if (pendingAudioKey) {
+      await this.discardObject(pendingAudioKey, `brief ${created.id}`);
     }
 
     return { id: created.id };
@@ -442,13 +608,27 @@ export class BriefsService {
     }
     await this.assertBriefNotAcceptedAnywhere(existing.id);
 
-    const { data, finalizeImageKey, clearsProductImage } =
+    const { data, finalizeImageKey, finalizeAudioKey, clearsProductImage } =
       await this.resolveBriefEdit({
         actorUserId: params.actorUserId,
         ctx,
         existing,
         dto: params.dto,
       });
+
+    // Same rule as on create: promote the recording first and write the
+    // permanent key, so the edit is rejected rather than saved with a URL
+    // that will 403.
+    const audio = finalizeAudioKey
+      ? await this.storeBriefPronunciationAudio({
+          briefId: existing.id,
+          tempKey: finalizeAudioKey,
+        })
+      : null;
+    if (audio) {
+      data.brandPronunciationAudioKey = audio.key;
+      data.brandPronunciationAudioUrl = audio.url;
+    }
 
     // Switching to a service brief clears any existing product image.
     if (clearsProductImage && existing.productImageKey) {
@@ -475,6 +655,18 @@ export class BriefsService {
       });
       if (existing.productImageKey && existing.productImageKey !== finalKey) {
         await this.storage.deleteObjectIfExists(existing.productImageKey);
+      }
+    }
+
+    // Nothing points at the browser's upload or at the audio this one
+    // replaced any more.
+    if (audio) {
+      await this.discardObject(finalizeAudioKey, `brief ${existing.id}`);
+      if (existing.brandPronunciationAudioKey !== audio.key) {
+        await this.discardObject(
+          existing.brandPronunciationAudioKey,
+          `brief ${existing.id}`,
+        );
       }
     }
 
@@ -528,6 +720,7 @@ export class BriefsService {
   }): Promise<{
     data: Record<string, unknown>;
     finalizeImageKey: string | null;
+    finalizeAudioKey: string | null;
     clearsProductImage: boolean;
     merged: {
       isProduct: boolean;
@@ -592,6 +785,18 @@ export class BriefsService {
     setIfDefined('brandLogoUrl');
     setIfDefined('brandPronunciationAudioKey');
     setIfDefined('brandPronunciationAudioUrl');
+    // Key and url are two columns the client sends separately, and only the
+    // key has been checked above. Derive the url from it so they cannot
+    // disagree: a cleared key leaves no url behind, and a key echoed back
+    // unchanged keeps the url that actually addresses it. A key promoted out
+    // of temp is written over this by the caller, which knows where it landed.
+    if ('brandPronunciationAudioKey' in data) {
+      const key = data.brandPronunciationAudioKey;
+      data.brandPronunciationAudioUrl =
+        typeof key === 'string' && key.trim()
+          ? this.storage.buildCdnUrl(key.trim())
+          : null;
+    }
     setIfDefined('productName');
     setIfDefined('productDescription');
     setIfDefined('productPageUrl');
@@ -620,6 +825,13 @@ export class BriefsService {
     return {
       data,
       finalizeImageKey,
+      // Promoted after the row is written, same as the image: the final key
+      // is derived from the brief id, which an edit already has but a create
+      // only learns once the row exists.
+      finalizeAudioKey: this.pendingPronunciationAudioKey(
+        params.actorUserId,
+        dto.brandPronunciationAudioKey,
+      ),
       clearsProductImage,
       merged: {
         isProduct,
@@ -709,12 +921,13 @@ export class BriefsService {
     if (!existing) throw new NotFoundException('Brief not found');
     this.assertBriefOwnedByContext(existing, ctx);
 
-    const { data, finalizeImageKey, merged } = await this.resolveBriefEdit({
-      actorUserId: params.actorUserId,
-      ctx,
-      existing,
-      dto: params.dto,
-    });
+    const { data, finalizeImageKey, finalizeAudioKey, merged } =
+      await this.resolveBriefEdit({
+        actorUserId: params.actorUserId,
+        ctx,
+        existing,
+        dto: params.dto,
+      });
 
     // Ownership of the order, its status, and whether the edited brief is one
     // this order can actually run on — all settled before the fork exists.
@@ -738,10 +951,28 @@ export class BriefsService {
       ...carriedOver
     } = existing;
 
+    // As on create: a newly recorded pronunciation is promoted before the
+    // fork row exists, so the revision is rejected rather than submitted to
+    // the creator with audio they cannot play.
+    const forkId = randomUUID();
+    const audio = finalizeAudioKey
+      ? await this.storeBriefPronunciationAudio({
+          briefId: forkId,
+          tempKey: finalizeAudioKey,
+        })
+      : null;
+
     const fork = await this.prisma.brief.create({
       data: {
         ...carriedOver,
         ...data,
+        id: forkId,
+        ...(audio
+          ? {
+              brandPronunciationAudioKey: audio.key,
+              brandPronunciationAudioUrl: audio.url,
+            }
+          : {}),
         referenceLinks: (data.referenceLinks ??
           existing.referenceLinks) as never,
         script: (data.script ?? existing.script) as never,
@@ -773,6 +1004,19 @@ export class BriefsService {
           productImageKey: imageKey,
           productImageUrl: imageKey ? this.storage.buildCdnUrl(imageKey) : null,
         },
+      });
+    }
+
+    // Same story for the pronunciation audio. A newly recorded one is already
+    // stored under the fork above, leaving the browser's upload to sweep up;
+    // one carried over from the parent is copied so the two briefs cannot
+    // blank each other's audio later.
+    if (audio) {
+      await this.discardObject(finalizeAudioKey, `brief ${fork.id}`);
+    } else {
+      await this.giveForkItsOwnPronunciationAudio({
+        forkId: fork.id,
+        forkAudioKey: fork.brandPronunciationAudioKey,
       });
     }
 

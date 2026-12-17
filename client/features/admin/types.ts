@@ -602,6 +602,18 @@ export interface OrderActionActor {
   role: string;
 }
 
+/** One hand-made stage move, as the admin order page shows it. */
+export interface OrderStageChangeDto {
+  id: string;
+  fromStatus: string;
+  toStatus: string;
+  notified: boolean;
+  cleared: string[];
+  createdAt: string;
+  /** Null if the admin who moved it has since been deleted. */
+  actor?: OrderActionActor | null;
+}
+
 export interface AdminOrderListItemDto {
   order: OrderListSummary;
   creator: OrderCreatorSnapshot;
@@ -729,6 +741,11 @@ export interface AdminOrderDetailsDto extends OrderDetailsPublic {
   usageRightsSettlement?: OrderUsageRightsSettlementDto;
   cancelledByActor?: OrderActionActor | null;
   briefAcceptedByActor?: OrderActionActor | null;
+  /**
+   * Hand-made stage moves on this order, newest first. Empty on every order
+   * support has never touched by hand, which is almost all of them.
+   */
+  stageHistory?: OrderStageChangeDto[];
   /** Null when no reward was granted (feature off at the time, or a free order). */
   completionCredit?: OrderCompletionCreditDto | null;
 }

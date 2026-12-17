@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useSetAdminOrderStageMutation } from "../hooks/use-admin-order-action-mutations";
+import type { OrderStageChangeDto } from "../types";
 import {
   ADMIN_STAGE_OPTIONS,
   isStageRollback,
@@ -36,6 +37,8 @@ interface OrderStageControlProps {
   orderId: string;
   status: string;
   requiresPhysicalProductShipment?: boolean | null;
+  /** Hand-made moves already made on this order, newest first. */
+  history?: OrderStageChangeDto[];
 }
 
 /** Today as YYYY-MM-DD, the format the dispatch-date field and API both take. */
@@ -44,6 +47,21 @@ function todayYmd(): string {
   const month = `${now.getMonth() + 1}`.padStart(2, "0");
   const day = `${now.getDate()}`.padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
+}
+
+/** A past move's moment, in the one format the admin pages use for dates. */
+function formatStageMoment(value: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(value));
+  } catch {
+    return value;
+  }
 }
 
 /**
@@ -59,6 +77,7 @@ export function OrderStageControl({
   orderId,
   status,
   requiresPhysicalProductShipment,
+  history,
 }: OrderStageControlProps) {
   const [target, setTarget] = useState<AdminSettableStage | null>(null);
   const [notify, setNotify] = useState(true);
@@ -170,6 +189,33 @@ export function OrderStageControl({
           </p>
         </>
       )}
+
+      {history?.length ? (
+        <div className="space-y-2 border-t border-border/60 pt-3">
+          <p className="text-[11px] font-black uppercase tracking-[0.12em] text-muted-foreground">
+            Moved by hand
+          </p>
+          <ul className="space-y-2">
+            {history.map((entry) => (
+              <li key={entry.id} className="text-[11px] leading-relaxed">
+                <p className="font-semibold text-foreground">
+                  {stageLabel(entry.fromStatus)} → {stageLabel(entry.toStatus)}
+                </p>
+                <p className="text-muted-foreground">
+                  {formatStageMoment(entry.createdAt)}
+                  {entry.actor ? ` · ${entry.actor.name}` : ""}
+                  {entry.notified ? " · notified" : " · silent"}
+                </p>
+                {entry.cleared.length ? (
+                  <p className="text-muted-foreground">
+                    Cleared {entry.cleared.join(", ")}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <Dialog open={target !== null} onOpenChange={(open) => !open && close()}>
         <DialogContent showCloseButton={!mutation.isPending}>

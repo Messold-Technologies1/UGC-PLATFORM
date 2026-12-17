@@ -14,11 +14,13 @@ import { createBrandAccessMock } from '../brand-access/brand-access.test-util';
 describe('OrdersService adminSetOrderStage', () => {
   function makeService(order: Record<string, unknown>) {
     const orderUpdate = jest.fn().mockResolvedValue({ id: 'order-1' });
+    const auditCreate = jest.fn().mockResolvedValue({ id: 'audit-1' });
     const prisma = {
       order: {
         findUnique: jest.fn().mockResolvedValue(order),
         update: orderUpdate,
       },
+      orderStageChange: { create: auditCreate },
       $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
     const orderRealtime = {
@@ -40,7 +42,7 @@ describe('OrdersService adminSetOrderStage', () => {
       { get: () => undefined } as never,
       { enabledFor: () => false, sendEvent: jest.fn() } as never,
     );
-    return { service, orderUpdate, orderRealtime, events };
+    return { service, orderUpdate, auditCreate, orderRealtime, events, prisma };
   }
 
   const shippingOrder = {
@@ -269,6 +271,77 @@ describe('OrdersService adminSetOrderStage', () => {
       }),
     ).rejects.toThrow('already at PRODUCT_RECEIVED');
     expect(orderUpdate).not.toHaveBeenCalled();
+  });
+
+  it('records who moved the stage, from where to where, in the same write', async () => {
+    // The audit row and the move are one transaction: a stage set with nobody
+    // attached to it is the situation this table exists to end, and leaving
+    // the insert outside would hand back exactly that whenever it failed.
+    const { service, auditCreate, prisma } = makeService({
+      ...shippingOrder,
+      status: 'PRODUCT_SHIPPED',
+      courierName: 'BlueDart',
+      dispatchedAt: new Date('2026-12-10T00:00:00Z'),
+    });
+
+    await service.adminSetOrderStage({
+      ...admin,
+      status: 'PRODUCT_RECEIVED',
+      notify: true,
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: {
+        orderId: 'order-1',
+        fromStatus: 'PRODUCT_SHIPPED',
+        toStatus: 'PRODUCT_RECEIVED',
+        changedByUserId: 'admin-1',
+        notified: true,
+        cleared: [],
+      },
+    });
+  });
+
+  it('records what a rollback cleared, and that nobody was told', async () => {
+    // The two facts support actually needs months later: why an order has no
+    // receipt on it, and whether the creator ever heard about that.
+    const { service, auditCreate } = makeService(received);
+
+    await service.adminSetOrderStage({
+      ...admin,
+      status: 'BRIEF_ACCEPTED',
+      notify: true,
+    });
+
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        fromStatus: 'PRODUCT_RECEIVED',
+        toStatus: 'BRIEF_ACCEPTED',
+        notified: false,
+        cleared: expect.arrayContaining([
+          'shipment details',
+          'product receipt',
+          'delivery deadline',
+        ]),
+      }),
+    });
+  });
+
+  it('writes no audit row when the move is refused', async () => {
+    const { service, auditCreate } = makeService({
+      ...received,
+      status: 'DELIVERED',
+    });
+
+    await expect(
+      service.adminSetOrderStage({
+        ...admin,
+        status: 'PRODUCT_RECEIVED',
+        notify: true,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(auditCreate).not.toHaveBeenCalled();
   });
 
   it('refuses a disputed order, which has its own resolution path', async () => {

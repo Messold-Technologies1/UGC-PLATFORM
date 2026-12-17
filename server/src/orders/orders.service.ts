@@ -3498,16 +3498,31 @@ export class OrdersService {
       };
     }
 
-    await this.updateOrder({ where: { id: order.id }, data });
-
     // A rollback has no template of its own, so `notified` is false even when
-    // the admin asked for notifications — the response says so rather than
-    // letting the page claim mail went out.
+    // the admin asked for notifications — the response, and the audit row,
+    // say so rather than letting the page claim mail went out.
     const isRollback =
       params.status === 'BRIEF_ACCEPTED' ||
       (params.status === 'PRODUCT_SHIPPED' &&
         String(order.status) === 'PRODUCT_RECEIVED');
     const notified = params.notify && !isRollback;
+
+    // The move and its audit row are one write. A stage set with no record of
+    // who set it is the situation this table exists to end, so it must not be
+    // possible to get one by having the second insert fail.
+    await this.prisma.$transaction(async (tx) => {
+      await this.updateOrder({ where: { id: order.id }, data }, tx);
+      await tx.orderStageChange.create({
+        data: {
+          orderId: order.id,
+          fromStatus: order.status,
+          toStatus: params.status,
+          changedByUserId: params.adminUserId,
+          notified,
+          cleared,
+        },
+      });
+    });
 
     if (notified && params.status === 'PRODUCT_SHIPPED') {
       await this.orderRealtime.emitOrderProductShipped({
@@ -5986,6 +6001,22 @@ export class OrdersService {
         briefAcceptedByUserId: true,
         cancelledByUser: { select: orderActionActorSelect },
         briefAcceptedByUser: { select: orderActionActorSelect },
+        // Hand-made stage moves, newest first. Capped rather than unbounded:
+        // this is a panel on a page, and an order with more than a handful of
+        // them is a conversation to have, not a list to scroll.
+        stageChanges: {
+          select: {
+            id: true,
+            fromStatus: true,
+            toStatus: true,
+            notified: true,
+            cleared: true,
+            createdAt: true,
+            changedBy: { select: orderActionActorSelect },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        },
         createdAt: true,
         updatedAt: true,
         revisionPurchases: {
@@ -6040,6 +6071,7 @@ export class OrdersService {
       briefRef,
       revisionPurchases,
       usageRightsPurchases,
+      stageChanges,
       ...orderFields
     } = order;
     const mappedOrder = this.mapOrderDetailsAdmin(orderFields);
@@ -6049,6 +6081,25 @@ export class OrdersService {
     mappedOrder.briefAcceptedByActor = this.mapOrderActionActor(
       order.briefAcceptedByUser,
     );
+    mappedOrder.stageHistory = (
+      (stageChanges ?? []) as Array<{
+        id: string;
+        fromStatus: string;
+        toStatus: string;
+        notified: boolean;
+        cleared: string[];
+        createdAt: Date;
+        changedBy: unknown;
+      }>
+    ).map((change) => ({
+      id: change.id,
+      fromStatus: change.fromStatus,
+      toStatus: change.toStatus,
+      notified: change.notified,
+      cleared: change.cleared ?? [],
+      createdAt: change.createdAt,
+      actor: this.mapOrderActionActor(change.changedBy as never),
+    }));
 
     // Full pricing ledger: what the brand paid vs what to pay the creator and
     // refund the brand (for extra revisions bought but not used).

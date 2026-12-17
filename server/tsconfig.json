@@ -10,6 +10,7 @@
     "dist",
     "src/auth/client-workspace-routing.spec.ts",
     "src/orders/delivery-stage-agreement.spec.ts",
+    "src/orders/admin-order-stage-agreement.spec.ts",
     "src/auth/login-redirect.spec.ts",
     "src/creator-profile/admin-follower-format.spec.ts"
   ],

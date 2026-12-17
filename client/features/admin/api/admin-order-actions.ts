@@ -5,8 +5,10 @@ import type {
   AdminForceCancelOrderPayload,
   AdminOrderActionPayload,
   AdminOrderRefundResponseDto,
+  AdminOrderStageResponseDto,
   AdminRejectOrderPayload,
   AdminResolveDisputePayload,
+  AdminSetOrderStagePayload,
   OrderChatMessageDto,
   SendAdminOrderChatMessagePayload,
 } from "../types";
@@ -99,4 +101,22 @@ export async function forceCancelAdminOrder({
   reason,
 }: AdminForceCancelOrderPayload): Promise<void> {
   await api.post(ENDPOINTS.ADMIN.ORDERS.FORCE_CANCEL(orderId), { reason });
+}
+
+/**
+ * Move an order's stage by hand: Brief Accepted / Product Shipped / Product
+ * Received, forwards or back. The server rewrites the stamps the stage is
+ * defined by — a rollback clears the receipt and the delivery clock with it —
+ * and sends the same mail / WhatsApp the real transition sends unless
+ * `notify` is false.
+ */
+export async function setAdminOrderStage({
+  orderId,
+  ...body
+}: AdminSetOrderStagePayload): Promise<AdminOrderStageResponseDto> {
+  const { data } = await api.post<AdminOrderStageResponseDto>(
+    ENDPOINTS.ADMIN.ORDERS.SET_STAGE(orderId),
+    body,
+  );
+  return data;
 }

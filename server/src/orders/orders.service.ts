@@ -31,6 +31,12 @@ import type { CreatorOrdersListResponseDto } from './dto/creator-orders-list-res
 import type { CreatorOrderListItemDto } from './dto/creator-order-list-item.dto';
 import type { AcceptBriefResponseDto } from './dto/accept-brief-response.dto';
 import type { MarkProductReceivedResponseDto } from './dto/mark-product-received-response.dto';
+import type { AdminOrderStageResponseDto } from './dto/admin-order-stage-response.dto';
+import {
+  ADMIN_STAGE_CHANGE_ALLOWED_FROM,
+  stageChangeBlockedReason,
+  type AdminSettableOrderStage,
+} from './admin-order-stage.util';
 import type { OrderBriefResponseDto } from './dto/order-brief-response.dto';
 import type { OrderListSummaryDto } from './dto/order-list-summary.dto';
 import type { AdminOrderDetailsResponseDto } from './dto/admin-order-details-response.dto';
@@ -3340,6 +3346,208 @@ export class OrdersService {
       productReceivedAt: updated.productReceivedAt!,
       deliveryDueAt: updated.deliveryDueAt!,
       deliveryGraceDeadlineAt: updated.deliveryGraceDeadlineAt!,
+    };
+  }
+
+  /**
+   * Support moves an order's stage by hand, within the shipping stretch.
+   *
+   * The stages here are the ones a real-world parcel gets wrong: a brand that
+   * shipped without filling the courier form in, a creator who confirmed
+   * receipt on the wrong order, a tracking number typed into the wrong row.
+   * Until now every one of those ended in a database edit, because each
+   * transition had exactly one door and it was the other party's.
+   *
+   * This does NOT bypass the transitions that mean something beyond the
+   * status: delivery, acceptance, revisions, refunds, credits and payouts all
+   * keep their own entry points. See `admin-order-stage.util.ts` for which
+   * stages are settable here and why the rest are not.
+   *
+   * A stage change rewrites the stamps the stage is defined by, rather than
+   * only the status column: rolling back to PRODUCT_SHIPPED clears the receipt
+   * AND the delivery deadlines it started, because a clock counting from a
+   * receipt the order no longer claims is worse than no clock at all. What it
+   * never touches is history the order still owns — `briefAcceptedAt` stays,
+   * and so does every delivery row, which is why an order past DELIVERED is
+   * refused outright.
+   *
+   * `notify` sends the brand and creator exactly what the real transition
+   * sends — the same event keys, so the same templates and the same WhatsApp
+   * steps, with nothing new to author. Turned off, nothing at all goes out,
+   * the in-app toast included: an admin fixing their own mis-click should not
+   * have to explain two contradictory emails afterwards. A rollback is always
+   * silent, because there is no "never mind" template and inventing one was
+   * not part of this.
+   */
+  async adminSetOrderStage(params: {
+    orderId: string;
+    adminUserId: string;
+    status: AdminSettableOrderStage;
+    notify: boolean;
+    courierName?: string | null;
+    trackingId?: string | null;
+    dispatchDateYmd?: string | null;
+  }): Promise<AdminOrderStageResponseDto> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: params.orderId },
+      select: {
+        id: true,
+        status: true,
+        requiresPhysicalProductShipment: true,
+        briefAcceptedAt: true,
+        deliveryDaysSnapshot: true,
+        courierName: true,
+        trackingId: true,
+        dispatchedAt: true,
+        productReceivedAt: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+
+    if (!order.requiresPhysicalProductShipment) {
+      throw new BadRequestException(
+        'This order has no shipping stages — nothing is sent to the creator',
+      );
+    }
+
+    const blocked = stageChangeBlockedReason(order.status);
+    if (blocked) throw new BadRequestException(blocked);
+    if (!order.briefAcceptedAt) {
+      // Belt and braces: the status check above already excludes every stage
+      // before acceptance, so this only fires on a row whose status and
+      // timestamps disagree — which is exactly when a stage edit is most
+      // likely to make things worse.
+      throw new BadRequestException(
+        'This order has no brief acceptance recorded',
+      );
+    }
+    if (String(order.status) === String(params.status)) {
+      throw new BadRequestException(`Order is already at ${params.status}`);
+    }
+
+    const now = new Date();
+    const cleared: string[] = [];
+    let data: Prisma.OrderUpdateInput;
+    let deliveryDueAt: Date | null = null;
+    let deliveryGraceDeadlineAt: Date | null = null;
+
+    if (params.status === 'BRIEF_ACCEPTED') {
+      // All the way back to "the brief is accepted, nothing has moved": the
+      // shipment and the receipt both stop being true, and so does the
+      // delivery window, which on a physical order only ever starts at
+      // receipt.
+      if (order.dispatchedAt || order.courierName || order.trackingId) {
+        cleared.push('shipment details');
+      }
+      if (order.productReceivedAt) cleared.push('product receipt');
+      cleared.push('delivery deadline');
+      data = {
+        status: 'BRIEF_ACCEPTED',
+        courierName: null,
+        trackingId: null,
+        dispatchedAt: null,
+        productReceivedAt: null,
+        deliveryDueAt: null,
+        deliveryGraceDeadlineAt: null,
+      };
+    } else if (params.status === 'PRODUCT_SHIPPED') {
+      const courierName = params.courierName?.trim();
+      if (!courierName) {
+        // The creator's shipping mail prints the courier and the date; sending
+        // it with blanks is worse than not sending it.
+        throw new BadRequestException(
+          'A courier name is required to mark an order shipped',
+        );
+      }
+      if (!params.dispatchDateYmd) {
+        throw new BadRequestException(
+          'A dispatch date is required to mark an order shipped',
+        );
+      }
+      const trackingTrimmed = params.trackingId?.trim();
+      if (order.productReceivedAt) {
+        cleared.push('product receipt', 'delivery deadline');
+      }
+      data = {
+        status: 'PRODUCT_SHIPPED',
+        courierName,
+        trackingId: trackingTrimmed?.length ? trackingTrimmed : null,
+        dispatchedAt: parseDispatchDateUtcYmd(params.dispatchDateYmd),
+        // Coming back from PRODUCT_RECEIVED, the receipt and its clock go.
+        // Coming forward from BRIEF_ACCEPTED, both are already null and this
+        // writes what is there.
+        productReceivedAt: null,
+        deliveryDueAt: null,
+        deliveryGraceDeadlineAt: null,
+      };
+    } else {
+      // PRODUCT_RECEIVED. The delivery clock starts now, exactly as it does
+      // when the creator confirms receipt themselves — support confirming on
+      // their behalf must not hand them a deadline counted from anywhere else.
+      const deadlines = computeDeliveryDeadlines(
+        now,
+        order.deliveryDaysSnapshot,
+      );
+      deliveryDueAt = deadlines.deliveryDueAt;
+      deliveryGraceDeadlineAt = deadlines.deliveryGraceDeadlineAt;
+      data = {
+        status: 'PRODUCT_RECEIVED',
+        productReceivedAt: now,
+        deliveryDueAt,
+        deliveryGraceDeadlineAt,
+      };
+    }
+
+    await this.updateOrder({ where: { id: order.id }, data });
+
+    // A rollback has no template of its own, so `notified` is false even when
+    // the admin asked for notifications — the response says so rather than
+    // letting the page claim mail went out.
+    const isRollback =
+      params.status === 'BRIEF_ACCEPTED' ||
+      (params.status === 'PRODUCT_SHIPPED' &&
+        String(order.status) === 'PRODUCT_RECEIVED');
+    const notified = params.notify && !isRollback;
+
+    if (notified && params.status === 'PRODUCT_SHIPPED') {
+      await this.orderRealtime.emitOrderProductShipped({
+        orderId: order.id,
+        courierName: data.courierName as string,
+        trackingId: (data.trackingId as string | null) ?? null,
+        dispatchedAt: data.dispatchedAt as Date,
+      });
+      void this.events.emit('order-product-shipped-for-creator', {
+        entityId: order.id,
+      });
+    }
+
+    if (notified && params.status === 'PRODUCT_RECEIVED') {
+      await this.orderRealtime.emitOrderProductReceived({
+        orderId: order.id,
+        productReceivedAt: now,
+        deliveryDueAt: deliveryDueAt!,
+        deliveryGraceDeadlineAt: deliveryGraceDeadlineAt!,
+      });
+      void this.events.emit('order-product-received-for-brand', {
+        entityId: order.id,
+      });
+      void this.events.emit('order-product-received-for-creator', {
+        entityId: order.id,
+      });
+    }
+
+    this.logger.log(
+      `[admin] order=${order.id} stage ${order.status} → ${params.status} by admin=${params.adminUserId} notified=${notified}`,
+    );
+
+    return {
+      orderId: order.id,
+      previousStatus: order.status,
+      status: params.status,
+      notified,
+      cleared,
+      deliveryDueAt,
+      deliveryGraceDeadlineAt,
     };
   }
 

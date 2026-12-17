@@ -287,10 +287,11 @@ function CreatorStatusBanner({
       // either status and dates the delivery window from the confirmation.
       const shipmentMarked = order.status === "PRODUCT_SHIPPED";
       icon = shipmentMarked ? Truck : Package;
-      // Info, not warning, in both cases: the order is waiting on the brand's
-      // parcel, and an amber banner would read as something the creator is
-      // late on.
-      variant = "info";
+      // Amber on the unmarked-shipment branch: it is the one banner here that
+      // offers a way out of a stall, and in the plain info treatment it read
+      // as scenery next to the stepper. The marked-shipped branch stays info
+      // — there the creator is simply waiting for a parcel in transit.
+      variant = shipmentMarked ? "info" : "warning";
       title = shipmentMarked
         ? "Product shipped to you"
         : "Waiting for the product";

@@ -12,13 +12,20 @@ import { createBrandAccessMock } from '../brand-access/brand-access.test-util';
  * else in the product.
  */
 describe('OrdersService adminSetOrderStage', () => {
-  function makeService(order: Record<string, unknown>) {
+  function makeService(
+    order: Record<string, unknown>,
+    options: { acceptanceClaimed?: boolean } = {},
+  ) {
     const orderUpdate = jest.fn().mockResolvedValue({ id: 'order-1' });
     const auditCreate = jest.fn().mockResolvedValue({ id: 'audit-1' });
+    const orderUpdateMany = jest
+      .fn()
+      .mockResolvedValue({ count: options.acceptanceClaimed === false ? 0 : 1 });
     const prisma = {
       order: {
         findUnique: jest.fn().mockResolvedValue(order),
         update: orderUpdate,
+        updateMany: orderUpdateMany,
       },
       orderStageChange: { create: auditCreate },
       $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
@@ -28,6 +35,13 @@ describe('OrdersService adminSetOrderStage', () => {
       emitOrderProductReceived: jest.fn().mockResolvedValue(undefined),
     };
     const events = { emit: jest.fn().mockResolvedValue(undefined) };
+    const portfolioSync = {
+      syncAcceptedOrder: jest.fn().mockResolvedValue(undefined),
+    };
+    const wallet = {
+      hasCompletionCredit: jest.fn().mockResolvedValue(false),
+      creditOrderCompletion: jest.fn().mockResolvedValue(undefined),
+    };
     const service = new OrdersService(
       prisma as never,
       {} as never,
@@ -35,14 +49,23 @@ describe('OrdersService adminSetOrderStage', () => {
       {} as never,
       createBrandAccessMock() as never,
       {} as never,
+      portfolioSync as never,
       {} as never,
-      {} as never,
-      {} as never,
+      wallet as never,
       events as never,
       { get: () => undefined } as never,
       { enabledFor: () => false, sendEvent: jest.fn() } as never,
     );
-    return { service, orderUpdate, auditCreate, orderRealtime, events, prisma };
+    return {
+      service,
+      orderUpdate,
+      orderUpdateMany,
+      auditCreate,
+      orderRealtime,
+      events,
+      prisma,
+      portfolioSync,
+    };
   }
 
   const shippingOrder = {
@@ -359,6 +382,144 @@ describe('OrdersService adminSetOrderStage', () => {
         dispatchDateYmd: '2026-12-10',
       }),
     ).rejects.toThrow('Resolve the dispute first');
+    expect(orderUpdate).not.toHaveBeenCalled();
+  });
+
+  const delivered = {
+    ...shippingOrder,
+    status: 'DELIVERED',
+    courierName: 'BlueDart',
+    dispatchedAt: new Date('2026-12-10T00:00:00Z'),
+    productReceivedAt: new Date('2026-12-12T00:00:00Z'),
+    // ACCEPTANCE_SELECT fields, for the re-read the acceptance path makes.
+    brandId: 'brand-1',
+    agencyId: null,
+    acceptedAt: null,
+    autoAcceptAt: new Date('2026-12-20T00:00:00Z'),
+    expectedAmountPaise: 500000,
+    isFreeOrder: false,
+    lastChatMessageId: null,
+  };
+
+  it('accepts delivered content through the same claim the brand uses', async () => {
+    // Not a status written by hand: the conditional claim insists on content
+    // that exists, so support cannot close an order against a delivery that
+    // is not there.
+    const { service, orderUpdateMany, events, portfolioSync } =
+      makeService(delivered);
+
+    const result = await service.adminSetOrderStage({
+      ...admin,
+      status: 'ACCEPTED',
+      notify: true,
+    });
+
+    expect(result.status).toBe('ACCEPTED');
+    const claim = orderUpdateMany.mock.calls[0][0];
+    expect(claim.where).toEqual(
+      expect.objectContaining({
+        acceptedAt: null,
+        deliveredAt: { not: null },
+        status: { in: ['DELIVERED', 'REVISION_SUBMITTED'] },
+      }),
+    );
+    expect(claim.data).toEqual(
+      expect.objectContaining({ status: 'ACCEPTED', acceptedBy: 'ADMIN' }),
+    );
+    expect(events.emit).toHaveBeenCalledWith(
+      'order-content-accepted-for-creator',
+      { entityId: 'order-1' },
+    );
+    expect(events.emit).toHaveBeenCalledWith('order-completed-for-brand', {
+      entityId: 'order-1',
+    });
+    expect(portfolioSync.syncAcceptedOrder).toHaveBeenCalledWith('order-1');
+  });
+
+  it('records an acceptance as ADMIN, not as the brand', async () => {
+    // "Did the buyer actually review this work" is the question that column
+    // answers, and a brand disputing afterwards is when somebody needs it.
+    const { service, orderUpdateMany, auditCreate } = makeService(delivered);
+
+    await service.adminSetOrderStage({
+      ...admin,
+      status: 'ACCEPTED',
+      notify: true,
+    });
+
+    expect(orderUpdateMany.mock.calls[0][0].data.acceptedBy).toBe('ADMIN');
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        fromStatus: 'DELIVERED',
+        toStatus: 'ACCEPTED',
+        changedByUserId: 'admin-1',
+        notified: true,
+      }),
+    });
+  });
+
+  it('still publishes the portfolio tile when notifications are off', async () => {
+    // The switch silences messages. The tile is a consequence of the content
+    // being approved, not a message about it, and the credit has already been
+    // awarded inside the claim.
+    const { service, events, portfolioSync } = makeService(delivered);
+
+    const result = await service.adminSetOrderStage({
+      ...admin,
+      status: 'ACCEPTED',
+      notify: false,
+    });
+
+    expect(result.notified).toBe(false);
+    expect(events.emit).not.toHaveBeenCalled();
+    expect(portfolioSync.syncAcceptedOrder).toHaveBeenCalledWith('order-1');
+  });
+
+  it('tells the admin to reload when the claim loses the race', async () => {
+    // The auto-accept sweep got there first, or the brand clicked Accept, or a
+    // dispute opened between the read and the write.
+    const { service, events } = makeService(delivered, {
+      acceptanceClaimed: false,
+    });
+
+    await expect(
+      service.adminSetOrderStage({
+        ...admin,
+        status: 'ACCEPTED',
+        notify: true,
+      }),
+    ).rejects.toThrow('reload it and check its current stage');
+    expect(events.emit).not.toHaveBeenCalled();
+  });
+
+  it('refuses to accept an order whose content is not in yet', async () => {
+    const { service, orderUpdateMany } = makeService({
+      ...shippingOrder,
+      status: 'PRODUCT_RECEIVED',
+    });
+
+    await expect(
+      service.adminSetOrderStage({
+        ...admin,
+        status: 'ACCEPTED',
+        notify: true,
+      }),
+    ).rejects.toThrow('Only an order with content delivered can be accepted');
+    expect(orderUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses to push a delivered order back into the shipping stretch', async () => {
+    // Delivery rows would be left pointing at an order whose own status says
+    // no content exists yet.
+    const { service, orderUpdate } = makeService(delivered);
+
+    await expect(
+      service.adminSetOrderStage({
+        ...admin,
+        status: 'PRODUCT_RECEIVED',
+        notify: true,
+      }),
+    ).rejects.toThrow('already delivered content');
     expect(orderUpdate).not.toHaveBeenCalled();
   });
 });

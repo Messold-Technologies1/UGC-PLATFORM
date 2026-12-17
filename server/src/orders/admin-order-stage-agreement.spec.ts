@@ -1,11 +1,16 @@
 import { OrderStatus } from '@prisma/client';
 import {
   ADMIN_SETTABLE_ORDER_STAGES,
+  ADMIN_STAGE_CHANGE_ALLOWED_FROM,
   stageChangeBlockedReason,
+  stageTransitionBlockedReason,
+  type AdminSettableOrderStage,
 } from './admin-order-stage.util';
 import {
   ADMIN_SETTABLE_STAGES as CLIENT_ADMIN_SETTABLE_STAGES,
   ADMIN_STAGE_OPTIONS,
+  stageChangeBlockedReason as clientStageChangeBlockedReason,
+  stageTransitionBlockedReason as clientStageTransitionBlockedReason,
 } from '../../../client/features/admin/lib/order-stage-options';
 
 /**
@@ -47,12 +52,63 @@ describe('admin stage control: client options agree with the server', () => {
   });
 
   it('agrees on which statuses an order can be moved FROM', () => {
+    // Not the same question as which stages can be SET: an order with content
+    // delivered can be accepted but is not itself a stage support can set.
     for (const status of Object.values(OrderStatus)) {
       const serverAllows = stageChangeBlockedReason(status) === null;
-      const clientAllows = (
-        CLIENT_ADMIN_SETTABLE_STAGES as readonly string[]
-      ).includes(status);
-      expect(clientAllows).toBe(serverAllows);
+      const clientAllows =
+        clientStageChangeBlockedReason({
+          status,
+          // Asked with a shipping order, so this is the status question alone;
+          // the shipment question is the transition matrix below.
+          requiresPhysicalProductShipment: true,
+        }) === null;
+      expect([status, clientAllows]).toEqual([status, serverAllows]);
     }
+  });
+
+  it('agrees on every from → to pair, for shipping and non-shipping orders', () => {
+    // The matrix is the real contract. Offering a move the server refuses is a
+    // dead option that fails on click; hiding one it allows is a fix support
+    // cannot reach — and with two groups of stages that do not reach each
+    // other, there are now plenty of both to get wrong.
+    for (const from of ADMIN_STAGE_CHANGE_ALLOWED_FROM) {
+      for (const to of ADMIN_SETTABLE_ORDER_STAGES) {
+        for (const ships of [true, false]) {
+          const server = stageTransitionBlockedReason({
+            from,
+            to: to as AdminSettableOrderStage,
+            requiresPhysicalProductShipment: ships,
+          });
+          const client = clientStageTransitionBlockedReason({
+            from,
+            to,
+            requiresPhysicalProductShipment: ships,
+          });
+          expect([from, to, ships, client === null]).toEqual([
+            from,
+            to,
+            ships,
+            server === null,
+          ]);
+        }
+      }
+    }
+  });
+
+  it('lets support accept only an order whose content is in', () => {
+    // The precondition the brand's own Accept has. Anywhere else, accepting
+    // would close an order against content that does not exist.
+    const acceptableFrom = ADMIN_STAGE_CHANGE_ALLOWED_FROM.filter(
+      (from) =>
+        stageTransitionBlockedReason({
+          from,
+          to: OrderStatus.ACCEPTED,
+          requiresPhysicalProductShipment: true,
+        }) === null,
+    );
+    expect(acceptableFrom.sort()).toEqual(
+      [OrderStatus.DELIVERED, OrderStatus.REVISION_SUBMITTED].sort(),
+    );
   });
 });

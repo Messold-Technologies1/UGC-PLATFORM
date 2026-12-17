@@ -816,7 +816,7 @@ export interface AdminForceCancelOrderPayload extends AdminOrderActionPayload {
  * target is PRODUCT_SHIPPED, because the creator's shipping mail prints them.
  */
 export interface AdminSetOrderStagePayload extends AdminOrderActionPayload {
-  status: "BRIEF_ACCEPTED" | "PRODUCT_SHIPPED" | "PRODUCT_RECEIVED";
+  status: "BRIEF_ACCEPTED" | "PRODUCT_SHIPPED" | "PRODUCT_RECEIVED" | "ACCEPTED";
   notify: boolean;
   courierName?: string;
   trackingId?: string;

@@ -33,8 +33,8 @@ import type { AcceptBriefResponseDto } from './dto/accept-brief-response.dto';
 import type { MarkProductReceivedResponseDto } from './dto/mark-product-received-response.dto';
 import type { AdminOrderStageResponseDto } from './dto/admin-order-stage-response.dto';
 import {
-  ADMIN_STAGE_CHANGE_ALLOWED_FROM,
   stageChangeBlockedReason,
+  stageTransitionBlockedReason,
   type AdminSettableOrderStage,
 } from './admin-order-stage.util';
 import type { OrderBriefResponseDto } from './dto/order-brief-response.dto';
@@ -3404,14 +3404,17 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Order not found');
 
-    if (!order.requiresPhysicalProductShipment) {
-      throw new BadRequestException(
-        'This order has no shipping stages — nothing is sent to the creator',
-      );
-    }
-
+    // Two checks, because the two groups of settable stages do not reach each
+    // other: the first asks whether this order can be moved at all, the second
+    // whether THIS move is one of the moves that exist.
     const blocked = stageChangeBlockedReason(order.status);
     if (blocked) throw new BadRequestException(blocked);
+    const transitionBlocked = stageTransitionBlockedReason({
+      from: order.status,
+      to: params.status,
+      requiresPhysicalProductShipment: order.requiresPhysicalProductShipment,
+    });
+    if (transitionBlocked) throw new BadRequestException(transitionBlocked);
     if (!order.briefAcceptedAt) {
       // Belt and braces: the status check above already excludes every stage
       // before acceptance, so this only fires on a row whose status and
@@ -3423,6 +3426,15 @@ export class OrdersService {
     }
     if (String(order.status) === String(params.status)) {
       throw new BadRequestException(`Order is already at ${params.status}`);
+    }
+
+    if (params.status === 'ACCEPTED') {
+      return this.adminAcceptOrder({
+        orderId: order.id,
+        adminUserId: params.adminUserId,
+        fromStatus: order.status,
+        notify: params.notify,
+      });
     }
 
     const now = new Date();
@@ -3563,6 +3575,77 @@ export class OrdersService {
       cleared,
       deliveryDueAt,
       deliveryGraceDeadlineAt,
+    };
+  }
+
+  /**
+   * Support accepts the delivered content on the brand's behalf.
+   *
+   * The brand's own Accept is the transition this runs — `claimAcceptance`,
+   * the same conditional write under the same preconditions, awarding the same
+   * completion credit and leaving the creator payable in the same way. What
+   * support gets is a second door to it, for the brand that asked over email
+   * or went quiet with days still left on the auto-accept clock. What support
+   * does NOT get is a way to close an order against content that is not there:
+   * the claim's WHERE insists on a delivery, so a hand-edited row cannot be
+   * accepted into existence.
+   *
+   * It is recorded as `acceptedBy: ADMIN` rather than BRAND, because the
+   * question that column answers — did the buyer actually review this work? —
+   * has a third answer now, and a brand disputing afterwards is exactly when
+   * somebody needs it.
+   */
+  private async adminAcceptOrder(params: {
+    orderId: string;
+    adminUserId: string;
+    fromStatus: OrderStatus;
+    notify: boolean;
+  }): Promise<AdminOrderStageResponseDto> {
+    const candidate = await this.prisma.order.findUnique({
+      where: { id: params.orderId },
+      select: ACCEPTANCE_SELECT,
+    });
+    if (!candidate) throw new NotFoundException('Order not found');
+
+    const accepted = await this.claimAcceptance(candidate, 'ADMIN', {
+      // Inside the claim's own transaction, so the audit row lands with the
+      // acceptance and the credit or not at all.
+      withinClaim: (tx) =>
+        tx.orderStageChange.create({
+          data: {
+            orderId: params.orderId,
+            fromStatus: params.fromStatus,
+            toStatus: OrderStatus.ACCEPTED,
+            changedByUserId: params.adminUserId,
+            notified: params.notify,
+            cleared: [],
+          },
+        }),
+    });
+    if (!accepted) {
+      // Lost the race, or the row stopped qualifying between the read and the
+      // write — the auto-accept sweep got there first, the brand clicked
+      // Accept, a dispute opened. Whatever happened, the stage the admin was
+      // looking at is not the stage the order is on.
+      throw new BadRequestException(
+        'This order could not be accepted — reload it and check its current stage',
+      );
+    }
+
+    this.announceAcceptance(params.orderId, 'ADMIN', params.notify);
+
+    this.logger.log(
+      `[admin] order=${params.orderId} stage ${params.fromStatus} → ACCEPTED by admin=${params.adminUserId} notified=${params.notify}`,
+    );
+
+    return {
+      orderId: params.orderId,
+      previousStatus: params.fromStatus,
+      status: 'ACCEPTED',
+      notified: params.notify,
+      cleared: [],
+      deliveryDueAt: null,
+      deliveryGraceDeadlineAt: null,
     };
   }
 
@@ -7046,7 +7129,15 @@ export class OrdersService {
    */
   private async claimAcceptance(
     order: AcceptanceCandidate,
-    acceptedBy: 'BRAND' | 'AUTO',
+    acceptedBy: 'BRAND' | 'AUTO' | 'ADMIN',
+    /**
+     * Extra writes that belong to this acceptance, run inside its transaction
+     * and only when the claim is the one that won. The admin path records who
+     * accepted; nothing else uses it.
+     */
+    options?: {
+      withinClaim?: (tx: Prisma.TransactionClient) => Promise<unknown>;
+    },
   ): Promise<boolean> {
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
@@ -7082,14 +7173,39 @@ export class OrdersService {
       if (claim.count !== 1) return false;
 
       await this.awardOrderCompletionCredit(order, tx);
+      await options?.withinClaim?.(tx);
       return true;
     });
   }
 
-  /** The after-effects of an acceptance; the brand's notice depends on how. */
+  /**
+   * The after-effects of an acceptance; the brand's notice depends on how.
+   *
+   * `notify` is for the admin path only, where support may be closing an order
+   * they have already settled with both parties by hand. It silences the two
+   * messages and nothing else: the portfolio tile below is a consequence of
+   * the content being approved, not a message about it, and the credit and
+   * payout have already happened inside the claim.
+   */
   private announceAcceptance(
     orderId: string,
-    acceptedBy: 'BRAND' | 'AUTO',
+    acceptedBy: 'BRAND' | 'AUTO' | 'ADMIN',
+    notify = true,
+  ): void {
+    if (notify) this.announceAcceptanceMessages(orderId, acceptedBy);
+
+    // Publish the approved final into the creator's portfolio as a Brand Collab.
+    // Fire-and-forget and non-fatal, like the mail above: the copy is idempotent
+    // and the backfill/reconcile re-drives anything that fails here, so it must
+    // never block acceptance.
+    void this.orderPortfolioSync
+      .syncAcceptedOrder(orderId)
+      .catch(() => undefined);
+  }
+
+  private announceAcceptanceMessages(
+    orderId: string,
+    acceptedBy: 'BRAND' | 'AUTO' | 'ADMIN',
   ): void {
     // One legacy call mailed both sides; as events they are separate so an
     // admin can turn either off.
@@ -7106,14 +7222,6 @@ export class OrdersService {
         : 'order-completed-for-brand',
       { entityId: orderId },
     );
-
-    // Publish the approved final into the creator's portfolio as a Brand Collab.
-    // Fire-and-forget and non-fatal, like the mail above: the copy is idempotent
-    // and the backfill/reconcile re-drives anything that fails here, so it must
-    // never block acceptance.
-    void this.orderPortfolioSync
-      .syncAcceptedOrder(orderId)
-      .catch(() => undefined);
   }
 
   async openDispute(params: {

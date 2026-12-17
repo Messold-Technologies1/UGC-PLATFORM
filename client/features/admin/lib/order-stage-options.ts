@@ -50,6 +50,20 @@ export const ADMIN_SETTABLE_STAGES = [
   "BRIEF_ACCEPTED",
   "PRODUCT_SHIPPED",
   "PRODUCT_RECEIVED",
+  "ACCEPTED",
+] as const;
+
+/** The shipping stretch: movable among themselves, in either direction. */
+export const ADMIN_SHIPPING_STAGES = [
+  "BRIEF_ACCEPTED",
+  "PRODUCT_SHIPPED",
+  "PRODUCT_RECEIVED",
+] as const;
+
+/** Where an order has to be for support to accept it, as for the brand. */
+export const ADMIN_ACCEPTABLE_FROM = [
+  "DELIVERED",
+  "REVISION_SUBMITTED",
 ] as const;
 
 export type AdminSettableStage = (typeof ADMIN_SETTABLE_STAGES)[number];
@@ -109,12 +123,7 @@ export const ADMIN_STAGE_OPTIONS: AdminStageOption[] = [
     settable: false,
     blockedReason: "Needs the creator's re-uploaded content",
   },
-  {
-    status: "ACCEPTED",
-    label: STAGE_LABELS.ACCEPTED,
-    settable: false,
-    blockedReason: "Credits the brand and arms the payout — the brand accepts",
-  },
+  { status: "ACCEPTED", label: STAGE_LABELS.ACCEPTED, settable: true },
   {
     status: "CREATOR_PAYMENT_DONE",
     label: STAGE_LABELS.CREATOR_PAYMENT_DONE,
@@ -163,10 +172,20 @@ export function stageChangeBlockedReason(order: {
   status: string;
   requiresPhysicalProductShipment?: boolean | null;
 }): string | null {
-  if (!order.requiresPhysicalProductShipment) {
-    return "This order has no shipping stages — nothing is sent to the creator.";
-  }
-  if ((ADMIN_SETTABLE_STAGES as readonly string[]).includes(order.status)) {
+  const movableFrom: readonly string[] = [
+    ...ADMIN_SHIPPING_STAGES,
+    ...ADMIN_ACCEPTABLE_FROM,
+  ];
+  if (movableFrom.includes(order.status)) {
+    // An order with no shipment still has somewhere to go — Accepted — so the
+    // control is only useless here when the shipping stages are the only ones
+    // on offer and the order has none.
+    if (
+      !order.requiresPhysicalProductShipment &&
+      !(ADMIN_ACCEPTABLE_FROM as readonly string[]).includes(order.status)
+    ) {
+      return "This order has no shipping stages — nothing is sent to the creator.";
+    }
     return null;
   }
   switch (order.status) {
@@ -176,10 +195,8 @@ export function stageChangeBlockedReason(order: {
     case "BRIEF_SUBMISSION_PENDING":
     case "BRIEF_SUBMITTED":
       return "The brief has not been accepted yet — use the brief actions above.";
-    case "DELIVERED":
     case "REVISION_REQUESTED":
-    case "REVISION_SUBMITTED":
-      return "The creator has already delivered content on this order.";
+      return "The creator is working on a revision — wait for them to deliver it.";
     case "ACCEPTED":
     case "CREATOR_PAYMENT_DONE":
       return "This order is already complete.";
@@ -188,6 +205,32 @@ export function stageChangeBlockedReason(order: {
     default:
       return "This order is closed.";
   }
+}
+
+/**
+ * Whether this particular move is on offer, and why not.
+ *
+ * The two groups of stages do not reach each other: an order with content
+ * delivered can be accepted but never pushed back into the shipping stretch,
+ * where delivery rows would be left pointing at an order whose own status says
+ * no content exists yet. Mirrors `stageTransitionBlockedReason` on the server.
+ */
+export function stageTransitionBlockedReason(params: {
+  from: string;
+  to: string;
+  requiresPhysicalProductShipment?: boolean | null;
+}): string | null {
+  if (params.to === "ACCEPTED") {
+    return (ADMIN_ACCEPTABLE_FROM as readonly string[]).includes(params.from)
+      ? null
+      : "Only an order with content delivered can be accepted";
+  }
+  if (!params.requiresPhysicalProductShipment) {
+    return "This order has no shipping stages";
+  }
+  return (ADMIN_SHIPPING_STAGES as readonly string[]).includes(params.from)
+    ? null
+    : "The creator has already delivered content on this order";
 }
 
 /**
@@ -214,6 +257,14 @@ export function stageChangeConsequences(from: string, to: string): string[] {
   }
   if (to === "PRODUCT_RECEIVED") {
     out.push("Starts the creator's delivery clock from today");
+  }
+  if (to === "ACCEPTED") {
+    // Said out loud because an acceptance is the one move here that spends
+    // money and cannot be walked back by moving the stage again.
+    out.push("Closes the order — the brand's review window ends here");
+    out.push("Credits the brand's completion reward, if the reward is on");
+    out.push("Makes the creator payable, ready for Mark creator paid");
+    out.push("Publishes the approved content to the creator's portfolio");
   }
   return out;
 }

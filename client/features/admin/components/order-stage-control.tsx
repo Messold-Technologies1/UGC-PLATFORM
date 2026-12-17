@@ -30,6 +30,7 @@ import {
   stageChangeBlockedReason,
   stageChangeConsequences,
   stageLabel,
+  stageTransitionBlockedReason,
   type AdminSettableStage,
 } from "../lib/order-stage-options";
 
@@ -161,14 +162,25 @@ export function OrderStageControl({
             <SelectContent>
               {ADMIN_STAGE_OPTIONS.map((option) => {
                 const isCurrent = option.status === status;
+                // A settable stage can still be out of reach from where this
+                // order stands — the shipping stretch and acceptance do not
+                // reach each other — so the row says which it is.
+                const unreachable =
+                  option.settable && !isCurrent
+                    ? stageTransitionBlockedReason({
+                        from: status,
+                        to: option.status,
+                        requiresPhysicalProductShipment,
+                      })
+                    : null;
                 const reason = isCurrent
                   ? "Current stage"
-                  : option.blockedReason;
+                  : (option.blockedReason ?? unreachable ?? undefined);
                 return (
                   <SelectItem
                     key={option.status}
                     value={option.status}
-                    disabled={!option.settable || isCurrent}
+                    disabled={!option.settable || isCurrent || !!unreachable}
                   >
                     <span className="flex flex-col items-start">
                       <span>{option.label}</span>

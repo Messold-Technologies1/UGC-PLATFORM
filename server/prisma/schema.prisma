@@ -149,6 +149,13 @@ enum OrderAcceptedBy {
   BRAND
   /// Nobody acted and the auto-accept deadline passed. See Order.autoAcceptAt.
   AUTO
+  /// Support accepted it from the admin stage control, on a brand that asked
+  /// off-platform or stopped answering. Kept distinct from BRAND because the
+  /// question this column answers — did the buyer actually review the work? —
+  /// has a third answer now, and a brand disputing afterwards is exactly when
+  /// somebody needs it. Who in support did it, and when, is in
+  /// OrderStageChange.
+  ADMIN
 }
 
 enum OrderDisputeStatus {

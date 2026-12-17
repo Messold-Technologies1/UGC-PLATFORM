@@ -160,7 +160,8 @@ export interface OrderDetailsPublic extends OrderListSummary {
    * the review deadline passed. Null until the order is accepted — and worth
    * checking before telling a brand they approved something.
    */
-  acceptedBy?: "BRAND" | "AUTO" | null;
+  /** ADMIN: support accepted it for the brand, from the admin stage control. */
+  acceptedBy?: "BRAND" | "AUTO" | "ADMIN" | null;
   revisionCount: number;
   /** Revisions granted by one paid extra-revisions purchase. */
   revisionsPerPurchase: number;

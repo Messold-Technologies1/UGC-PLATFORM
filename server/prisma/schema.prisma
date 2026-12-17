@@ -266,6 +266,7 @@ model User {
   cancelledOrders             Order[]                    @relation("OrderCancelledBy")
   briefAcceptedOrders         Order[]                    @relation("OrderBriefAcceptedBy")
   resolvedDisputes            OrderDispute[]             @relation("OrderDisputeResolvedBy")
+  orderStageChanges           OrderStageChange[]         @relation("OrderStageChangedBy")
   requestedRevisions          OrderRevision[]            @relation("OrderRevisionRequester")
   revisionPurchases           OrderRevisionPurchase[]    @relation("RevisionPurchaseCreator")
   usageRightsPurchases        OrderUsageRightsPurchase[] @relation("UsageRightsPurchaseCreator")
@@ -912,6 +913,7 @@ model Order {
   checkoutBatch        OrderCheckoutBatch?        @relation(fields: [checkoutBatchId], references: [id], onDelete: SetNull)
   coupon               Coupon?                    @relation(fields: [couponId], references: [id], onDelete: SetNull)
   disputes             OrderDispute[]
+  stageChanges         OrderStageChange[]
   revisions            OrderRevision[]
   revisionPurchases    OrderRevisionPurchase[]
   usageRightsPurchases OrderUsageRightsPurchase[]
@@ -1314,6 +1316,46 @@ model OrderRevision {
   @@unique([orderId, revisionNumber])
   @@index([orderId, createdAt])
   @@index([requestedByUserId])
+}
+
+/// One hand-made move of an order's stage: who moved it, from where to where,
+/// whether the brand and creator heard about it, and what the move undid.
+///
+/// Written by the admin stage control, which is the only path that can move a
+/// stage without the event it stands for having happened. Every other
+/// transition is its own fact with its own timestamp on the order —
+/// `briefAcceptedAt`, `dispatchedAt`, `productReceivedAt` — and those columns
+/// are the record for them. This table is for the moves those columns cannot
+/// explain: an order back at Product Shipped with a receipt that was cleared
+/// an hour ago, and nothing on the row to say a person did that.
+///
+/// Append-only: nothing in the product updates or deletes a row, and support
+/// reading an order's history is reading what actually happened to it, not a
+/// current state anyone can edit.
+model OrderStageChange {
+  id              String      @id @default(uuid()) @db.Uuid
+  orderId         String      @db.Uuid
+  fromStatus      OrderStatus
+  toStatus        OrderStatus
+  /// The admin who moved it. Nullable only so that deleting a user does not
+  /// take the audit trail with them (ON DELETE SET NULL) — never written null.
+  changedByUserId String?     @db.Uuid
+  /// Whether the brand and creator were told. False either because the admin
+  /// turned notifications off or because the move was a rollback, which has no
+  /// template of its own and is always silent.
+  notified        Boolean
+  /// What this move undid, in the words the admin was shown before confirming
+  /// ("product receipt", "delivery deadline", "shipment details"). Stored as
+  /// the reason rather than recomputed later, because the rules that decide it
+  /// can change and this row has to keep meaning what it meant on the day.
+  cleared         String[]    @default([])
+  createdAt       DateTime    @default(now())
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User? @relation("OrderStageChangedBy", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([changedByUserId, createdAt])
 }
 
 model OrderDispute {

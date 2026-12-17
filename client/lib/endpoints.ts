@@ -341,6 +341,8 @@ export const ENDPOINTS = {
         `/api/admin/orders/${encodeURIComponent(id)}/cancel`,
       FORCE_CANCEL: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/force-cancel`,
+      SET_STAGE: (id: string) =>
+        `/api/admin/orders/${encodeURIComponent(id)}/stage`,
       REFUND: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/refund`,
       CLOSE_DISPUTE: (id: string) =>

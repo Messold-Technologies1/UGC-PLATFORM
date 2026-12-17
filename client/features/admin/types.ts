@@ -602,6 +602,18 @@ export interface OrderActionActor {
   role: string;
 }
 
+/** One hand-made stage move, as the admin order page shows it. */
+export interface OrderStageChangeDto {
+  id: string;
+  fromStatus: string;
+  toStatus: string;
+  notified: boolean;
+  cleared: string[];
+  createdAt: string;
+  /** Null if the admin who moved it has since been deleted. */
+  actor?: OrderActionActor | null;
+}
+
 export interface AdminOrderListItemDto {
   order: OrderListSummary;
   creator: OrderCreatorSnapshot;
@@ -729,6 +741,11 @@ export interface AdminOrderDetailsDto extends OrderDetailsPublic {
   usageRightsSettlement?: OrderUsageRightsSettlementDto;
   cancelledByActor?: OrderActionActor | null;
   briefAcceptedByActor?: OrderActionActor | null;
+  /**
+   * Hand-made stage moves on this order, newest first. Empty on every order
+   * support has never touched by hand, which is almost all of them.
+   */
+  stageHistory?: OrderStageChangeDto[];
   /** Null when no reward was granted (feature off at the time, or a free order). */
   completionCredit?: OrderCompletionCreditDto | null;
 }
@@ -789,6 +806,31 @@ export interface AdminBriefActionPayload extends AdminOrderActionPayload {
 /** Admin force-cancelling an order at any open stage. The reason is required. */
 export interface AdminForceCancelOrderPayload extends AdminOrderActionPayload {
   reason: string;
+}
+
+/**
+ * Admin moving an order's stage by hand within the shipping stretch.
+ *
+ * `notify` sends the brand and creator the same mail / WhatsApp the real
+ * transition sends; the courier fields are required by the server when the
+ * target is PRODUCT_SHIPPED, because the creator's shipping mail prints them.
+ */
+export interface AdminSetOrderStagePayload extends AdminOrderActionPayload {
+  status: "BRIEF_ACCEPTED" | "PRODUCT_SHIPPED" | "PRODUCT_RECEIVED";
+  notify: boolean;
+  courierName?: string;
+  trackingId?: string;
+  dispatchDate?: string;
+}
+
+export interface AdminOrderStageResponseDto {
+  orderId: string;
+  previousStatus: string;
+  status: string;
+  notified: boolean;
+  cleared?: string[];
+  deliveryDueAt?: string | null;
+  deliveryGraceDeadlineAt?: string | null;
 }
 
 /** An order standing between a creator and a ban. */

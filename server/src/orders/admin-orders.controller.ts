@@ -25,6 +25,8 @@ import { AdminGuard } from '../auth/guards/admin.guard';
 import { AdminRejectOrderDto } from './dto/admin-reject-order.dto';
 import { AdminBriefActionDto } from './dto/admin-brief-action.dto';
 import { AdminForceCancelOrderDto } from './dto/admin-force-cancel-order.dto';
+import { AdminSetOrderStageDto } from './dto/admin-set-order-stage.dto';
+import { AdminOrderStageResponseDto } from './dto/admin-order-stage-response.dto';
 import { AcceptBriefResponseDto } from './dto/accept-brief-response.dto';
 import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { OrdersService } from './orders.service';
@@ -129,6 +131,32 @@ export class AdminOrdersController {
     return this.orders.adminRetryDeliveryPreview({
       orderId: id,
       deliveryId,
+    });
+  }
+
+  @Post(':id/stage')
+  @ApiOperation({
+    summary:
+      "Move an order's stage by hand within the shipping stretch (admin): Brief Accepted / Product Shipped / Product Received, forwards or back",
+    description:
+      'For parcels the normal flow got wrong — shipped without the courier form filled in, receipt confirmed on the wrong order. ' +
+      'Rewrites the stamps the stage is defined by, not just the status column, and sends the same mail / WhatsApp the real transition sends unless `notify` is false. ' +
+      'A rollback is always silent. Stages that move money or need content (delivery, acceptance, revisions, refunds, credits, payouts) keep their own endpoints and are refused here.',
+  })
+  @ApiOkResponse({ type: AdminOrderStageResponseDto })
+  async setStage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminSetOrderStageDto,
+    @Req() req: Request & { user: { id: string } },
+  ): Promise<AdminOrderStageResponseDto> {
+    return this.orders.adminSetOrderStage({
+      orderId: id,
+      adminUserId: req.user.id,
+      status: dto.status,
+      notify: dto.notify ?? true,
+      courierName: dto.courierName,
+      trackingId: dto.trackingId,
+      dispatchDateYmd: dto.dispatchDate,
     });
   }
 

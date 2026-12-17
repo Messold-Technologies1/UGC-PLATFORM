@@ -20,6 +20,14 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -251,9 +259,12 @@ function CreatorStatusBanner({
   phase: CreatorPhase;
 }) {
   const brandLabel = brandDisplayName(brand.brandName);
+  const [isConfirmReceiptOpen, setIsConfirmReceiptOpen] = useState(false);
   const markReceivedMutation = useMarkProductReceivedMutation({
-    onSuccess: () =>
-      toast.success("Product marked as received — you can start creating!"),
+    onSuccess: () => {
+      setIsConfirmReceiptOpen(false);
+      toast.success("Product marked as received — you can start creating!");
+    },
   });
   const withdrawDisputeMutation = useWithdrawCreatorDisputeMutation();
 
@@ -266,19 +277,32 @@ function CreatorStatusBanner({
   switch (phase) {
     case "new_request":
       return null;
-    case "awaiting_shipment":
-      if (order.status !== "PRODUCT_SHIPPED") {
-        return null;
-      }
-      icon = Truck;
-      variant = "info";
-      title = "Product shipped to you";
-      description = `${brandLabel} has shipped the product. Mark it as received once it arrives to start creating.`;
+    case "awaiting_shipment": {
+      // Two different waits share this phase, and only the first of them is
+      // the brand's: the parcel marked sent and not yet confirmed, and the
+      // parcel the brand never marked sent at all. The second used to show
+      // nothing, so a creator holding the product in their hands had no way
+      // to say so and no clock running — the order sat on the brand updating
+      // a field. Both get the same button; the server accepts receipt from
+      // either status and dates the delivery window from the confirmation.
+      const shipmentMarked = order.status === "PRODUCT_SHIPPED";
+      icon = shipmentMarked ? Truck : Package;
+      // Amber on the unmarked-shipment branch: it is the one banner here that
+      // offers a way out of a stall, and in the plain info treatment it read
+      // as scenery next to the stepper. The marked-shipped branch stays info
+      // — there the creator is simply waiting for a parcel in transit.
+      variant = shipmentMarked ? "info" : "warning";
+      title = shipmentMarked
+        ? "Product shipped to you"
+        : "Waiting for the product";
+      description = shipmentMarked
+        ? `${brandLabel} has shipped the product. Mark it as received once it arrives to start creating.`
+        : `${brandLabel} hasn't marked the product as shipped yet. If it has already reached you, confirm it here — your delivery deadline will be counted from today.`;
       action = (
         <Button
           className="h-10 shrink-0 rounded-xl bg-[#22c55e] px-5 font-semibold text-white shadow-sm hover:bg-[#22c55e]/90"
           disabled={markReceivedMutation.isPending}
-          onClick={() => markReceivedMutation.mutate({ orderId: order.id })}
+          onClick={() => setIsConfirmReceiptOpen(true)}
         >
           {markReceivedMutation.isPending ? (
             <Spinner className="size-4" aria-hidden />
@@ -287,10 +311,13 @@ function CreatorStatusBanner({
           )}
           {markReceivedMutation.isPending
             ? "Confirming..."
-            : "Mark Product Received"}
+            : shipmentMarked
+              ? "Mark Product Received"
+              : "I've Received the Product"}
         </Button>
       );
       break;
+    }
     case "in_progress":
       return null;
     case "revision":
@@ -389,7 +416,88 @@ function CreatorStatusBanner({
 
         {action}
       </div>
+
+      <ConfirmProductReceiptDialog
+        open={isConfirmReceiptOpen}
+        onOpenChange={setIsConfirmReceiptOpen}
+        deliveryDays={order.deliveryDaysSnapshot}
+        shipmentMarked={order.status === "PRODUCT_SHIPPED"}
+        isPending={markReceivedMutation.isPending}
+        onConfirm={() => markReceivedMutation.mutate({ orderId: order.id })}
+      />
     </>
+  );
+}
+
+/**
+ * The one-step confirmation in front of "product received".
+ *
+ * Confirming receipt is not a status tick a creator can take back: it starts
+ * the delivery clock from that moment, and nothing in the product moves it
+ * again. So the dialog says what the deadline will be before the click, not
+ * after — the number of days the package promised, counted from today.
+ */
+function ConfirmProductReceiptDialog({
+  open,
+  onOpenChange,
+  deliveryDays,
+  shipmentMarked,
+  isPending,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  deliveryDays: number;
+  shipmentMarked: boolean;
+  isPending: boolean;
+  onConfirm: () => void;
+}) {
+  const dueDate = new Date();
+  dueDate.setDate(dueDate.getDate() + deliveryDays);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Confirm you have the product</DialogTitle>
+          <DialogDescription>
+            {shipmentMarked
+              ? "Only confirm once the product is actually with you."
+              : "The brand hasn't marked this as shipped, so confirm only if the product has actually reached you."}{" "}
+            Your delivery window starts today: {deliveryDays} day
+            {deliveryDays === 1 ? "" : "s"} to deliver, due by{" "}
+            <span className="font-semibold text-foreground">
+              {fmtDate(dueDate.toISOString())}
+            </span>
+            . This can&apos;t be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2 sm:gap-2">
+          <Button
+            variant="outline"
+            className="rounded-xl"
+            disabled={isPending}
+            onClick={() => onOpenChange(false)}
+          >
+            Not yet
+          </Button>
+          <Button
+            className="rounded-xl bg-[#22c55e] font-semibold text-white hover:bg-[#22c55e]/90"
+            disabled={isPending}
+            onClick={onConfirm}
+          >
+            {isPending ? (
+              <>
+                <Spinner className="size-4" aria-hidden />
+                Confirming...
+              </>
+            ) : (
+              "Yes, I have it"
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

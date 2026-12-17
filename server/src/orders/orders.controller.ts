@@ -437,7 +437,7 @@ export class OrdersController {
   @UseGuards(JwtAuthGuard, WorkspacePermissionGuard)
   @ApiOperation({
     summary:
-      'Creator confirms physical product received (PRODUCT_RECEIVED; required before first delivery when shipment applies)',
+      'Creator confirms physical product received (PRODUCT_RECEIVED; required before first delivery when shipment applies). Allowed from PRODUCT_SHIPPED and from BRIEF_ACCEPTED, for a parcel that arrived without the brand marking it sent. Starts the delivery clock from now.',
   })
   @ApiParam({
     name: 'id',

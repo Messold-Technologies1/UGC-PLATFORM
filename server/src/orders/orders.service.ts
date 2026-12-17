@@ -3191,6 +3191,20 @@ export class OrdersService {
       );
     }
     if (String(order.status) === 'PRODUCT_SHIPPED') return;
+    // The creator can confirm receipt straight from BRIEF_ACCEPTED when the
+    // parcel arrives without ever being marked sent (see markProductReceived),
+    // so a brand catching up on its paperwork lands here on an order that has
+    // already moved past shipment. Say that, rather than naming a status the
+    // brand cannot get back to.
+    if (
+      ['PRODUCT_RECEIVED', 'DELIVERED', 'REVISION_REQUESTED', 'REVISION_SUBMITTED'].includes(
+        String(order.status),
+      )
+    ) {
+      throw new BadRequestException(
+        'The creator has already confirmed receiving the product',
+      );
+    }
     if (String(order.status) !== 'BRIEF_ACCEPTED') {
       throw new BadRequestException(
         'Order must be BRIEF_ACCEPTED before marking product shipped',
@@ -3272,9 +3286,17 @@ export class OrdersService {
         deliveryGraceDeadlineAt: order.deliveryGraceDeadlineAt,
       };
     }
-    if (String(order.status) !== 'PRODUCT_SHIPPED') {
+    // PRODUCT_SHIPPED is the usual road in, but not the only one: a brand that
+    // never got round to marking the parcel sent leaves the order sitting at
+    // BRIEF_ACCEPTED while the product is already in the creator's hands. The
+    // creator confirming receipt is the event that matters here — it is what
+    // starts the delivery clock — and making it wait on the brand's paperwork
+    // stalled an order nobody was actually blocked on. The shipment columns
+    // (courierName, trackingId, dispatchedAt) stay null in that case, which is
+    // exactly what happened: nothing was ever recorded as sent.
+    if (!['PRODUCT_SHIPPED', 'BRIEF_ACCEPTED'].includes(String(order.status))) {
       throw new BadRequestException(
-        'Order must be PRODUCT_SHIPPED before confirming receipt',
+        'Order must be BRIEF_ACCEPTED or PRODUCT_SHIPPED before confirming receipt',
       );
     }
 

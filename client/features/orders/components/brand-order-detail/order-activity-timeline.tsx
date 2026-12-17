@@ -110,21 +110,33 @@ function buildTimelineEvents(order: OrderDetailsPublic): TimelineEvent[] {
   });
 
   if (order.requiresPhysicalProductShipment) {
+    // A creator can confirm the product reached them before the brand gets
+    // round to marking it shipped, which leaves this step behind us with no
+    // courier, no tracking and no dispatch date ever recorded. Saying
+    // "Awaiting Shipment" then would ask the brand for something the creator
+    // has already received.
+    const shipmentSkipped =
+      Boolean(order.productReceivedAt) && !order.dispatchedAt;
     events.push({
       key: "shipment",
-      title: "Awaiting Shipment",
-      description: "Ship the product to the creator.",
+      title: shipmentSkipped ? "Shipment Not Recorded" : "Awaiting Shipment",
+      description: shipmentSkipped
+        ? "You didn't mark this shipped — the creator confirmed the product reached them."
+        : "Ship the product to the creator.",
       date: formatEventDate(order.dispatchedAt),
-      status: order.dispatchedAt
-        ? "completed"
-        : effectiveStatus === "BRIEF_ACCEPTED"
-          ? "active"
-          : "pending",
+      status:
+        order.dispatchedAt || shipmentSkipped
+          ? "completed"
+          : effectiveStatus === "BRIEF_ACCEPTED"
+            ? "active"
+            : "pending",
       color: order.dispatchedAt
         ? "green"
-        : effectiveStatus === "BRIEF_ACCEPTED"
-          ? "orange"
-          : "gray",
+        : shipmentSkipped
+          ? "gray"
+          : effectiveStatus === "BRIEF_ACCEPTED"
+            ? "orange"
+            : "gray",
     });
   }
 

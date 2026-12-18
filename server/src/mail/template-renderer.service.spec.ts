@@ -149,6 +149,11 @@ describe('TemplateRendererService', () => {
      */
     const TEMPLATE_OPTIONAL: EmailTemplateKey[] = [
       EmailTemplateKey.ORDER_PRODUCT_RECEIVED_FOR_CREATOR,
+      // Ship inactive with no bundled copy — the template + schedule are added
+      // in the admin UI when each is turned on.
+      EmailTemplateKey.ORDER_OVERDUE_AFTER_GRACE_FOR_CREATOR,
+      EmailTemplateKey.ORDER_BRIEF_NO_RESPONSE_FOR_CREATOR,
+      EmailTemplateKey.CREATOR_HIGH_PRICE_NO_FIRST_ORDER,
     ];
     const bundledKeys = allKeys.filter((k) => !TEMPLATE_OPTIONAL.includes(k));
 

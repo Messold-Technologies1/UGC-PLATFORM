@@ -257,6 +257,80 @@ export const profileEvents = defineEvents({
     },
   },
 
+  'creator-high-price-no-first-order': {
+    label: 'High-priced creator, 10 days live, no orders',
+    description:
+      'Nudges a creator whose starting price is above ₹1000, who has been live ' +
+      '(listed) for at least 10 days and has still not received a single paid ' +
+      'order — a prompt to revisit pricing, portfolio or availability. Enrol ' +
+      'qualifying creators from the event page. Stops at their first paid ' +
+      'order, if they are no longer listed, or if their starting price drops ' +
+      'to ₹1000 or below.',
+    recipient: CREATOR,
+    vars: {
+      ...CREATOR_PUBLIC_URL_VAR,
+      recipientName: { type: 'string', example: 'Ananya R' },
+      actionUrl: { type: 'url', example: '/creator/account' },
+    },
+    resolve: async (ctx, id) => {
+      const p = await loadCreator(ctx, id);
+      if (!p) return null;
+      return toCreatorProfile(ctx, p, {
+        actionUrl: `${ctx.frontendBaseUrl}/creator/account`,
+      });
+    },
+    // Relevant only while the creator is still listed, has received no paid
+    // order, AND their starting (lowest) package price is still above ₹1000.
+    // A first booking, a delisting, or a price cut to ₹1000 or below ends it.
+    stillRelevant: async (ctx, id) => {
+      const p = await ctx.prisma.creatorProfile.findUnique({
+        where: { id },
+        select: {
+          isListed: true,
+          packages: { select: { priceAmount: true } },
+        },
+      });
+      if (!p) return null;
+      if (!p.isListed) return false;
+      if (p.packages.length === 0) return false;
+      const startingPrice = Math.min(
+        ...p.packages.map((pkg) => Number(pkg.priceAmount)),
+      );
+      if (startingPrice <= 1000) return false;
+      const paid = await ctx.prisma.order.count({
+        where: { creatorId: id, paidAt: { not: null } },
+      });
+      return paid === 0;
+    },
+
+    /**
+     * Lists every creator who is live (listed), went live at least 10 days ago,
+     * has never received a paid order, and whose starting price is above ₹1000
+     * (has packages and none priced ₹1000 or below). `goLivePoliciesAcceptedAt`
+     * is the go-live stamp. Enrolled forward from the moment the backfill runs.
+     */
+    population: {
+      cron: '0 8 * * *',
+      page: async (ctx, cursor, take) => {
+        const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+        const rows = await ctx.prisma.creatorProfile.findMany({
+          where: {
+            isListed: true,
+            goLivePoliciesAcceptedAt: { lte: tenDaysAgo },
+            receivedOrders: { none: { paidAt: { not: null } } },
+            // Starting price above ₹1000: has packages, none priced ₹1000 or below.
+            packages: { some: {}, none: { priceAmount: { lte: 1000 } } },
+          },
+          orderBy: { id: 'asc' },
+          take,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          select: { id: true },
+        });
+        return rows.map((r) => ({ id: r.id }));
+      },
+    },
+  },
+
   'creator-profile-completion-reminder': {
     label: 'Creator profile incomplete — reminder',
     description:

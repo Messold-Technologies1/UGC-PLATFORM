@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { OrderStatus } from '@prisma/client';
 import { Cron } from '@nestjs/schedule';
 import { SentryCron } from '@sentry/nestjs';
 import { PrismaService } from '../prisma/prisma.service';
@@ -62,6 +63,8 @@ export class OrderDeliveryReminderService {
   async run(): Promise<void> {
     await this.remindBeforeDeadline();
     await this.noticeGraceBegan();
+    await this.noticeOverdueAfterGrace();
+    await this.noticeBriefNoResponse();
   }
 
   /**
@@ -115,6 +118,60 @@ export class OrderDeliveryReminderService {
       await this.events.emit('order-delivery-overdue-grace-for-creator', {
         entityId: order.id,
         occurrenceKey: order.deliveryDueAt.toISOString(),
+      });
+    }
+  }
+
+  /**
+   * A firmer nudge once the grace period itself has run out and the creator
+   * still owes delivery (and the brand has not cancelled). Keyed on the grace
+   * deadline, so one drip per missed deadline; the event's `stillRelevant`
+   * stops any later stage the moment the order is delivered or cancelled.
+   */
+  async noticeOverdueAfterGrace(): Promise<void> {
+    const now = new Date();
+    const overdue = await this.prisma.order.findMany({
+      where: {
+        status: { in: CREATOR_OWES_DELIVERY_STATUSES },
+        deliveryGraceDeadlineAt: { not: null, lte: now },
+      },
+      orderBy: { deliveryGraceDeadlineAt: 'asc' },
+      take: REMINDER_MAX_PER_RUN,
+      select: { id: true, deliveryGraceDeadlineAt: true },
+    });
+
+    for (const order of overdue) {
+      if (!order.deliveryGraceDeadlineAt) continue;
+      await this.events.emit('order-overdue-after-grace-for-creator', {
+        entityId: order.id,
+        occurrenceKey: order.deliveryGraceDeadlineAt.toISOString(),
+      });
+    }
+  }
+
+  /**
+   * Remind the creator while a submitted brief still has no response — the
+   * order is sitting in BRIEF_SUBMITTED with nothing accepted or rejected.
+   * Keyed on when the brief was submitted, so one drip per submission; a
+   * revision that re-submits a brief earns a fresh key and a fresh reminder.
+   */
+  async noticeBriefNoResponse(): Promise<void> {
+    const pending = await this.prisma.order.findMany({
+      where: {
+        status: OrderStatus.BRIEF_SUBMITTED,
+        briefAcceptedAt: null,
+        briefSubmittedAt: { not: null },
+      },
+      orderBy: { briefSubmittedAt: 'asc' },
+      take: REMINDER_MAX_PER_RUN,
+      select: { id: true, briefSubmittedAt: true },
+    });
+
+    for (const order of pending) {
+      if (!order.briefSubmittedAt) continue;
+      await this.events.emit('order-brief-no-response-for-creator', {
+        entityId: order.id,
+        occurrenceKey: order.briefSubmittedAt.toISOString(),
       });
     }
   }

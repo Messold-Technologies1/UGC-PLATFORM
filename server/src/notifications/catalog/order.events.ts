@@ -633,6 +633,84 @@ export const orderEvents = defineEvents({
     },
   },
 
+  'order-overdue-after-grace-for-creator': {
+    label: 'Grace period over, still not delivered — to creator',
+    description:
+      'A firmer nudge to a creator who still has not delivered even after the ' +
+      'grace period ended, while the brand has not cancelled. Fires while the ' +
+      'order still owes delivery and the grace deadline is already past; stops ' +
+      'the moment they deliver or the order is cancelled/disputed.',
+    recipient: CREATOR,
+    vars: {
+      ...commonVars,
+      ...brandNameVar,
+      ...creatorOrderVarsSpec,
+      ...graceDeadlineVar,
+    },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        brandName: brandDisplayName(order),
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        graceDeadline: formatDate(order.deliveryGraceDeadlineAt),
+        actionUrl: creatorOrderUrl(ctx, order.id),
+      });
+    },
+    // Relevant only while the creator still owes delivery AND the grace
+    // deadline has already passed (the in-grace window is the grace notice's).
+    // Delivering, or the order being cancelled/disputed, ends it.
+    stillRelevant: async (ctx, id) => {
+      const order = await ctx.prisma.order.findUnique({
+        where: { id },
+        select: { status: true, deliveryGraceDeadlineAt: true },
+      });
+      if (!order) return null;
+      return (
+        CREATOR_OWES_DELIVERY_STATUSES.includes(order.status) &&
+        order.deliveryGraceDeadlineAt != null &&
+        order.deliveryGraceDeadlineAt <= new Date()
+      );
+    },
+  },
+
+  'order-brief-no-response-for-creator': {
+    label: 'Brief still awaiting your response — to creator',
+    description:
+      'Reminds a creator who has not yet accepted or rejected a submitted ' +
+      'brief. Fires while the order sits in Brief Submitted; stops the moment ' +
+      'the creator acts on the brief.',
+    recipient: CREATOR,
+    vars: {
+      ...commonVars,
+      ...brandNameVar,
+      ...creatorOrderVarsSpec,
+      briefSubmittedAt: { type: 'date', example: '28 Sep 2026, 4:30 pm' },
+    },
+    resolve: async (ctx, id) => {
+      const order = await loadOrder(ctx, id);
+      if (!order) return null;
+      return toCreator(ctx, order, {
+        brandName: brandDisplayName(order),
+        packageName: order.packageNameSnapshot,
+        orderId: order.id,
+        briefSubmittedAt: formatDate(order.briefSubmittedAt),
+        actionUrl: creatorOrderBriefUrl(ctx, order.id),
+      });
+    },
+    // The nudge stops the moment the creator acts on the brief (status leaves
+    // BRIEF_SUBMITTED).
+    stillRelevant: async (ctx, id) => {
+      const order = await ctx.prisma.order.findUnique({
+        where: { id },
+        select: { status: true },
+      });
+      if (!order) return null;
+      return order.status === OrderStatus.BRIEF_SUBMITTED;
+    },
+  },
+
   // ---- delivery and completion ----
 
   'order-content-delivered-for-brand': {

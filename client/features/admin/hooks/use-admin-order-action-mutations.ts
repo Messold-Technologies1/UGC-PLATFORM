@@ -2,6 +2,7 @@ import { isAxiosError } from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  setAdminOrderStage,
   acceptBriefAdminOrder,
   cancelAdminOrder,
   closeDisputeAdminOrder,
@@ -156,6 +157,37 @@ export function useForceCancelAdminOrderMutation(options?: {
     },
     onError: (error) => {
       toast.error(getErrorMessage(error, "Unable to cancel this order."));
+    },
+  });
+}
+
+/**
+ * Move an order's stage by hand.
+ *
+ * The toast reports what actually happened rather than what was asked for:
+ * the server refuses to claim mail went out on a rollback, so a silent change
+ * says so, and anything the move cleared (a receipt, a delivery deadline) is
+ * named — those are facts the rest of the product was reading as live.
+ */
+export function useSetAdminOrderStageMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: ["admin", "orders", "set-stage"],
+    mutationFn: setAdminOrderStage,
+    onSuccess: async (result) => {
+      const cleared = result.cleared?.length
+        ? ` Cleared: ${result.cleared.join(", ")}.`
+        : "";
+      toast.success(`Stage set to ${result.status.replace(/_/g, " ")}`, {
+        description: result.notified
+          ? `Brand and creator notified.${cleared}`
+          : `No notification sent.${cleared}`,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Unable to change this order's stage."));
     },
   });
 }

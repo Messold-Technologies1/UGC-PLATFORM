@@ -191,8 +191,9 @@ export function VoiceSampleSection({
         ) : null}
       </CwFacetLabel>
       <CwFacetHelp>
-        Brands shortlist on voice as much as looks. Read one line out loud —
-        about five seconds, in a quiet room.
+        Brands want to hear how you actually sound before they book you. Pick a
+        line and just say it the way you normally talk — don&apos;t perform it.
+        Five to ten seconds, somewhere quiet.
       </CwFacetHelp>
 
       {/* Language ------------------------------------------------------- */}
@@ -250,6 +251,10 @@ export function VoiceSampleSection({
           <span className="text-[12.5px] font-semibold text-foreground">
             Pick one line to read
           </span>
+          <CwFacetHelp>
+            The pauses and &ldquo;okay, one sec&rdquo; bits are part of the
+            line. Say them — they are what makes you sound like a person.
+          </CwFacetHelp>
           {section?.scriptsFallbackToEnglish ? (
             <CwFacetHelp>
               We do not have scripted lines in this language yet. Read one of

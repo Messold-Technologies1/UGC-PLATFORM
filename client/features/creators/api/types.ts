@@ -194,6 +194,19 @@ export type CreatorProfileItemApi = {
   available?: boolean;
   unavailableFrom?: string | null;
   unavailableTo?: string | null;
+  /** Null until the creator records one. */
+  voiceSample?: CreatorVoiceSampleApi | null;
+};
+
+export type CreatorVoiceSampleApi = {
+  languageSlug: string;
+  /** Falls back to the slug when the creator has dropped that language. */
+  languageLabel: string;
+  /** The line they read, snapshotted at record time. */
+  scriptText: string;
+  audioUrl?: string | null;
+  durationMs?: number | null;
+  createdAt?: string;
 };
 
 export type SuggestedCreatorContentCategoryApi = {

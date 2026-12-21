@@ -228,6 +228,11 @@ export const ENDPOINTS = {
     ADMIN_INSTAGRAM_REFRESH_TOKENS:
       "/api/social/admin/instagram/refresh-tokens",
   },
+  CREATOR_VOICE: {
+    ME: "/api/creator-voice/me",
+    ME_LANGUAGE: "/api/creator-voice/me/language",
+    UPLOADS_PRESIGN: "/api/creator-voice/uploads/presign",
+  },
   CREATOR_PORTFOLIO: {
     UPLOADS_PRESIGN: "/api/creator-portfolio/uploads/presign",
     UPLOADS_MULTIPART_CREATE: "/api/creator-portfolio/uploads/multipart/create",
@@ -341,6 +346,8 @@ export const ENDPOINTS = {
         `/api/admin/orders/${encodeURIComponent(id)}/cancel`,
       FORCE_CANCEL: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/force-cancel`,
+      SET_STAGE: (id: string) =>
+        `/api/admin/orders/${encodeURIComponent(id)}/stage`,
       REFUND: (id: string) =>
         `/api/admin/orders/${encodeURIComponent(id)}/refund`,
       CLOSE_DISPUTE: (id: string) =>

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { OrderDetailsPublicDto } from './order-details-public.dto';
 import { OrderActionActorDto } from './order-action-actor.dto';
+import { OrderStageChangeDto } from './order-stage-change.dto';
 
 export class OrderRevisionPurchaseDto {
   @ApiProperty({
@@ -173,6 +174,13 @@ export class OrderDetailsAdminDto extends OrderDetailsPublicDto {
       'Who accepted the brief. role ADMIN = support accepted on the creator behalf.',
   })
   briefAcceptedByActor?: OrderActionActorDto | null;
+
+  @ApiPropertyOptional({
+    type: () => [OrderStageChangeDto],
+    description:
+      "Hand-made stage moves on this order, newest first — who moved it, from where to where, and whether the brand and creator were told. Empty on every order support has never touched by hand, which is almost all of them.",
+  })
+  stageHistory?: OrderStageChangeDto[];
 
   @ApiPropertyOptional({
     type: () => OrderCompletionCreditDto,

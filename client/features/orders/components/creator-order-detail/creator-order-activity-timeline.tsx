@@ -104,25 +104,40 @@ function buildCreatorTimelineEvents(order: OrderDetailsPublic): TimelineEvent[] 
 
   if (order.requiresPhysicalProductShipment) {
     const awaitingShipment = effectiveStatus === "BRIEF_ACCEPTED";
+    // The product can reach the creator without the brand ever marking it
+    // sent — the creator confirms receipt straight from BRIEF_ACCEPTED in
+    // that case. The step is then behind us with nothing recorded in it, so
+    // it reads as skipped rather than as a shipment still being waited on.
+    const shipmentSkipped =
+      Boolean(order.productReceivedAt) && !order.dispatchedAt;
     events.push({
       key: "shipment",
-      title: order.dispatchedAt ? "Product Shipped" : "Awaiting Shipment",
+      title: order.dispatchedAt
+        ? "Product Shipped"
+        : shipmentSkipped
+          ? "Shipment Not Recorded"
+          : "Awaiting Shipment",
       description: order.dispatchedAt
         ? "The brand shipped the product to your address."
-        : awaitingShipment
-          ? "Waiting for the brand to ship the product to you."
-          : "The brand will ship the product to your address.",
+        : shipmentSkipped
+          ? "The brand never marked this shipped — you confirmed the product reached you."
+          : awaitingShipment
+            ? "Waiting for the brand to ship the product to you."
+            : "The brand will ship the product to your address.",
       date: formatEventDate(order.dispatchedAt),
-      status: order.dispatchedAt
-        ? "completed"
-        : awaitingShipment
-          ? "active"
-          : "pending",
+      status:
+        order.dispatchedAt || shipmentSkipped
+          ? "completed"
+          : awaitingShipment
+            ? "active"
+            : "pending",
       color: order.dispatchedAt
         ? "green"
-        : awaitingShipment
-          ? "orange"
-          : "gray",
+        : shipmentSkipped
+          ? "gray"
+          : awaitingShipment
+            ? "orange"
+            : "gray",
     });
 
     const productReceived = Boolean(order.productReceivedAt);

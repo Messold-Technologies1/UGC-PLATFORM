@@ -54,6 +54,11 @@ export function InprogressShippingCard({
     : "";
 
   const isDelivered = !!productReceivedAt;
+  // The creator can confirm the product arrived before the brand marks it
+  // sent, so a delivered shipment can carry no courier, tracking or dispatch
+  // date at all. Those blanks are the fact to report, not a loading state.
+  const shipmentSkipped = isDelivered && !shippedAt;
+  const shippedCellText = shipmentSkipped ? "Not recorded" : shippedDateStr || "N/A";
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm relative">
@@ -101,7 +106,7 @@ export function InprogressShippingCard({
 
           <div className="grid grid-cols-[120px_1fr] gap-2 items-center">
             <span className="text-muted-foreground">Shipped On</span>
-            <span className="font-medium">{shippedDateStr || "N/A"}</span>
+            <span className="font-medium">{shippedCellText}</span>
           </div>
         </div>
 
@@ -121,9 +126,11 @@ export function InprogressShippingCard({
               />
             </div>
             <div className="pb-4">
-              <p className="text-sm font-semibold text-foreground">Shipped</p>
+              <p className="text-sm font-semibold text-foreground">
+                {shipmentSkipped ? "Shipment not recorded" : "Shipped"}
+              </p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                {shippedDateStr || "N/A"}
+                {shipmentSkipped ? "Never marked as shipped" : shippedDateStr || "N/A"}
               </p>
             </div>
           </div>
@@ -206,7 +213,9 @@ export function InprogressShippingCard({
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                    Creator marked the product as received.
+                    {shipmentSkipped
+                      ? "Creator confirmed the product reached them, without a shipment being marked."
+                      : "Creator marked the product as received."}
                   </p>
                   <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-1">
                     {deliveredDateStr}

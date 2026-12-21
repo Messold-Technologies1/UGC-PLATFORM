@@ -21,6 +21,7 @@ import {
 } from "@/features/creators/components/instagram-insights/instagram-insights";
 import type { PortfolioVideoApi } from "@/features/creator-portfolio/api/types";
 import type { CreatorProfileItemApi } from "@/features/creators/api/types";
+import { VoiceSamplePlayer } from "@/features/creator-voice/components/voice-sample-player";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Spinner } from "@/components/ui/spinner";
 import { Instagram, RefreshCw } from "lucide-react";
@@ -739,6 +740,36 @@ function ReviewProfileSections({
                   : "—"}
               </DetailField>
             </dl>
+          </ReviewSection>
+
+          {/* Sits with Portfolio rather than up by the bio: both are media the
+              reviewer has to actually play before deciding. A missing sample is
+              itself a review signal, so say so instead of hiding the section. */}
+          <ReviewSection
+            title="Voice sample"
+            description={
+              profile.voiceSample?.audioUrl
+                ? `Read in ${profile.voiceSample.languageLabel}${
+                    typeof profile.voiceSample.durationMs === "number"
+                      ? ` · ${Math.round(profile.voiceSample.durationMs / 1000)}s`
+                      : ""
+                  }`
+                : undefined
+            }
+          >
+            {profile.voiceSample?.audioUrl ? (
+              <VoiceSamplePlayer
+                sample={{
+                  languageLabel: profile.voiceSample.languageLabel,
+                  scriptText: profile.voiceSample.scriptText,
+                  audioUrl: profile.voiceSample.audioUrl,
+                  durationMs: profile.voiceSample.durationMs ?? null,
+                }}
+                showHeading={false}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">Not recorded yet.</p>
+            )}
           </ReviewSection>
 
           <ReviewSection

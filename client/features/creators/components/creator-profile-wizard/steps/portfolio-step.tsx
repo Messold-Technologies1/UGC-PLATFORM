@@ -9,6 +9,8 @@ import {
   PortfolioProcessingBanner,
 } from "@/features/creators/components/creator-profile-update/portfolio-components";
 import type { PortfolioVideoApi } from "@/features/creator-portfolio/api/types";
+import { VoiceSampleSection } from "@/features/creator-voice/components/voice-sample-section";
+import type { VoiceSection } from "@/features/creator-voice/api/types";
 import { InstagramConnectPitch } from "@/features/instagram-import/components/instagram-connect-pitch";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +65,18 @@ export type PortfolioStepProps = {
   onDismissAiNotice: () => void;
   confirmed: boolean;
   onConfirmedChange: (value: boolean) => void;
+  /**
+   * Whether to render the voice section at all. False in admin mode: the voice
+   * endpoints are all /me, so an admin editing someone else's profile has
+   * nothing to load and no way to record for them. Rendering it anyway would
+   * show the empty-state copy ("add languages on Your Base"), which is wrong.
+   */
+  showVoice: boolean;
+  /** Voice sample section state, loaded by the wizard alongside the videos. */
+  voice: VoiceSection | undefined;
+  voiceLoading: boolean;
+  voiceError: boolean;
+  onVoiceRetry: () => void;
   errors?: { bio?: string; confirmed?: string };
 };
 
@@ -89,6 +103,11 @@ export function PortfolioStep({
   onDismissAiNotice,
   confirmed,
   onConfirmedChange,
+  showVoice,
+  voice,
+  voiceLoading,
+  voiceError,
+  onVoiceRetry,
   errors = {},
 }: PortfolioStepProps) {
   const bioLen = bio.trim().length;
@@ -270,6 +289,19 @@ export function PortfolioStep({
           />
         </>
       )}
+
+      {showVoice ? (
+        <>
+          <CwHr />
+          <VoiceSampleSection
+            section={voice}
+            loading={voiceLoading}
+            error={voiceError}
+            onRetry={onVoiceRetry}
+            disabled={disabled}
+          />
+        </>
+      ) : null}
 
       <CwConfirm
         checked={confirmed}

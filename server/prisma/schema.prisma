@@ -266,6 +266,7 @@ model User {
   cancelledOrders             Order[]                    @relation("OrderCancelledBy")
   briefAcceptedOrders         Order[]                    @relation("OrderBriefAcceptedBy")
   resolvedDisputes            OrderDispute[]             @relation("OrderDisputeResolvedBy")
+  orderStageChanges           OrderStageChange[]         @relation("OrderStageChangedBy")
   requestedRevisions          OrderRevision[]            @relation("OrderRevisionRequester")
   revisionPurchases           OrderRevisionPurchase[]    @relation("RevisionPurchaseCreator")
   usageRightsPurchases        OrderUsageRightsPurchase[] @relation("UsageRightsPurchaseCreator")
@@ -554,6 +555,7 @@ model CreatorProfile {
   socialConnections SocialConnection[]
   engagementDays    CreatorEngagementDaily[]
   events            CreatorEvent[]
+  voiceSample       CreatorVoiceSample?
 
   @@index([city])
   @@index([countryName])
@@ -691,6 +693,19 @@ model CreatorProfileLanguage {
   id               String   @id @default(uuid()) @db.Uuid
   creatorProfileId String   @db.Uuid
   optionId         String   @db.Uuid
+  /// 0 = the creator's PRIMARY language, everything else 1. Mirrors the `rank`
+  /// convention CreatorProfileFacetSelection already uses for niches.
+  ///
+  /// Set from the voice-sample section, which is the only place the creator is
+  /// asked to choose one language out of the several they speak. Before that it
+  /// is 0 for every row -- the rows arrive from a wholesale replace on profile
+  /// save, which has no notion of order, so "first language" could not be read
+  /// off insertion order or catalog sortOrder without silently preferring
+  /// English for anyone who ticked it.
+  ///
+  /// A creator may therefore have no rank-0 row distinguishable from the rest;
+  /// callers must treat "no primary chosen yet" as a real state, not a bug.
+  rank             Int      @default(0)
   createdAt        DateTime @default(now())
 
   creator CreatorProfile     @relation(fields: [creatorProfileId], references: [id], onDelete: Cascade)
@@ -698,6 +713,77 @@ model CreatorProfileLanguage {
 
   @@unique([creatorProfileId, optionId])
   @@index([optionId])
+  @@index([creatorProfileId, rank])
+}
+
+/// The scripted lines a creator can read for their voice sample, one set per
+/// language. Reference data: seeded by migration, edited by hand in the DB, and
+/// never written by the app at runtime.
+///
+/// `languageSlug` is a loose reference to CreatorFacetOption.slug where
+/// dimension = LANGUAGE -- deliberately not a foreign key, so re-seeding the
+/// facet catalog cannot cascade-delete the scripts. A slug with no rows simply
+/// has no scripts, which the API reports as a fallback to English rather than
+/// an error.
+model VoiceScriptLine {
+  id           String   @id @default(uuid()) @db.Uuid
+  languageSlug String
+  /// 1..10, the order shown to the creator. Unique per language so a re-seed
+  /// updates a line in place instead of appending a duplicate.
+  lineNumber   Int
+  text         String
+  /// "active" shows in the picker; anything else hides it without breaking the
+  /// samples that already point at it.
+  status       String   @default("active")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  samples CreatorVoiceSample[]
+
+  @@unique([languageSlug, lineNumber])
+  @@index([languageSlug, status])
+}
+
+/// A creator's recorded voice sample. One per creator -- the creator picks a
+/// single primary language and reads one line in it.
+///
+/// `scriptText` is a SNAPSHOT, not a join. Editing a VoiceScriptLine later (a
+/// typo fix, a native-speaker correction) must not retroactively change what an
+/// already-recorded clip claims to say; `scriptLineId` is kept alongside it only
+/// for analytics ("which line do creators pick?") and goes null if the line is
+/// ever deleted.
+model CreatorVoiceSample {
+  id        String @id @default(uuid()) @db.Uuid
+  creatorId String @unique @db.Uuid
+
+  /// The language the creator chose to record in, as a CreatorFacetOption slug.
+  /// Always one of their own profileLanguages at the time of recording; kept
+  /// here so the clip stays labelled even if they later drop that language from
+  /// their profile.
+  languageSlug String
+  scriptLineId String? @db.Uuid
+  scriptText   String
+
+  audioKey String
+  audioUrl String?
+  /// Clip length in milliseconds, as measured by the browser before upload.
+  /// Null for rows uploaded by a client that could not decode the file.
+  durationMs Int?
+  /// Byte size as uploaded, for admin triage of a clip that will not play.
+  sizeBytes Int?
+  /// MIME type actually uploaded (audio/webm from MediaRecorder, audio/mpeg
+  /// from a picked file, ...). The browser decides, so this is not derivable
+  /// from the key alone.
+  contentType String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  creator    CreatorProfile   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  scriptLine VoiceScriptLine? @relation(fields: [scriptLineId], references: [id], onDelete: SetNull)
+
+  @@index([scriptLineId])
+  @@index([languageSlug])
 }
 
 /// Bank / UPI details for manual creator payouts. Full values are admin-only via API.
@@ -912,6 +998,7 @@ model Order {
   checkoutBatch        OrderCheckoutBatch?        @relation(fields: [checkoutBatchId], references: [id], onDelete: SetNull)
   coupon               Coupon?                    @relation(fields: [couponId], references: [id], onDelete: SetNull)
   disputes             OrderDispute[]
+  stageChanges         OrderStageChange[]
   revisions            OrderRevision[]
   revisionPurchases    OrderRevisionPurchase[]
   usageRightsPurchases OrderUsageRightsPurchase[]
@@ -1314,6 +1401,46 @@ model OrderRevision {
   @@unique([orderId, revisionNumber])
   @@index([orderId, createdAt])
   @@index([requestedByUserId])
+}
+
+/// One hand-made move of an order's stage: who moved it, from where to where,
+/// whether the brand and creator heard about it, and what the move undid.
+///
+/// Written by the admin stage control, which is the only path that can move a
+/// stage without the event it stands for having happened. Every other
+/// transition is its own fact with its own timestamp on the order —
+/// `briefAcceptedAt`, `dispatchedAt`, `productReceivedAt` — and those columns
+/// are the record for them. This table is for the moves those columns cannot
+/// explain: an order back at Product Shipped with a receipt that was cleared
+/// an hour ago, and nothing on the row to say a person did that.
+///
+/// Append-only: nothing in the product updates or deletes a row, and support
+/// reading an order's history is reading what actually happened to it, not a
+/// current state anyone can edit.
+model OrderStageChange {
+  id              String      @id @default(uuid()) @db.Uuid
+  orderId         String      @db.Uuid
+  fromStatus      OrderStatus
+  toStatus        OrderStatus
+  /// The admin who moved it. Nullable only so that deleting a user does not
+  /// take the audit trail with them (ON DELETE SET NULL) — never written null.
+  changedByUserId String?     @db.Uuid
+  /// Whether the brand and creator were told. False either because the admin
+  /// turned notifications off or because the move was a rollback, which has no
+  /// template of its own and is always silent.
+  notified        Boolean
+  /// What this move undid, in the words the admin was shown before confirming
+  /// ("product receipt", "delivery deadline", "shipment details"). Stored as
+  /// the reason rather than recomputed later, because the rules that decide it
+  /// can change and this row has to keep meaning what it meant on the day.
+  cleared         String[]    @default([])
+  createdAt       DateTime    @default(now())
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User? @relation("OrderStageChangedBy", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([changedByUserId, createdAt])
 }
 
 model OrderDispute {

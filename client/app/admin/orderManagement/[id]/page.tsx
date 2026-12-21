@@ -51,6 +51,7 @@ import {
   useRejectAdminOrderMutation,
   useRejectBriefAdminOrderMutation,
 } from "@/features/admin/hooks/use-admin-order-action-mutations";
+import { OrderStageControl } from "@/features/admin/components/order-stage-control";
 import { AdminOrderChat } from "@/features/admin/components/admin-order-chat";
 import { AdminOrderBriefAccordion } from "@/features/admin/components/admin-order-brief-accordion";
 import { AdminOrderReviewCard } from "@/features/admin/components/admin-order-review-card";
@@ -1270,6 +1271,17 @@ export default function AdminOrderDetailsPage() {
                     ) : null}
                   </div>
                 ) : null}
+                {/* The shipping stretch, forwards and back. Sits above the
+                    act-on-behalf buttons because it is the common case: a
+                    parcel the normal flow got wrong, not a brief to decide. */}
+                <OrderStageControl
+                  orderId={order.id}
+                  status={order.status}
+                  requiresPhysicalProductShipment={
+                    order.requiresPhysicalProductShipment
+                  }
+                  history={order.stageHistory}
+                />
                 {(canAcceptBrief || canRejectBrief || canCancelOrder) && (
                   <div className="space-y-3 rounded-2xl border border-border/50 bg-muted/20 p-3 dark:border-border/10">
                     <p className="text-[11px] font-black uppercase tracking-[0.12em] text-muted-foreground">

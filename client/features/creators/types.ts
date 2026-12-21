@@ -72,6 +72,21 @@ export interface CreatorProfile extends Creator {
   packages: Package[];
   addOns: AddOn[];
   reviews: Review[];
+
+  /**
+   * The creator reading one scripted line aloud. Brands play it to hear the
+   * voice and pronunciation before booking. Null until they record one.
+   */
+  voiceSample: VoiceSample | null;
+}
+
+export interface VoiceSample {
+  languageSlug: string;
+  languageLabel: string;
+  /** The line they read, as it was worded when they recorded. */
+  scriptText: string;
+  audioUrl: string | null;
+  durationMs: number | null;
 }
 
 export interface Package {

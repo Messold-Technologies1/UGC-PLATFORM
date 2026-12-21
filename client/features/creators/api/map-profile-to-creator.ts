@@ -263,5 +263,16 @@ export function mapProfileItemToCreatorProfile(
     packages: mapApiPackages(profile.packages),
     addOns: mapApiAddOns(profile.addOns),
     reviews: [],
+    // A sample with no audioUrl is unplayable, so it is no sample at all --
+    // drop it here rather than make every consumer re-check.
+    voiceSample: profile.voiceSample?.audioUrl
+      ? {
+          languageSlug: profile.voiceSample.languageSlug,
+          languageLabel: profile.voiceSample.languageLabel,
+          scriptText: profile.voiceSample.scriptText,
+          audioUrl: profile.voiceSample.audioUrl,
+          durationMs: profile.voiceSample.durationMs ?? null,
+        }
+      : null,
   };
 }

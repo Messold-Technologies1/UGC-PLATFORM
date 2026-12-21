@@ -200,6 +200,18 @@ const creatorProfileWithRelationsInclude = {
     },
   },
   stats: { select: { avgRating: true, reviewCount: true } },
+  // The creator reads one scripted line aloud so a brand can hear their voice
+  // and pronunciation before booking. One row per creator (unique creatorId),
+  // so this is a single object or null, not a list.
+  voiceSample: {
+    select: {
+      languageSlug: true,
+      scriptText: true,
+      audioUrl: true,
+      durationMs: true,
+      createdAt: true,
+    },
+  },
 } as const;
 
 function buildActiveFeaturedCreatorWhere(
@@ -528,6 +540,26 @@ export class CreatorProfileService {
         ? dob.toISOString().slice(0, 10)
         : null;
 
+    // `languageSlug` on the sample is a loose reference, not a foreign key, so
+    // there is no option row to join. The creator could only have recorded in a
+    // language that was on their profile at the time, so resolve the label from
+    // profileLanguages and fall back to the raw slug if they have since dropped
+    // it -- a clip with an odd label still beats hiding the clip.
+    const voiceSampleRow = mapped.voiceSample ?? null;
+    const voiceSample = voiceSampleRow
+      ? {
+          languageSlug: voiceSampleRow.languageSlug,
+          languageLabel:
+            (mapped.profileLanguages ?? []).find(
+              (row: any) => row.option?.slug === voiceSampleRow.languageSlug,
+            )?.option?.label ?? voiceSampleRow.languageSlug,
+          scriptText: voiceSampleRow.scriptText,
+          audioUrl: voiceSampleRow.audioUrl ?? null,
+          durationMs: voiceSampleRow.durationMs ?? null,
+          createdAt: voiceSampleRow.createdAt,
+        }
+      : null;
+
     return {
       id: mapped.id,
       userId: mapped.userId,
@@ -613,6 +645,7 @@ export class CreatorProfileService {
       completedOrders: orderCounts?.completedOrders ?? 0,
       totalEarningsPaise: orderCounts?.totalEarningsPaise ?? 0,
       topReviews,
+      voiceSample,
     };
   }
 

@@ -141,6 +141,45 @@ export class CreatorPortfolioVideoPreviewResponseDto {
   createdAt!: Date;
 }
 
+export class CreatorVoiceSampleResponseDto {
+  @ApiProperty({ example: 'hindi' })
+  languageSlug!: string;
+
+  @ApiProperty({
+    example: 'Hindi',
+    description:
+      'Display label for languageSlug. Falls back to the slug itself if the ' +
+      'creator has since removed that language from their profile.',
+  })
+  languageLabel!: string;
+
+  @ApiProperty({
+    description:
+      'The scripted line the creator read, snapshotted at record time so a ' +
+      'later correction to the script catalog cannot change what an existing ' +
+      'clip claims to say.',
+  })
+  scriptText!: string;
+
+  @ApiPropertyOptional({
+    example: 'https://cdn.example.com/creator-voice/...webm',
+    nullable: true,
+  })
+  audioUrl!: string | null;
+
+  @ApiPropertyOptional({
+    example: 7200,
+    nullable: true,
+    description:
+      'Clip length in milliseconds, measured by the browser before upload. ' +
+      'Null when the client could not decode the file.',
+  })
+  durationMs!: number | null;
+
+  @ApiProperty()
+  createdAt!: Date;
+}
+
 export class CreatorProfileResponseDto {
   @ApiProperty({ example: 'uuid' })
   id!: string;
@@ -385,4 +424,13 @@ export class CreatorProfileResponseDto {
     description: 'Top-rated brand reviews (up to 3), highest rating first.',
   })
   topReviews!: CreatorTopReviewDto[];
+
+  @ApiPropertyOptional({
+    type: () => CreatorVoiceSampleResponseDto,
+    nullable: true,
+    description:
+      'The creator reading one scripted line aloud, so a brand can hear their ' +
+      'voice and pronunciation before booking. Null until they record one.',
+  })
+  voiceSample!: CreatorVoiceSampleResponseDto | null;
 }

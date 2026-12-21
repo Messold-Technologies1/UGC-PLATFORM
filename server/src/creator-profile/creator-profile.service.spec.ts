@@ -937,6 +937,7 @@ describe('CreatorProfileService', () => {
         id: `video-${i}`,
       })),
       socialConnections: [{ id: 'ig-1' }],
+      voiceSample: { audioUrl: 'https://cdn.test/voice.webm' },
     };
 
     it('outreach still lists a creator whose only gap is payout details', async () => {

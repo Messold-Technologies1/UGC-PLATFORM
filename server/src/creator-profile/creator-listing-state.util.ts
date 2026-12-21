@@ -106,6 +106,9 @@ export async function recomputeCreatorListingState(
       shippingAddress: true,
       completeProfile: true,
       isListed: true,
+      // A row with no audioUrl is a sample nobody can play, so it does not
+      // count as recorded.
+      voiceSample: { select: { audioUrl: true } },
       creatorApproval: { select: { status: true } },
       facetSelections: {
         select: { rank: true, option: { select: { dimension: true } } },
@@ -187,6 +190,7 @@ export async function recomputeCreatorListingState(
       languageCount: profile._count.profileLanguages,
       packageCount: profile._count.packages,
       publicVideoCount,
+      hasVoiceSample: Boolean(profile.voiceSample?.audioUrl),
       mandatoryAddOnsPriced,
       instagramConnected: instagramConnectionCount > 0,
     });

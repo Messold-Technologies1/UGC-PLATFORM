@@ -27,7 +27,7 @@ type CompletenessSelect = ReturnType<typeof listedCompletenessSelect>;
 
 /** A profile row shaped like `listedCompletenessSelect()`, complete by default. */
 function profileRow(
-  overrides: { payoutDetails?: unknown } = {},
+  overrides: { payoutDetails?: unknown; voiceSample?: unknown } = {},
 ): Record<string, unknown> {
   return {
     id: 'profile-1',
@@ -69,6 +69,7 @@ function profileRow(
       id: `video-${i}`,
     })),
     socialConnections: [{ id: 'ig-1' }],
+    voiceSample: { audioUrl: 'https://cdn.test/voice.webm' },
     ...overrides,
   };
 }
@@ -133,6 +134,25 @@ describe('loadCreatorCompleteness', () => {
     expect(result.missing.map((r) => r.label)).toContain(
       PAYOUT_DETAILS_REQUIREMENT.label,
     );
+  });
+
+  // This is the path behind the post-order completion page. A creator who
+  // went live before the voice sample existed keeps their completeProfile
+  // latch -- they stay listed -- but the live checklist still asks for it, so
+  // the gap shows up there with everything else they owe.
+  it('asks a listed creator with no voice sample to record one', async () => {
+    const { prisma } = prismaStub(profileRow({ voiceSample: null }));
+    const result = await loadCreatorCompleteness(prisma, { userId: 'user-1' });
+    expect(result.complete).toBe(false);
+    expect(result.missing.map((r) => r.key)).toEqual(['voiceSample']);
+  });
+
+  it('does not accept a voice sample row whose audio never landed', async () => {
+    const { prisma } = prismaStub(
+      profileRow({ voiceSample: { audioUrl: null } }),
+    );
+    const result = await loadCreatorCompleteness(prisma, { userId: 'user-1' });
+    expect(result.missing.map((r) => r.key)).toContain('voiceSample');
   });
 
   it('throws when the profile does not exist', async () => {

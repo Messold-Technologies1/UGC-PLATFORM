@@ -36,6 +36,7 @@ function completeInput(): ProfileCompletenessInput {
     publicVideoCount: MIN_PORTFOLIO_VIDEOS,
     mandatoryAddOnsPriced: true,
     instagramConnected: true,
+    hasVoiceSample: true,
   };
 }
 
@@ -141,6 +142,7 @@ describe('evaluateProfileCompleteness', () => {
     const result = evaluateProfileCompleteness({
       ...completeInput(),
       instagramConnected: false,
+      hasVoiceSample: false,
     });
     expect(result.complete).toBe(false);
     expect(result.missing).toContain('Instagram connected');
@@ -179,6 +181,7 @@ describe('GO_LIVE_REQUIREMENTS catalog', () => {
       publicVideoCount: 0,
       mandatoryAddOnsPriced: false,
       instagramConnected: false,
+      hasVoiceSample: false,
     });
 
     const catalogLabels = new Set(GO_LIVE_REQUIREMENTS.map((r) => r.label));
@@ -304,6 +307,7 @@ describe('evaluateListedProfileCompleteness', () => {
     const { complete, missing } = evaluateListedProfileCompleteness(
       listedInput({
         instagramConnected: false,
+        hasVoiceSample: false,
         publicVideoCount: 0,
       }),
       WITH_PAYOUT,
@@ -336,6 +340,7 @@ describe('evaluateListedProfileCompleteness', () => {
       listedInput({
         hasPayoutDetails: false,
         instagramConnected: false,
+        hasVoiceSample: false,
         phoneOtpLastStatus: null,
       }),
       WITHOUT_PAYOUT,
@@ -393,6 +398,7 @@ describe('evaluateListedProfileCompleteness', () => {
         publicVideoCount: 0,
         mandatoryAddOnsPriced: false,
         instagramConnected: false,
+        hasVoiceSample: false,
       },
       WITH_PAYOUT,
     );

@@ -3197,6 +3197,7 @@ export class CreatorProfileService {
           },
           select: { id: true },
         },
+        voiceSample: { select: { audioUrl: true } },
       },
     });
 
@@ -3242,6 +3243,7 @@ export class CreatorProfileService {
         languageCount: profile.profileLanguages.length,
         packageCount: profile.packages.length,
         publicVideoCount: profile.portfolioVideos.length,
+        hasVoiceSample: Boolean(profile.voiceSample?.audioUrl),
         mandatoryAddOnsPriced: mandatoryAddOnNames.every((name) =>
           profile.addOns.some((addOn) => addOn.name === name),
         ),

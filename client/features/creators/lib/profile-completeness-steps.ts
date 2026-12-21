@@ -30,6 +30,7 @@ const REQUIREMENT_STEP: Record<string, WizardStepId> = {
   mandatoryAddOns: "pricing",
   bio: "portfolio",
   portfolioVideos: "portfolio",
+  voiceSample: "portfolio",
   payoutDetails: "payouts",
 };
 
@@ -61,7 +62,7 @@ export const COMPLETENESS_STEP_META: Record<
   },
   portfolio: {
     title: "Portfolio & bio",
-    blurb: "Proof of the work you deliver.",
+    blurb: "Proof of the work you deliver, and how you sound.",
   },
   payouts: {
     title: "Payout details",

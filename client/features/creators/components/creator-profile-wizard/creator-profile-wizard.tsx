@@ -340,6 +340,14 @@ export function CreatorProfileWizard({
   const voiceQuery = useVoiceSectionQuery({
     enabled: !adminMode && Boolean(user),
   });
+  // Self-service reads the live section, so the checklist clears the moment a
+  // take is saved. Admin mode has no voice query to read (the endpoints are
+  // all /me), so it reads the creator's real sample off the profile payload
+  // rather than assuming one exists -- hardcoding `true` for admins is what
+  // previously made Profile Strength lie about Instagram.
+  const hasVoiceSample = adminMode
+    ? Boolean(initialProfile.voiceSample?.audioUrl)
+    : Boolean(voiceQuery.data?.sample);
   const createPortfolioMutation = useCreatePortfolioVideoFlowMutation();
   const replacePortfolioMutation = useReplacePortfolioVideoFlowMutation();
   const deletePortfolioMutation = useDeletePortfolioVideoMutation();
@@ -816,6 +824,7 @@ export function CreatorProfileWizard({
       mandatoryAddOnsPriced: addOns.mandatoryAddOnsPriced,
       packageDefaultsConfirmed,
       publicVideoCount: publicPortfolioCount,
+      hasVoiceSample,
       policiesAccepted: areAllGoLivePoliciesAccepted(goLivePolicies),
       instagramConnected,
     };
@@ -839,6 +848,7 @@ export function CreatorProfileWizard({
     shippingAddress,
     selectedLanguageCount,
     publicPortfolioCount,
+    hasVoiceSample,
     goLivePolicies,
     instagramConnected,
   ]);
@@ -1076,6 +1086,11 @@ export function CreatorProfileWizard({
           missing.push(`a bio of at least ${BIO_MIN_CHARS} characters`);
         if (!portfolioConfirmed)
           missing.push("the portfolio video confirmation");
+        // The voice section is self-service only -- an admin has no way to
+        // record on a creator's behalf, so blocking them on it would strand
+        // them on a step they cannot clear. The server still enforces it for
+        // the creator, and the Go Live summary still reports it either way.
+        if (!adminMode && !hasVoiceSample) missing.push("a voice sample");
       } else if (id === "intro-video") {
         // The intro video is optional — a creator can save this step without
         // one. Only ask for the confirmation once a video has been added.
@@ -1118,6 +1133,7 @@ export function CreatorProfileWizard({
       identityHasBlankOther,
       bio,
       portfolioConfirmed,
+      hasVoiceSample,
       introVideo.introVideoPreviewUrl,
       introConfirmed,
       payoutValidate,
@@ -1158,9 +1174,7 @@ export function CreatorProfileWizard({
             phone:
               !adminMode && !phoneVerified
                 ? "Verify your mobile number with OTP to continue."
-                : adminMode &&
-                    phone.trim() &&
-                    !isValidE164Phone(phone.trim())
+                : adminMode && phone.trim() && !isValidE164Phone(phone.trim())
                   ? "Enter a valid phone number, starting with the country code."
                   : undefined,
             instagram: !instagramConnected
@@ -1726,7 +1740,9 @@ export function CreatorProfileWizard({
           </CwMobileStepperCopy>
           <CwMobileNav
             disabled={
-              savingAnything || uploadingMedia || activeIndex >= steps.length - 1
+              savingAnything ||
+              uploadingMedia ||
+              activeIndex >= steps.length - 1
             }
             onClick={handleMobileNext}
             aria-label="Next step"
@@ -1897,7 +1913,11 @@ export function CreatorProfileWizard({
           {awaitingReview ? (
             <CwReviewBanner>
               <CwReviewBannerCopy>
-                <Clock size={18} aria-hidden className="mt-0.5 shrink-0 text-primary" />
+                <Clock
+                  size={18}
+                  aria-hidden
+                  className="mt-0.5 shrink-0 text-primary"
+                />
                 <div>
                   <CwReviewBannerTitle>
                     Your profile is submitted and under review.

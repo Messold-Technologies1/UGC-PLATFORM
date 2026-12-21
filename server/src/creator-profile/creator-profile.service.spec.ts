@@ -511,6 +511,81 @@ describe('CreatorProfileService', () => {
       expect(result).not.toHaveProperty('tiktokUrl');
       expect(result).not.toHaveProperty('snapchatUrl');
     });
+
+    it('returns voiceSample null when the creator has not recorded one', async () => {
+      txMock.creatorProfile.findUnique.mockResolvedValueOnce(
+        minimalProfile({
+          voiceSample: null,
+          creatorApproval: {
+            status: ApprovalStatus.APPROVED,
+            rejectionReason: null,
+          },
+        }),
+      );
+
+      const result = await service.getCreatorById('stranger-user', 'profile-1');
+      expect(result.voiceSample).toBeNull();
+    });
+
+    it('labels the voice sample from the creator profile languages', async () => {
+      txMock.creatorProfile.findUnique.mockResolvedValueOnce(
+        minimalProfile({
+          profileLanguages: [
+            { id: 'pl-1', option: { slug: 'english', label: 'English' } },
+            { id: 'pl-2', option: { slug: 'hindi', label: 'Hindi' } },
+          ],
+          voiceSample: {
+            languageSlug: 'hindi',
+            scriptText: 'हाय! ये मेरी असली वॉइस है।',
+            audioUrl: 'https://cdn.example.com/creator-voice/a/b.webm',
+            durationMs: 7200,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          creatorApproval: {
+            status: ApprovalStatus.APPROVED,
+            rejectionReason: null,
+          },
+        }),
+      );
+
+      const result = await service.getCreatorById('stranger-user', 'profile-1');
+      expect(result.voiceSample).toEqual({
+        languageSlug: 'hindi',
+        languageLabel: 'Hindi',
+        scriptText: 'हाय! ये मेरी असली वॉइस है।',
+        audioUrl: 'https://cdn.example.com/creator-voice/a/b.webm',
+        durationMs: 7200,
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+    });
+
+    // languageSlug is deliberately not a foreign key, so a creator can drop a
+    // language after recording in it. The clip must survive that: showing the
+    // raw slug beats hiding a sample the brand could have listened to.
+    it('falls back to the slug when that language is no longer on the profile', async () => {
+      txMock.creatorProfile.findUnique.mockResolvedValueOnce(
+        minimalProfile({
+          profileLanguages: [
+            { id: 'pl-1', option: { slug: 'english', label: 'English' } },
+          ],
+          voiceSample: {
+            languageSlug: 'maithili',
+            scriptText: 'हाय! ई हमर असली भॉइस अछि।',
+            audioUrl: 'https://cdn.example.com/creator-voice/a/c.webm',
+            durationMs: null,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          creatorApproval: {
+            status: ApprovalStatus.APPROVED,
+            rejectionReason: null,
+          },
+        }),
+      );
+
+      const result = await service.getCreatorById('stranger-user', 'profile-1');
+      expect(result.voiceSample?.languageLabel).toBe('maithili');
+      expect(result.voiceSample?.durationMs).toBeNull();
+    });
   });
 
   it('listPendingCreatorApprovals returns signup fields without packages or languages', async () => {
@@ -862,6 +937,7 @@ describe('CreatorProfileService', () => {
         id: `video-${i}`,
       })),
       socialConnections: [{ id: 'ig-1' }],
+      voiceSample: { audioUrl: 'https://cdn.test/voice.webm' },
     };
 
     it('outreach still lists a creator whose only gap is payout details', async () => {

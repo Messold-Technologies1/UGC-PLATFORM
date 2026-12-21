@@ -8,6 +8,7 @@ export type StorageUploadKind =
   | 'brand_logo'
   | 'agency_logo'
   | 'brand_pronunciation_audio'
+  | 'creator_voice_sample'
   | 'brief_product_image'
   | 'order_delivery_asset'
   | 'order_chat_voice_message';

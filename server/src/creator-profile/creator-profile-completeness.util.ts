@@ -58,6 +58,16 @@ export interface ProfileCompletenessInput {
    * go live so brands see a verified handle and reach.
    */
   instagramConnected: boolean;
+  /**
+   * Whether the creator has recorded a voice sample. Required to go live so a
+   * brand can hear how they actually sound before booking.
+   *
+   * Creators who went live before this requirement existed keep their
+   * `completeProfile` latch -- it only ever flips false -> true -- so this
+   * does not unlist anyone. It surfaces for them through
+   * `evaluateListedProfileCompleteness`, which re-reads the checklist live.
+   */
+  hasVoiceSample: boolean;
 }
 
 export interface ProfileCompletenessResult {
@@ -107,6 +117,7 @@ export const GO_LIVE_REQUIREMENTS: readonly GoLiveRequirement[] = [
     key: 'portfolioVideos',
     label: `At least ${MIN_PORTFOLIO_VIDEOS} portfolio videos`,
   },
+  { key: 'voiceSample', label: 'Voice sample' },
   { key: 'instagram', label: 'Instagram connected' },
 ] as const;
 
@@ -190,6 +201,7 @@ export function evaluateProfileCompleteness(
   if (input.publicVideoCount < MIN_PORTFOLIO_VIDEOS) {
     missing.push(`At least ${MIN_PORTFOLIO_VIDEOS} portfolio videos`);
   }
+  if (!input.hasVoiceSample) missing.push('Voice sample');
 
   // Connected accounts — an active Instagram connection is required to go live.
   if (!input.instagramConnected) missing.push('Instagram connected');

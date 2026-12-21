@@ -55,6 +55,8 @@ export interface GoLiveSnapshot {
   /** Creator confirmed the fixed Standard package defaults. */
   packageDefaultsConfirmed: boolean;
   publicVideoCount: number;
+  /** Whether the creator has recorded a voice sample. */
+  hasVoiceSample: boolean;
   /**
    * Whether the creator has accepted all required go-live policies
    * (AI Content, Usage Rights, Payout, Creator Guidelines). Client gate;
@@ -109,11 +111,14 @@ export function computeGoLiveMissing(snapshot: GoLiveSnapshot): string[] {
   if (snapshot.publicVideoCount < MIN_PORTFOLIO_VIDEOS) {
     missing.push(`At least ${MIN_PORTFOLIO_VIDEOS} portfolio videos`);
   }
+  if (!snapshot.hasVoiceSample) missing.push("Voice sample");
 
   if (!snapshot.instagramConnected) missing.push("Instagram connected");
 
   if (!snapshot.policiesAccepted) {
-    missing.push("Policy acceptance (AI Content, Usage Rights, Payout, Creator Guidelines)");
+    missing.push(
+      "Policy acceptance (AI Content, Usage Rights, Payout, Creator Guidelines)",
+    );
   }
 
   return missing;

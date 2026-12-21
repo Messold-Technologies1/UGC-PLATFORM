@@ -12,6 +12,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { CreatorProfileModule } from './creator-profile/creator-profile.module';
 import { StorageModule } from './storage/storage.module';
 import { CreatorPortfolioModule } from './creator-portfolio/creator-portfolio.module';
+import { CreatorVoiceModule } from './creator-voice/creator-voice.module';
 import { CreatorDemoVideosModule } from './creator-demo-videos/creator-demo-videos.module';
 import { BrandProfileModule } from './brand-profile/brand-profile.module';
 import { OrdersModule } from './orders/orders.module';
@@ -71,6 +72,7 @@ import { PushModule } from './push/push.module';
     CitiesModule,
     CreatorProfileModule,
     CreatorPortfolioModule,
+    CreatorVoiceModule,
     CreatorDemoVideosModule,
     BrandProfileModule,
     AgencyModule,

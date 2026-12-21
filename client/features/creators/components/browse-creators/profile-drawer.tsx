@@ -50,6 +50,7 @@ import {
 } from "../instagram-insights/instagram-insights";
 import { usePublicPortfolioVideosQuery } from "@/features/creator-portfolio/hooks/use-public-portfolio-videos-query";
 import { mapProfileItemToCreatorProfile } from "../../api/map-profile-to-creator";
+import { VoiceSamplePlayer } from "@/features/creator-voice/components/voice-sample-player";
 import { formatContentPreferenceLabel } from "../../lib/format-content-preference-label";
 import { tagColor } from "@/lib/utils";
 
@@ -182,6 +183,7 @@ const OverviewTab = React.memo(function OverviewTab({
     return {
       ...preview,
       bio: "",
+      voiceSample: null,
       profileLanguages: [],
       personaTags: [],
       restrictions: [],
@@ -288,6 +290,12 @@ const OverviewTab = React.memo(function OverviewTab({
           </p>
         ) : !hasFullProfile ? (
           <SkeletonBlock height={44} />
+        ) : null}
+
+        {/* Under the bio on purpose: a brand reads how the creator describes
+            themselves, then hears them say it. */}
+        {profile.voiceSample ? (
+          <VoiceSamplePlayer sample={profile.voiceSample} className="mt-3.5" />
         ) : null}
       </div>
 

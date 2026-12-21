@@ -252,8 +252,8 @@ export function VoiceSampleSection({
             Pick one line to read
           </span>
           <CwFacetHelp>
-            The pauses and &ldquo;okay, one sec&rdquo; bits are part of the
-            line. Say them — they are what makes you sound like a person.
+            Read it the way you would say it out loud, not the way you would
+            read it off a page. Brands are listening for you, not the line.
           </CwFacetHelp>
           {section?.scriptsFallbackToEnglish ? (
             <CwFacetHelp>

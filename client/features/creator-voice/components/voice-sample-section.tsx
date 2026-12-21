@@ -231,7 +231,7 @@ export function VoiceSampleSection({
         <CwFacetHelp>
           {languages.length === 1
             ? "This is the only language on your profile, so your sample is in it."
-            : "Pick the one you are strongest in. Only this language's lines are shown."}
+            : "Pick one language you want to work in mostly. Only this language's lines are shown."}
         </CwFacetHelp>
         {setLanguage.isError ? (
           <CwFieldWarn>

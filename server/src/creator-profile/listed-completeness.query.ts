@@ -66,6 +66,10 @@ export function listedCompletenessSelect() {
       },
       select: { id: true },
     },
+    // A row with no audioUrl is a sample nobody can play, so it does not count
+    // as recorded. `select` rather than a boolean because Prisma has no
+    // "exists" for a to-one relation.
+    voiceSample: { select: { audioUrl: true } },
   } satisfies Prisma.CreatorProfileSelect;
 }
 
@@ -116,6 +120,7 @@ export function toListedCompletenessInput(
     languageCount: profile._count.profileLanguages,
     packageCount: profile._count.packages,
     publicVideoCount: profile.portfolioVideos.length,
+    hasVoiceSample: Boolean(profile.voiceSample?.audioUrl),
     mandatoryAddOnsPriced: addOnNames.every((name) =>
       profile.addOns.some((addOn) => addOn.name === name),
     ),

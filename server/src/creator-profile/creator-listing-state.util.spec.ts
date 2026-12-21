@@ -139,6 +139,9 @@ describe('recomputeCreatorListingState — unmet Go-Live requirements', () => {
     publicPlayableVideos: number;
     instagramConnections: number;
     pricedAddOns: string[];
+    hasVoiceSample: boolean;
+    /** Overrides the sample's audioUrl when `hasVoiceSample` is true. */
+    voiceSampleAudioUrl: string | null;
   };
 
   /**
@@ -154,6 +157,8 @@ describe('recomputeCreatorListingState — unmet Go-Live requirements', () => {
       publicPlayableVideos: 3,
       instagramConnections: 1,
       pricedAddOns: ['Raw footage'],
+      hasVoiceSample: true,
+      voiceSampleAudioUrl: 'https://cdn.test/voice.webm',
       ...overrides,
     };
 
@@ -184,6 +189,9 @@ describe('recomputeCreatorListingState — unmet Go-Live requirements', () => {
             { rank: 0, option: { dimension: 'APPEARANCE' } },
           ],
           addOns: profile.pricedAddOns.map((name) => ({ name })),
+          voiceSample: profile.hasVoiceSample
+            ? { audioUrl: profile.voiceSampleAudioUrl }
+            : null,
           _count: { profileLanguages: 1, packages: 1, restrictions: 0 },
         }),
         update: async (args: { data: Record<string, unknown> }) => {
@@ -252,6 +260,33 @@ describe('recomputeCreatorListingState — unmet Go-Live requirements', () => {
 
     expect(state?.completeProfile).toBe(true);
     expect(state?.missing).toEqual([]);
+  });
+
+  it('blocks Go Live until a voice sample is recorded', async () => {
+    const { client } = fakeClient({ hasVoiceSample: false });
+
+    const state = await recomputeCreatorListingState(
+      client as never,
+      'creator-1',
+      true,
+    );
+
+    expect(state?.completeProfile).toBe(false);
+    expect(state?.missing).toEqual(['Voice sample']);
+  });
+
+  // An uploaded row whose audio never landed is a sample nobody can play, so
+  // it must not satisfy the requirement.
+  it('does not count a voice sample row with no audio', async () => {
+    const { client } = fakeClient({ voiceSampleAudioUrl: null });
+
+    const state = await recomputeCreatorListingState(
+      client as never,
+      'creator-1',
+      true,
+    );
+
+    expect(state?.missing).toContain('Voice sample');
   });
 
   it('reports nothing unmet on a draft save, which never evaluates', async () => {

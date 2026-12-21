@@ -31,6 +31,13 @@ function dbFingerprint(): string {
  * so this backfill never delists existing creators who went live before it was
  * required. Instagram is enforced only for creators still finishing their
  * profile, at runtime.
+ *
+ * The voice sample is exempt for the same reason and on the same terms: it
+ * arrived long after this script, and nobody who is already live should be
+ * delisted by a re-run over a requirement that did not exist when they went
+ * live. Creators still finishing their profile are held to it at runtime, and
+ * existing creators are asked for it through the listed-profile checklist,
+ * which does not touch the latch.
  */
 async function main(): Promise<void> {
   const profiles = await prisma.creatorProfile.findMany({
@@ -117,6 +124,7 @@ async function main(): Promise<void> {
       // backfill must NOT retroactively delist already-complete/listed creators
       // just because they connected Instagram before it was required.
       instagramConnected: true,
+      hasVoiceSample: true,
     });
 
     const isListed =

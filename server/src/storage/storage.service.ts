@@ -110,7 +110,8 @@ function validateContentType(
   }
   if (
     kind === 'brand_pronunciation_audio' ||
-    kind === 'order_chat_voice_message'
+    kind === 'order_chat_voice_message' ||
+    kind === 'creator_voice_sample'
   ) {
     if (!isAudio) throw new Error('Unsupported audio content type');
     return;
@@ -337,6 +338,15 @@ export class StorageService {
 
     const creatorId = input.creatorProfileId;
     if (!creatorId) throw new Error('creatorProfileId is required');
+
+    // Straight to its permanent home, with no temp prefix and no finalize copy.
+    // The brand pronunciation flows need temp keys because they upload during
+    // signup, before the profile they belong to exists; a voice sample is only
+    // ever recorded from the wizard, by which point the creator profile is the
+    // thing that owns the prefix.
+    if (input.kind === 'creator_voice_sample') {
+      return `creator-voice/${creatorId}/${id}.${ext}`;
+    }
 
     if (input.kind === 'creator_portfolio_video') {
       return `creator-portfolio/${creatorId}/videos/${id}.${ext}`;

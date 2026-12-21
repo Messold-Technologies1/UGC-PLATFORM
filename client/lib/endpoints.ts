@@ -228,6 +228,11 @@ export const ENDPOINTS = {
     ADMIN_INSTAGRAM_REFRESH_TOKENS:
       "/api/social/admin/instagram/refresh-tokens",
   },
+  CREATOR_VOICE: {
+    ME: "/api/creator-voice/me",
+    ME_LANGUAGE: "/api/creator-voice/me/language",
+    UPLOADS_PRESIGN: "/api/creator-voice/uploads/presign",
+  },
   CREATOR_PORTFOLIO: {
     UPLOADS_PRESIGN: "/api/creator-portfolio/uploads/presign",
     UPLOADS_MULTIPART_CREATE: "/api/creator-portfolio/uploads/multipart/create",

@@ -86,6 +86,7 @@ import type { OtherNotices } from "./steps/identity-step";
 import type { CreatorFacetDimension } from "@/features/creators/api/get-creator-facet-options";
 import type { ResolveFacetOtherResponse } from "@/features/creators/api/resolve-facet-other";
 import { useMyPortfolioVideosQuery } from "@/features/creator-portfolio/hooks/use-my-portfolio-videos-query";
+import { useVoiceSectionQuery } from "@/features/creator-voice/hooks/use-voice-section";
 import { useRetryPortfolioMirrorMutation } from "@/features/creator-portfolio/hooks/use-retry-portfolio-mirror-mutation";
 import { useAdminPortfolioRealtime } from "@/features/creator-portfolio/hooks/use-admin-portfolio-realtime";
 import { useAdminPortfolioVideosQuery } from "@/features/creator-portfolio/hooks/use-admin-portfolio-videos-query";
@@ -334,6 +335,11 @@ export function CreatorProfileWizard({
     staleTime: 2 * 60_000,
   });
   const portfolioQuery = adminMode ? adminPortfolioQuery : myPortfolioQuery;
+  // Self-service only: the voice endpoints are all /me, so there is nothing to
+  // load (and nothing an admin could record) when acting on another creator.
+  const voiceQuery = useVoiceSectionQuery({
+    enabled: !adminMode && Boolean(user),
+  });
   const createPortfolioMutation = useCreatePortfolioVideoFlowMutation();
   const replacePortfolioMutation = useReplacePortfolioVideoFlowMutation();
   const deletePortfolioMutation = useDeletePortfolioVideoMutation();
@@ -2142,6 +2148,11 @@ export function CreatorProfileWizard({
                     retryMirrorMutation.mutate(videoIds)
                   }
                   retryingFailed={retryMirrorMutation.isPending}
+                  showVoice={!adminMode}
+                  voice={voiceQuery.data}
+                  voiceLoading={voiceQuery.isLoading}
+                  voiceError={voiceQuery.isError}
+                  onVoiceRetry={() => void voiceQuery.refetch()}
                   // Admins cannot connect for a creator, so no offer there.
                   instagramConnected={adminMode ? true : instagramConnected}
                   onConnectInstagram={

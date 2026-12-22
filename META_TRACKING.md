@@ -20,11 +20,37 @@ Both pixels are initialized by the base loader and both receive `PageView`. Ever
 
 Each side is independently gated. Clearing `NEXT_PUBLIC_META_BRAND_PIXEL_ID` sends brand browser events to the main pixel instead (the behaviour before the split) and stops the second pixel loading; clearing `META_CAPI_BRAND_DATASET_ID` drops the server copy. The brand dataset reuses `META_CAPI_ACCESS_TOKEN` unless `META_CAPI_BRAND_ACCESS_TOKEN` is set — a System User token assigned to both datasets can post to either.
 
+### PageView and client-side navigation
+
+The base loader fires `PageView` once, from an inline script, when the document
+loads. Next.js then routes without a document load — `<Link>`, `router.push`
+and the back button swap the tree in place — so the loader never runs again.
+Left at that, Meta sees every visitor read exactly one page and stop.
+
+`MetaPixelPageViews` (`client/components/meta-pixel-page-views.tsx`, mounted in
+`app/layout.tsx` inside the same block as the loader) closes that gap: it
+watches `usePathname` and reports a `PageView` on each change.
+
+- **It skips its first run.** The loader has already reported the page we
+  arrived on, so firing on mount would count the entry page twice.
+- **It keys on the pathname, not the query string.** Filtering, searching and
+  paging the creator catalogue rewrite `?…` constantly without changing the
+  page, and counting those would turn one visit into dozens of PageViews. It
+  also keeps `useSearchParams` out of the root layout, which would otherwise
+  need a Suspense boundary around it.
+- **It uses plain `fbq('track', …)`, not `trackSingle`.** The loader's own
+  PageView goes to every initialized pixel; a navigation is the same kind of
+  event as that first load, so it has to reach the same ones. Sending it to a
+  single dataset would make a route change count differently from a fresh load
+  in whichever dataset was left out.
+- **It only renders when a pixel is configured**, so clearing both env vars
+  stays a complete kill switch.
+
 ## Events sent
 
 | Event name | Fires when | Dataset | Channel | Deduplicated? |
 |---|---|---|---|---|
-| `PageView` | every page load | both | Browser pixel | — |
+| `PageView` | every document load **and every client-side navigation** | both | Browser pixel | — |
 | `BrandRegistration` | the brand profile is created — at the role-choice step for email+password signup (an OTP-verified phone is already on file, so brand setup is skipped) or on `/onboarding/brand` for the Google route | Brand | Browser pixel **+** server CAPI | ✅ shared `event_id` |
 | `ExploreCreators` | a brand/agency opens the creator catalogue — "Creators" in the navbar (`/brand/creators`, `/agency/creators`) | Brand | Browser pixel | — |
 | `HotBrand` | a brand/agency spends 30 seconds actually looking at the creator catalogue | Brand | Browser pixel | — |

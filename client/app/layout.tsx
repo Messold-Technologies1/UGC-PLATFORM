@@ -9,6 +9,7 @@ import { GlobalVideoManager } from "@/components/global-video-manager";
 import { ThemeProvider } from "@/providers/theme-provider";
 import { ClarityInit, ClarityUserSync } from "@/components/clarity";
 import { AttributionCapture } from "@/components/attribution-capture";
+import { MetaPixelPageViews } from "@/components/meta-pixel-page-views";
 import { SITE_URL } from "@/config/site";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
@@ -194,6 +195,9 @@ gtag('js', new Date());
                 />
               ))}
             </noscript>
+            {/* The loader above fires PageView once per document load; this
+                reports the client-side navigations that follow. */}
+            <MetaPixelPageViews />
           </>
         ) : null}
         <GlobalVideoManager />

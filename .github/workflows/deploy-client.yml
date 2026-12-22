@@ -78,6 +78,39 @@ jobs:
             || { echo "::error::no production URL found in the bundle"; exit 1; }
           echo "production URLs compiled in, no localhost fallbacks"
 
+      - name: Assert the configured Meta pixels were compiled in
+        # The same class of silent failure as the step above, and one that has
+        # already cost months of data: both pixel IDs sat blank in
+        # .env.production, so the loader in app/layout.tsx was never rendered —
+        # while the site booted, served 200s and looked perfectly healthy. The
+        # only symptom was an Events Manager dataset receiving nothing from the
+        # browser, which nobody sees until they go looking.
+        #
+        # A blank ID is a documented kill switch, so this does not demand that
+        # both are set. It checks that whatever .env.production does set
+        # actually reached the bundle.
+        run: |
+          set -a
+          . ./.env.production
+          set +a
+          for var in NEXT_PUBLIC_META_PIXEL_ID NEXT_PUBLIC_META_BRAND_PIXEL_ID; do
+            id="${!var}"
+            if [ -z "$id" ]; then
+              echo "  $var is blank - that dataset is switched off, nothing to check"
+              continue
+            fi
+            # Two places, two different failures. The server bundle holds the
+            # fbq('init') loader that renders into the HTML; the client chunks
+            # hold the same id via lib/env.ts, which is what the trackSingle
+            # event helpers read. Losing either one leaves half the tracking
+            # dead, so neither is allowed to go missing on its own.
+            grep -rq "$id" .next/server/ 2>/dev/null \
+              || { echo "::error::$var=$id is set but never reached the server bundle - the fbq init script will not render"; exit 1; }
+            grep -rq "$id" .next/static/chunks/ 2>/dev/null \
+              || { echo "::error::$var=$id is set but never reached the client chunks - pixel events will silently no-op"; exit 1; }
+            echo "  $var=$id compiled in"
+          done
+
       - name: Package
         # Next leaves public/ and .next/static/ out of the standalone folder on
         # the assumption a CDN serves them. Copy them in, or the site boots and

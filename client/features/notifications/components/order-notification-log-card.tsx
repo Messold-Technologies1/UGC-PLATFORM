@@ -168,13 +168,27 @@ export function OrderNotificationLogCard({ orderId }: { orderId: string }) {
 
         {data && data.stages.length === 0 && (
           <p className="text-muted-foreground text-sm">
-            Nothing has been sent for this order yet.
+            {data.predatesLog
+              ? "This order ran before the delivery log began, so its notifications are not recorded here. They were sent by the system this replaced."
+              : "Nothing has been sent for this order yet."}
           </p>
         )}
 
         {data && data.stages.length > 0 && (
           <>
             <TotalsLine counts={data.totals} neverQueued={data.neverQueued} />
+
+            {data.predatesLog && (
+              // Without this an order that straddles the cutover reads as
+              // though its early stages went unannounced, when in truth they
+              // were announced by the notifiers this engine replaced.
+              <p className="text-muted-foreground text-xs">
+                Part of this order happened before the delivery log began
+                {data.logStartedAt ? ` on ${time(data.logStartedAt)}` : ""}.
+                Those notifications were sent by the system this replaced and
+                are not recorded here.
+              </p>
+            )}
 
             <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/50">
               {data.stages.map((stage) => (

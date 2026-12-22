@@ -55,7 +55,14 @@ type BuildOpts = {
     }>;
   }>;
   stageMoves?: Array<{ toStatus: OrderStatus; notified: boolean }>;
+  /**
+   * The oldest row in the whole delivery log. Defaults to long before any
+   * fixture, so a test that is not about the cutover is not affected by it.
+   */
+  logStartedAt?: Date | null;
 };
+
+const LONG_AGO = new Date('2020-01-01T00:00:00.000Z');
 
 function build(rows: LogRow[], opts: BuildOpts | OrderStatus = {}) {
   const o: BuildOpts = typeof opts === 'string' ? { status: opts } : opts;
@@ -83,6 +90,14 @@ function build(rows: LogRow[], opts: BuildOpts | OrderStatus = {}) {
       findMany: jest.fn().mockResolvedValue(o.stageMoves ?? []),
     },
     notificationLog: {
+      // The cutover probe: when the delivery log's own history begins.
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(
+          o.logStartedAt === null
+            ? null
+            : { queuedAt: o.logStartedAt ?? LONG_AGO },
+        ),
       // Presence for gap detection: one entry per (event, channel, offset)
       // that has a row, derived from the same fixtures the list returns.
       groupBy: jest.fn().mockResolvedValue(
@@ -574,6 +589,108 @@ describe('orderDeliveryLog', () => {
     ]);
 
     expect((await service.orderDeliveryLog(ORDER_ID)).neverQueued).toBe(0);
+  });
+
+  it('never calls a moment missing from before the log existed', async () => {
+    // The engine replaced notifiers that wrote nothing here. An order older
+    // than the cutover has every timestamp set and no rows at all, and its
+    // brand and creator were emailed all the same — by the system that came
+    // before. Reporting those as never sent would be a wall of false alarms
+    // on every order the platform ran before the engine shipped.
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-10-01T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+      logStartedAt: new Date('2026-12-07T00:00:00.000Z'),
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.neverQueued).toBe(0);
+    expect(result.stages.flatMap((s) => s.gaps)).toEqual([]);
+    // ...and says so, rather than letting the page imply nobody was told.
+    expect(result.predatesLog).toBe(true);
+    expect(result.logStartedAt).toEqual(new Date('2026-12-07T00:00:00.000Z'));
+  });
+
+  it('judges an order that straddles the cutover on the part it covers', async () => {
+    const { service } = build([], {
+      order: {
+        // Shipped before the log began, delivered after it.
+        dispatchedAt: new Date('2026-12-01T10:00:00.000Z'),
+        deliveredAt: new Date('2026-12-10T10:00:00.000Z'),
+      },
+      events: [
+        { key: 'order-product-shipped-for-creator' },
+        { key: 'order-content-delivered-for-brand' },
+      ],
+      logStartedAt: new Date('2026-12-07T00:00:00.000Z'),
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+    const gaps = result.stages.flatMap((s) => s.gaps);
+
+    expect(gaps.map((g) => g.eventKey)).toEqual([
+      'order-content-delivered-for-brand',
+    ]);
+    expect(result.neverQueued).toBe(1);
+    expect(result.predatesLog).toBe(true);
+  });
+
+  it('reports nothing at all when the engine has never logged anything', async () => {
+    // A fresh database cannot tell a missing send from a send that was never
+    // owed, so it says nothing rather than accusing every order on it.
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-12-10T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+      logStartedAt: null,
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.neverQueued).toBe(0);
+    expect(result.logStartedAt).toBeNull();
+  });
+
+  it('leaves predatesLog false when the whole order is inside the log', async () => {
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-12-10T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+      logStartedAt: new Date('2026-12-07T00:00:00.000Z'),
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.predatesLog).toBe(false);
+    expect(result.neverQueued).toBe(1);
+  });
+
+  it('reads the log start once and reuses it', async () => {
+    // Immutable — nothing deletes log rows — so re-reading it on every order
+    // page would be a scan for an answer that cannot have changed.
+    const { service, prisma } = build([], {
+      order: { dispatchedAt: new Date('2026-12-10T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+    });
+
+    await service.orderDeliveryLog(ORDER_ID);
+    await service.orderDeliveryLog(ORDER_ID);
+
+    expect(prisma.notificationLog.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again while the log is still empty', async () => {
+    // Caching "empty" would mean the first real send is not checked for until
+    // the next deploy.
+    const { service, prisma } = build([], {
+      order: { dispatchedAt: new Date('2026-12-10T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+      logStartedAt: null,
+    });
+
+    await service.orderDeliveryLog(ORDER_ID);
+    await service.orderDeliveryLog(ORDER_ID);
+
+    expect(prisma.notificationLog.findFirst).toHaveBeenCalledTimes(2);
   });
 
   it('refuses an order that does not exist', async () => {

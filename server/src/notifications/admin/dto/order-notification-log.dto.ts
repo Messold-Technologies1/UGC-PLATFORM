@@ -247,6 +247,24 @@ export class OrderNotificationLogDto {
   neverQueued!: number;
 
   @ApiProperty({
+    nullable: true,
+    description:
+      'The oldest row in the whole delivery log — where its history begins. ' +
+      'Null when the engine has never logged anything. Nothing before this ' +
+      'instant is reported as missing: the notifiers the engine replaced ' +
+      'wrote nothing here, so an older moment with no row was still sent.',
+  })
+  logStartedAt!: Date | null;
+
+  @ApiProperty({
+    description:
+      "True when part of this order's life happened before the delivery log " +
+      'began, so its earliest notifications are not in here and were not ' +
+      'checked for. Lets the page say so rather than imply nobody was told.',
+  })
+  predatesLog!: boolean;
+
+  @ApiProperty({
     description:
       'True when the log was truncated at the row cap — only reachable by ' +
       'an order with an extraordinary number of sends. Gap detection is ' +

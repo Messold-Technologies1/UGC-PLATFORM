@@ -63,6 +63,9 @@ import type {
 
 @Injectable()
 export class NotificationsAdminService {
+  /** See {@link NotificationsAdminService.firstLoggedAt}. */
+  private logStart: Promise<Date | null> | null = null;
+
   private readonly logger = new Logger(NotificationsAdminService.name);
 
   constructor(
@@ -1032,7 +1035,11 @@ export class NotificationsAdminService {
       byStage.set(stage, list);
     }
 
-    const gapsByStage = await this.orderNotificationGaps(order);
+    const {
+      byStage: gapsByStage,
+      logStartedAt,
+      predatesLog,
+    } = await this.orderNotificationGaps(order);
 
     const stages = ORDER_NOTIFICATION_STAGE_SEQUENCE.filter(
       (stage) => byStage.has(stage) || gapsByStage.has(stage),
@@ -1058,6 +1065,8 @@ export class NotificationsAdminService {
       ),
       stages,
       neverQueued: stages.reduce((n, s) => n + s.neverQueued, 0),
+      logStartedAt,
+      predatesLog,
       truncated,
     };
   }
@@ -1076,13 +1085,38 @@ export class NotificationsAdminService {
    */
   private async orderNotificationGaps(
     order: OrderExpectationFacts & { id: string },
-  ): Promise<Map<OrderNotificationStage, OrderNotificationGapDto[]>> {
+  ): Promise<{
+    byStage: Map<OrderNotificationStage, OrderNotificationGapDto[]>;
+    logStartedAt: Date | null;
+    predatesLog: boolean;
+  }> {
     const byStage = new Map<
       OrderNotificationStage,
       OrderNotificationGapDto[]
     >();
-    const expected = expectedOrderNotifications(order);
-    if (expected.length === 0) return byStage;
+    const all = expectedOrderNotifications(order);
+    if (all.length === 0) {
+      return { byStage, logStartedAt: null, predatesLog: false };
+    }
+
+    /**
+     * Nothing before the engine's first row can be called missing.
+     *
+     * The delivery log only exists from the cutover; the notifiers it replaced
+     * wrote nothing to it. An order from before then has every timestamp set
+     * and no rows at all, so without this every one of its moments would be
+     * reported as never sent — on orders where the brand and the creator were
+     * in fact emailed, by the system that came before.
+     *
+     * Filtered per moment rather than per order, so an order that straddles
+     * the cutover is judged on the part of its life the engine was there for.
+     */
+    const logStartedAt = await this.firstLoggedAt();
+    const expected = logStartedAt
+      ? all.filter((e) => e.momentAt.getTime() >= logStartedAt.getTime())
+      : [];
+    const predatesLog = expected.length < all.length;
+    if (expected.length === 0) return { byStage, logStartedAt, predatesLog };
 
     const keys = [...new Set(expected.map((e) => e.eventKey))];
     const [events, logged, stageMoves] = await Promise.all([
@@ -1194,7 +1228,39 @@ export class NotificationsAdminService {
       }
     }
 
-    return byStage;
+    return { byStage, logStartedAt, predatesLog };
+  }
+
+  /**
+   * When the delivery log begins: the oldest row in it, or null if the engine
+   * has never logged anything at all.
+   *
+   * Cached for the life of the process because it cannot change — nothing in
+   * the codebase deletes a NotificationLog row, so the oldest one stays the
+   * oldest one. The promise rather than the value is held, so concurrent first
+   * requests share a single read instead of each starting their own.
+   *
+   * An empty answer is deliberately NOT cached: on a fresh database the engine
+   * has simply not sent anything yet, and the next send must not have to wait
+   * for a redeploy before gaps are reported again.
+   */
+  private firstLoggedAt(): Promise<Date | null> {
+    if (!this.logStart) {
+      this.logStart = this.prisma.notificationLog
+        .findFirst({
+          orderBy: { queuedAt: 'asc' },
+          select: { queuedAt: true },
+        })
+        .then((row) => {
+          if (!row) this.logStart = null;
+          return row?.queuedAt ?? null;
+        })
+        .catch((err) => {
+          this.logStart = null;
+          throw err;
+        });
+    }
+    return this.logStart;
   }
 
   /** Catalog keys, for the admin variable picker and template attach dropdown. */

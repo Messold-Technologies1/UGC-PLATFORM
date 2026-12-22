@@ -485,5 +485,15 @@ export interface OrderNotificationLog {
   stages: OrderNotificationStageGroup[];
   /** Across every stage: notifications that were due and never written. */
   neverQueued: number;
+  /**
+   * The oldest row in the whole delivery log — where its history begins.
+   * Null when the engine has never logged anything.
+   */
+  logStartedAt: string | null;
+  /**
+   * True when part of this order happened before the log began, so its
+   * earliest notifications are not in here and were not checked for.
+   */
+  predatesLog: boolean;
   truncated: boolean;
 }

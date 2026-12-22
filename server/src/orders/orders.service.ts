@@ -419,6 +419,16 @@ const DISPUTE_TERMINATION_WHERE = {
   disputes: { some: { status: 'RESOLVED_REFUNDED' } },
 } as const satisfies Prisma.OrderWhereInput;
 
+/**
+ * Order states a late `payment.captured` may be credited out of: ones the
+ * brand never paid for, closed by us. Everything else either already holds the
+ * brand's money (so crediting would double-pay) or is a live order.
+ */
+const LATE_CAPTURE_CREDITABLE_STATUSES: readonly string[] = [
+  'PAYMENT_EXPIRED',
+  'REJECTED',
+];
+
 // ─── Razorpay-driven refund flow (disabled — kept for reference) ──────────
 // Refunds are now issued manually by an admin (see adminTriggerRefund
 // below); the old Razorpay refund-API + webhook flow is preserved here,
@@ -2210,7 +2220,6 @@ export class OrdersService {
         couponId: true,
         discountAmountPaise: true,
         razorpayPaymentId: true,
-        razorpayRefundId: true,
       },
     });
     if (!order) return null;
@@ -2296,7 +2305,6 @@ export class OrdersService {
     couponId: true,
     discountAmountPaise: true,
     razorpayPaymentId: true,
-    razorpayRefundId: true,
   } as const;
 
   /**
@@ -2317,13 +2325,15 @@ export class OrdersService {
    *     not spent the credit that came back: take the money and give them the
    *     order they paid for ({@link reviveExpiredOrderOnLateCapture});
    *   - anything else — a superseded draft, a rejected order, a brand who has
-   *     since spent the credit: we cannot deliver what was charged for, so
-   *     send it straight back ({@link autoRefundUnfulfillableCapture}).
+   *     since spent the credit: we cannot deliver what was charged for, so the
+   *     amount goes to their Credits balance
+   *     ({@link creditUnfulfillableCaptureToWallet}), the same place a
+   *     cancelled paid order's money goes, to spend or withdraw.
    *
    * Either way the capture is never silently dropped. Before this it was: the
-   * webhook logged an error and raised a Sentry issue asking a human to refund
-   * by hand, which is fine at one a quarter and not fine at the three-day
-   * window's rate.
+   * webhook logged an error and raised a Sentry issue asking a human to sort
+   * out, which is fine at one a quarter and not fine at the three-day window's
+   * rate.
    */
   private async settleCaptureOnClosedOrder(
     order: Prisma.OrderGetPayload<{
@@ -2341,7 +2351,7 @@ export class OrdersService {
       if (revived) return order.id;
     }
 
-    await this.autoRefundUnfulfillableCapture(order, params);
+    await this.creditUnfulfillableCaptureToWallet(order, params);
     return null;
   }
 
@@ -2355,11 +2365,11 @@ export class OrdersService {
    * cover, and without the wallet side the brand would get the order for less
    * than it costs. If they have spent the credit in the meantime the
    * re-reservation throws, the whole revival rolls back, and the caller
-   * refunds instead — which is the right answer, since there is no longer
-   * enough money on the table to place the order.
+   * credits the captured amount instead — which is the right answer, since
+   * there is no longer enough money on the table to place the order.
    *
    * Returns false (rather than throwing) for every "cannot revive" case, so
-   * the caller always has the refund to fall back on.
+   * the caller always has the wallet credit to fall back on.
    */
   private async reviveExpiredOrderOnLateCapture(
     order: Prisma.OrderGetPayload<{
@@ -2384,7 +2394,7 @@ export class OrdersService {
     ) {
       this.logger.warn(
         `late capture amount mismatch order=${order.id} ` +
-          `expectedChargePaise=${razorpayChargePaise} gotPaise=${params.amountPaise} — refunding instead of reviving`,
+          `expectedChargePaise=${razorpayChargePaise} gotPaise=${params.amountPaise} — crediting instead of reviving`,
       );
       return false;
     }
@@ -2432,7 +2442,7 @@ export class OrdersService {
     } catch (err) {
       this.logger.warn(
         `late capture could not revive order=${order.id}: ` +
-          `${(err as Error)?.message} — refunding instead`,
+          `${(err as Error)?.message} — crediting instead`,
       );
       return false;
     }
@@ -2477,21 +2487,26 @@ export class OrdersService {
   }
 
   /**
-   * Send back a capture for an order we cannot fulfil, and record it so a
-   * redelivered webhook does not refund twice.
+   * Hand a capture we cannot fulfil back to the brand the way every refund on
+   * this platform works: as store credit.
    *
-   * Scoped to orders that were never paid. An order that already carries a
-   * DIFFERENT `razorpayPaymentId` has been paid for by another payment, and
-   * writing refund bookkeeping onto it would mark a live order refunded — so
-   * that case keeps the old behaviour and asks for a human. (Razorpay allows
-   * one successful payment per Order, so it should not happen at all.)
+   * Nothing here calls the Razorpay refund API, deliberately. Money that comes
+   * back on this platform lands in the buyer's wallet ("Credits") — a
+   * cancelled paid order does exactly this, through this same
+   * `creditOrderCancellation` — and it leaves by a withdrawal request that an
+   * admin checks and settles by hand. A gateway refund would route around
+   * both, and around the ledger every other return is recorded in.
    *
-   * Best-effort: if Razorpay refuses the refund this still raises the Sentry
-   * issue that used to be the only outcome here, so money is never quietly
-   * kept. Set RAZORPAY_AUTO_REFUND_LATE_CAPTURES=false to go back to that
-   * manual flow without a deploy.
+   * The status transition is the lock. Only an order that was never paid moves
+   * to CANCELLED_CREDITED, and only once, so a redelivered webhook cannot
+   * credit the wallet twice and a revival racing this cannot do both.
+   *
+   * An order already carrying a DIFFERENT `razorpayPaymentId` has been paid
+   * for by another payment, and crediting against it would hand the brand the
+   * order AND its money: that keeps the old behaviour and asks for a human.
+   * (Razorpay allows one successful payment per Order, so it should not arise.)
    */
-  private async autoRefundUnfulfillableCapture(
+  private async creditUnfulfillableCaptureToWallet(
     order: Prisma.OrderGetPayload<{
       select: typeof OrdersService.LATE_CAPTURE_SELECT;
     }>,
@@ -2502,28 +2517,38 @@ export class OrdersService {
       amountPaise?: number;
     },
   ): Promise<void> {
+    // What Razorpay actually took. The order's own figure is the fallback for
+    // a webhook that omitted the amount: credit only ever covers the part
+    // Razorpay charged, since store credit was returned when the sweep closed
+    // the checkout.
+    const capturedPaise =
+      params.amountPaise ??
+      order.expectedAmountPaise - order.creditsAppliedPaise;
+
     const context = {
       orderId: order.id,
       orderStatus: String(order.status),
       amountPaise: params.amountPaise ?? null,
+      capturedPaise,
       razorpayOrderId: params.razorpayOrderId,
       razorpayPaymentId: params.razorpayPaymentId,
-      razorpayKeyMode: this.razorpay.getKeyMode(),
     };
 
-    // Already sent back on an earlier delivery of this webhook.
-    if (order.razorpayRefundId) {
+    // Already credited by an earlier delivery of this webhook.
+    if (String(order.status) === 'CANCELLED_CREDITED') {
       this.logger.warn(
-        `[payment] late capture already refunded order=${order.id} ` +
-          `refund=${order.razorpayRefundId} — ignoring replay`,
+        `[payment] late capture already credited order=${order.id} — ignoring replay`,
       );
       return;
     }
 
-    const refundable =
-      !order.razorpayPaymentId && this.autoRefundLateCapturesEnabled();
+    const creditable =
+      order.razorpayPaymentId == null &&
+      capturedPaise > 0 &&
+      (order.brandId != null || order.agencyId != null) &&
+      LATE_CAPTURE_CREDITABLE_STATUSES.includes(String(order.status));
 
-    if (!refundable) {
+    if (!creditable) {
       const message =
         `payment.captured arrived for an order that is no longer payable ` +
         `order=${order.id} status=${order.status} ` +
@@ -2536,73 +2561,99 @@ export class OrdersService {
       return;
     }
 
+    const reason =
+      'Payment reached us after this checkout had closed, so the order could ' +
+      'not be placed. The amount is in your Credits balance to spend or withdraw.';
+
+    let credited = false;
     try {
-      const refund = await this.razorpay.refundPayment({
-        paymentId: params.razorpayPaymentId,
-        notes: {
-          reason: 'order_no_longer_payable',
-          orderId: order.id,
-          orderStatus: String(order.status),
-        },
-      });
+      credited = await this.prisma.$transaction(async (tx) => {
+        // Conditional write, not read-then-write: a revival and a redelivered
+        // webhook race this for the same row, and the status is what decides
+        // who owns the money.
+        const { count } = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: { in: LATE_CAPTURE_CREDITABLE_STATUSES as never },
+            razorpayPaymentId: null,
+          },
+          data: {
+            status: 'CANCELLED_CREDITED' as never,
+            // Recorded so the next delivery of this webhook is a recognised
+            // replay, and so admin can tie the credit to a real payment.
+            razorpayPaymentId: params.razorpayPaymentId,
+            cancellationReason: reason,
+            cancelledAt: new Date(),
+          },
+        });
+        if (count === 0) return false;
 
-      // The payment id goes on the row too: it makes the next delivery of this
-      // webhook a recognised replay rather than a second refund attempt, and
-      // it is accurate — that payment did land on this order.
-      await this.prisma.order.update({
-        where: { id: order.id },
-        data: {
-          razorpayPaymentId: params.razorpayPaymentId,
-          razorpayRefundId: refund.id,
-          refundedAt: new Date(),
-        },
-      });
-
-      const message =
-        `[payment] auto-refunded a capture for an unpayable order ` +
-        `order=${order.id} status=${order.status} payment=${params.razorpayPaymentId} ` +
-        `refund=${refund.id} speed=${refund.speedProcessed ?? 'n/a'} ` +
-        `paise=${params.amountPaise ?? 'unknown'}`;
-      this.logger.warn(message);
-      Sentry.captureMessage(message, {
-        level: 'warning',
-        tags: { area: 'payments', reason: 'capture_after_expiry_refunded' },
-        extra: { ...context, razorpayRefundId: refund.id },
+        await this.wallet.creditOrderCancellation(
+          {
+            brandId: order.brandId,
+            agencyId: order.agencyId,
+            orderId: order.id,
+            amountPaise: capturedPaise,
+            reason,
+          },
+          tx,
+        );
+        return true;
       });
     } catch (err) {
-      // The one case that still needs a person: we took money, could not give
-      // the order, and could not give the money back either.
+      // We took money and could not give it back. The only case left that
+      // needs a person.
       const message =
         `payment.captured arrived for an order that is no longer payable AND ` +
-        `the automatic refund failed order=${order.id} status=${order.status} ` +
-        `payment=${params.razorpayPaymentId} paise=${params.amountPaise ?? 'unknown'} ` +
-        `— refund by hand: ${(err as Error)?.message}`;
+        `the store credit could not be issued order=${order.id} ` +
+        `status=${order.status} payment=${params.razorpayPaymentId} ` +
+        `paise=${capturedPaise} — credit by hand: ${(err as Error)?.message}`;
       this.logger.error(message);
       Sentry.captureException(new Error(message), {
         tags: {
           area: 'payments',
-          reason: 'capture_after_expiry_refund_failed',
+          reason: 'capture_after_expiry_credit_failed',
         },
-        extra: { ...context, refundError: (err as Error)?.message ?? null },
+        extra: { ...context, creditError: (err as Error)?.message ?? null },
       });
+      return;
     }
-  }
 
-  /**
-   * Whether a capture we cannot fulfil is refunded automatically. On by
-   * default; RAZORPAY_AUTO_REFUND_LATE_CAPTURES=false falls back to the Sentry
-   * issue and a manual refund, without a deploy.
-   */
-  private autoRefundLateCapturesEnabled(): boolean {
-    const raw = this.config.get<string | boolean>(
-      'RAZORPAY_AUTO_REFUND_LATE_CAPTURES',
-    );
-    if (typeof raw === 'boolean') return raw;
-    return (
-      String(raw ?? 'true')
-        .trim()
-        .toLowerCase() !== 'false'
-    );
+    if (!credited) {
+      this.logger.warn(
+        `[payment] late capture credit skipped order=${order.id} — another writer settled it first`,
+      );
+      return;
+    }
+
+    // The brand's Credits balance just changed without them doing anything, so
+    // say so on whatever they have open.
+    await this.orderRealtime
+      .emitOrderPayment({
+        orderId: order.id,
+        kind: 'refund_processed',
+        audience: 'brand_only',
+        meta: {
+          razorpayPaymentId: params.razorpayPaymentId,
+          creditedPaise: capturedPaise,
+        },
+      })
+      .catch((err) =>
+        this.logger.warn(
+          `late capture realtime failed for ${order.id}: ${(err as Error)?.message}`,
+        ),
+      );
+
+    const message =
+      `[credits] late capture credited to wallet order=${order.id} ` +
+      `status=${order.status} payment=${params.razorpayPaymentId} ` +
+      `paise=${capturedPaise} brand=${order.brandId ?? order.agencyId}`;
+    this.logger.warn(message);
+    Sentry.captureMessage(message, {
+      level: 'warning',
+      tags: { area: 'payments', reason: 'capture_after_expiry_credited' },
+      extra: context,
+    });
   }
 
   /**

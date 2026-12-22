@@ -31,8 +31,9 @@ export const CHECKOUT_EXPIRY_MAX_PER_RUN = 500;
  *
  * This window does not have to cover that case. `markPaidFromWebhook` settles
  * a capture that lands after this sweep: it revives the order if the credit
- * can be re-reserved, and refunds the brand automatically if it cannot. So the
- * only cost of expiring early is the rare revived order, not stranded money.
+ * can be re-reserved, and otherwise puts the captured amount into the brand's
+ * Credits balance, where every other return on this platform goes. So the only
+ * cost of expiring early is the rare revived order, not stranded money.
  *
  * Tunable without a deploy if real traffic says otherwise.
  */

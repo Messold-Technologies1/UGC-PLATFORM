@@ -172,18 +172,6 @@ export const envValidationSchema = Joi.object({
     .min(1_000)
     .max(120_000)
     .default(15_000),
-  /**
-   * Whether a `payment.captured` for an order we can no longer fulfil is
-   * refunded automatically (default) or left to an admin via a Sentry issue.
-   *
-   * Only reachable because Razorpay Orders never expire: with the Dashboard's
-   * auto-capture timeout at its 3-day maximum, a bank's late authorisation is
-   * captured long after the reclaim sweep closed the checkout. Set to 'false'
-   * to go back to the manual flow without a deploy.
-   */
-  RAZORPAY_AUTO_REFUND_LATE_CAPTURES: Joi.string()
-    .valid('true', 'false')
-    .optional(),
 
   // Phone OTP over WhatsApp. Uses the WHATSAPP_* credentials below; these only
   // name the approved authentication template and the key used to hash codes.

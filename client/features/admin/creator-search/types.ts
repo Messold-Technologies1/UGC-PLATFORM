@@ -17,7 +17,6 @@ export type CreatorSearchAnalytics = {
   zeroResultSearches: number;
   byAudience: { audience: string; searches: number }[];
   filters: FilterUsage[];
-  topSearchTerms: { term: string; searches: number }[];
   topZeroResultFilters: { key: string; searches: number }[];
 };
 
@@ -36,7 +35,6 @@ export type SearchAudience =
 
 /** Filter keys as the API names them, mapped to what the filter bar calls them. */
 export const FILTER_LABELS: Record<string, string> = {
-  search: "Search box",
   city: "City / location",
   contentCategory: "Content category",
   gender: "Gender",

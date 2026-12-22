@@ -226,6 +226,11 @@ export interface NotificationLogEntry {
   queuedAt: string;
   sentAt: string | null;
   deliveredAt: string | null;
+  failedAt: string | null;
+  /** The profile the send was addressed to; null for staff. */
+  recipientProfileType: string | null;
+  clickCount: number;
+  firstClickedAt: string | null;
 }
 
 export interface NotificationLogPage {
@@ -384,3 +389,111 @@ export type OrderClicks = {
   windowDays: number | null;
   rows: OrderClickRow[];
 };
+
+// ---- one order's delivery log ----
+
+/**
+ * Where in an order's life a notification belongs. Derived server-side from the
+ * event itself — the log does not record what the order's status was when a
+ * send went out.
+ */
+export type OrderNotificationStage =
+  | "PLACED"
+  | "BRIEF"
+  | "SHIPPING"
+  | "DELIVERY"
+  | "REVISIONS"
+  | "ACCEPTANCE"
+  | "DISPUTE"
+  | "CLOSED"
+  | "CHAT"
+  | "OTHER";
+
+export interface OrderNotificationLogRow {
+  id: string;
+  eventKey: string;
+  /** Null for an event that has since left the catalog. */
+  eventLabel: string | null;
+  recipientRole: NotificationRecipientRole | null;
+  recipientProfileType: string | null;
+  toAddress: string;
+  channel: NotificationChannel;
+  status: NotificationLogStatus;
+  offsetMinutes: number;
+  renderedSubject: string | null;
+  providerMessageId: string | null;
+  /** Why it failed. Set on every FAILED, BOUNCED and COMPLAINED row. */
+  errorMessage: string | null;
+  /** Why it was deliberately never sent. Set on SKIPPED rows. */
+  skippedReason: string | null;
+  queuedAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  failedAt: string | null;
+  clickCount: number;
+  firstClickedAt: string | null;
+}
+
+export interface OrderNotificationStageCounts {
+  total: number;
+  delivered: number;
+  sent: number;
+  queued: number;
+  failed: number;
+  skipped: number;
+}
+
+/** Why something the order called for is not in the log. See gap-reasons.ts. */
+export type OrderNotificationGapReason =
+  | "never_queued"
+  | "not_due_yet"
+  | "event_inactive"
+  | "no_schedule"
+  | "stage_set_without_notifying";
+
+export interface OrderNotificationGap {
+  eventKey: string;
+  eventLabel: string | null;
+  recipientRole: NotificationRecipientRole | null;
+  /** Null when the whole event could never fire, so no one channel is at fault. */
+  channel: NotificationChannel | null;
+  offsetMinutes: number | null;
+  /** The order's own timestamp that says this moment happened. */
+  momentAt: string;
+  /** momentAt plus the schedule row's offset. Null with channel. */
+  dueAt: string | null;
+  reason: OrderNotificationGapReason;
+}
+
+export interface OrderNotificationStageGroup {
+  stage: OrderNotificationStage;
+  label: string;
+  isCurrent: boolean;
+  counts: OrderNotificationStageCounts;
+  rows: OrderNotificationLogRow[];
+  /** Notifications this stage called for that are not in the log at all. */
+  gaps: OrderNotificationGap[];
+  /** Of those, how many were due and never written. */
+  neverQueued: number;
+}
+
+export interface OrderNotificationLog {
+  orderId: string;
+  currentStage: OrderNotificationStage;
+  totals: OrderNotificationStageCounts;
+  /** Oldest stage first. A stage with neither rows nor gaps is omitted. */
+  stages: OrderNotificationStageGroup[];
+  /** Across every stage: notifications that were due and never written. */
+  neverQueued: number;
+  /**
+   * The oldest row in the whole delivery log — where its history begins.
+   * Null when the engine has never logged anything.
+   */
+  logStartedAt: string | null;
+  /**
+   * True when part of this order happened before the log began, so its
+   * earliest notifications are not in here and were not checked for.
+   */
+  predatesLog: boolean;
+  truncated: boolean;
+}

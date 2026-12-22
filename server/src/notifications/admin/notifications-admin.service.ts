@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   NotificationChannel,
+  NotificationLogStatus,
   type NotificationTemplateCategory,
   Prisma,
 } from '@prisma/client';
@@ -20,6 +21,18 @@ import {
 import type { NotificationVarSpec } from '../catalog/define-events';
 import { categoryVars } from '../catalog/template-categories';
 import { notificationLogRowSelect } from '../log/notification-log-feed';
+import {
+  STAGE_MOVE_STATUSES,
+  expectedOrderNotifications,
+  type OrderExpectationFacts,
+} from '../catalog/order-expected-notifications';
+import {
+  ORDER_NOTIFICATION_STAGE_LABELS,
+  ORDER_NOTIFICATION_STAGE_SEQUENCE,
+  OrderNotificationStage,
+  stageForEvent,
+  stageForOrderStatus,
+} from '../catalog/order-event-stages';
 import { TemplateValidatorService } from '../rendering/template-validator.service';
 import { NotificationTemplateRenderer } from '../rendering/notification-template-renderer.service';
 import { deriveTextHbs } from '../rendering/derive-text';
@@ -41,9 +54,18 @@ import type {
   SaveTemplateDto,
   UpdateEventDto,
 } from './dto/notifications-admin.dto';
+import type {
+  OrderNotificationGapDto,
+  OrderNotificationLogDto,
+  OrderNotificationLogRowDto,
+  OrderNotificationStageCountsDto,
+} from './dto/order-notification-log.dto';
 
 @Injectable()
 export class NotificationsAdminService {
+  /** See {@link NotificationsAdminService.firstLoggedAt}. */
+  private logStart: Promise<Date | null> | null = null;
+
   private readonly logger = new Logger(NotificationsAdminService.name);
 
   constructor(
@@ -948,6 +970,299 @@ export class NotificationsAdminService {
     };
   }
 
+  /**
+   * Every notification this order produced, grouped by the stage it belongs to.
+   *
+   * Scoped by `entityId`, which for every order event — the chat ones included
+   * — is the order's own id, so no new column or write path was needed to make
+   * an order answerable on its own.
+   *
+   * Ordered oldest first, unlike the global log. This is read as a history of
+   * one order, so it runs the way the order ran; the global log is a feed of
+   * what just happened and stays newest first.
+   *
+   * Returns the whole thing rather than a page: an order's lifetime is tens of
+   * rows, and a reader asking "was the creator ever told" wants the answer on
+   * screen, not spread over pages. {@link ORDER_LOG_ROW_CAP} is a guard against
+   * a pathological order, not a paging scheme — hence the `truncated` flag,
+   * which says so plainly instead of silently showing part of the story.
+   */
+  async orderDeliveryLog(orderId: string): Promise<OrderNotificationLogDto> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        status: true,
+        // The evidence the gap detection reads: each of these is written by
+        // the same transaction that emits the event for its moment.
+        paidAt: true,
+        placedByAgencyId: true,
+        briefSubmittedAt: true,
+        briefAcceptedAt: true,
+        dispatchedAt: true,
+        productReceivedAt: true,
+        deliveredAt: true,
+        acceptedAt: true,
+        acceptedBy: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+
+    const found = await this.prisma.notificationLog.findMany({
+      where: { entityId: orderId },
+      orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }],
+      take: ORDER_LOG_ROW_CAP + 1,
+      select: orderNotificationLogSelect,
+    });
+    const truncated = found.length > ORDER_LOG_ROW_CAP;
+    const rows = truncated ? found.slice(0, ORDER_LOG_ROW_CAP) : found;
+
+    const currentStage = stageForOrderStatus(order.status);
+
+    const byStage = new Map<
+      OrderNotificationStage,
+      OrderNotificationLogRowDto[]
+    >();
+    for (const row of rows) {
+      const definition = NOTIFICATION_EVENTS_BY_KEY[row.eventKey] ?? null;
+      const stage = stageForEvent(row.eventKey);
+      const list = byStage.get(stage) ?? [];
+      list.push({
+        ...row,
+        eventLabel: definition?.label ?? null,
+        recipientRole: definition?.recipient ?? null,
+      });
+      byStage.set(stage, list);
+    }
+
+    const {
+      byStage: gapsByStage,
+      logStartedAt,
+      predatesLog,
+    } = await this.orderNotificationGaps(order);
+
+    const stages = ORDER_NOTIFICATION_STAGE_SEQUENCE.filter(
+      (stage) => byStage.has(stage) || gapsByStage.has(stage),
+    ).map((stage) => {
+      const stageRows = byStage.get(stage) ?? [];
+      const gaps = gapsByStage.get(stage) ?? [];
+      return {
+        stage,
+        label: ORDER_NOTIFICATION_STAGE_LABELS[stage],
+        isCurrent: stage === currentStage,
+        counts: countOutcomes(stageRows),
+        rows: stageRows,
+        gaps,
+        neverQueued: gaps.filter((g) => g.reason === 'never_queued').length,
+      };
+    });
+
+    return {
+      orderId,
+      currentStage,
+      totals: countOutcomes(
+        rows.map((r) => r as { status: NotificationLogStatus }),
+      ),
+      stages,
+      neverQueued: stages.reduce((n, s) => n + s.neverQueued, 0),
+      logStartedAt,
+      predatesLog,
+      truncated,
+    };
+  }
+
+  /**
+   * The notifications this order called for that are not in the log at all.
+   *
+   * Three readings, none of which can be taken from the log rows themselves:
+   * what the order's own timestamps say was due, what the admin has the engine
+   * configured to send, and which stages support set by hand with
+   * notifications switched off.
+   *
+   * Presence is read from a grouped count over EVERY row for the order, not
+   * from the page above, so a log truncated at the cap cannot invent a gap for
+   * something that was sent.
+   */
+  private async orderNotificationGaps(
+    order: OrderExpectationFacts & { id: string },
+  ): Promise<{
+    byStage: Map<OrderNotificationStage, OrderNotificationGapDto[]>;
+    logStartedAt: Date | null;
+    predatesLog: boolean;
+  }> {
+    const byStage = new Map<
+      OrderNotificationStage,
+      OrderNotificationGapDto[]
+    >();
+    const all = expectedOrderNotifications(order);
+    if (all.length === 0) {
+      return { byStage, logStartedAt: null, predatesLog: false };
+    }
+
+    /**
+     * Nothing before the engine's first row can be called missing.
+     *
+     * The delivery log only exists from the cutover; the notifiers it replaced
+     * wrote nothing to it. An order from before then has every timestamp set
+     * and no rows at all, so without this every one of its moments would be
+     * reported as never sent — on orders where the brand and the creator were
+     * in fact emailed, by the system that came before.
+     *
+     * Filtered per moment rather than per order, so an order that straddles
+     * the cutover is judged on the part of its life the engine was there for.
+     */
+    const logStartedAt = await this.firstLoggedAt();
+    const expected = logStartedAt
+      ? all.filter((e) => e.momentAt.getTime() >= logStartedAt.getTime())
+      : [];
+    const predatesLog = expected.length < all.length;
+    if (expected.length === 0) return { byStage, logStartedAt, predatesLog };
+
+    const keys = [...new Set(expected.map((e) => e.eventKey))];
+    const [events, logged, stageMoves] = await Promise.all([
+      this.prisma.notificationEvent.findMany({
+        where: { key: { in: keys } },
+        select: {
+          key: true,
+          isActive: true,
+          deprecated: true,
+          schedule: {
+            where: { isActive: true },
+            select: { offsetMinutes: true, channels: true },
+          },
+        },
+      }),
+      this.prisma.notificationLog.groupBy({
+        by: ['eventKey', 'channel', 'offsetMinutes'],
+        where: { entityId: order.id, eventKey: { in: keys } },
+        _count: { _all: true },
+      }),
+      this.prisma.orderStageChange.findMany({
+        where: {
+          orderId: order.id,
+          toStatus: { in: [...STAGE_MOVE_STATUSES] },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { toStatus: true, notified: true },
+      }),
+    ]);
+
+    const eventsByKey = new Map(events.map((e) => [e.key, e]));
+    const sent = new Set(
+      logged.map((l) => `${l.eventKey}|${l.channel}|${l.offsetMinutes}`),
+    );
+    /**
+     * The LATEST hand-set move to each stage, which is the one that explains
+     * the current timestamp. An admin move writes a dispatch date the admin
+     * types, which can pre-date the move itself, so the audit row is matched
+     * by stage rather than by comparing clocks.
+     */
+    const lastMoveNotified = new Map<string, boolean>();
+    for (const move of stageMoves) {
+      if (!lastMoveNotified.has(move.toStatus)) {
+        lastMoveNotified.set(move.toStatus, move.notified);
+      }
+    }
+
+    const now = Date.now();
+    for (const { eventKey, momentAt, silencedByStageMoveTo } of expected) {
+      const definition = NOTIFICATION_EVENTS_BY_KEY[eventKey] ?? null;
+      const base = {
+        eventKey,
+        eventLabel: definition?.label ?? null,
+        recipientRole: definition?.recipient ?? null,
+        momentAt,
+      };
+      const push = (gap: OrderNotificationGapDto) => {
+        const stage = stageForEvent(eventKey);
+        byStage.set(stage, [...(byStage.get(stage) ?? []), gap]);
+      };
+
+      const event = eventsByKey.get(eventKey);
+      if (!event || event.deprecated || !event.isActive) {
+        push({
+          ...base,
+          channel: null,
+          offsetMinutes: null,
+          dueAt: null,
+          reason: 'event_inactive',
+        });
+        continue;
+      }
+
+      const rows = event.schedule.filter((r) => r.channels.length > 0);
+      if (rows.length === 0) {
+        push({
+          ...base,
+          channel: null,
+          offsetMinutes: null,
+          dueAt: null,
+          reason: 'no_schedule',
+        });
+        continue;
+      }
+
+      const silenced =
+        silencedByStageMoveTo !== undefined &&
+        lastMoveNotified.get(silencedByStageMoveTo) === false;
+
+      for (const row of rows) {
+        for (const channel of row.channels) {
+          if (sent.has(`${eventKey}|${channel}|${row.offsetMinutes}`)) continue;
+
+          const dueAt = new Date(
+            momentAt.getTime() + row.offsetMinutes * 60_000,
+          );
+          push({
+            ...base,
+            channel,
+            offsetMinutes: row.offsetMinutes,
+            dueAt,
+            reason: silenced
+              ? 'stage_set_without_notifying'
+              : dueAt.getTime() > now
+                ? 'not_due_yet'
+                : 'never_queued',
+          });
+        }
+      }
+    }
+
+    return { byStage, logStartedAt, predatesLog };
+  }
+
+  /**
+   * When the delivery log begins: the oldest row in it, or null if the engine
+   * has never logged anything at all.
+   *
+   * Cached for the life of the process because it cannot change — nothing in
+   * the codebase deletes a NotificationLog row, so the oldest one stays the
+   * oldest one. The promise rather than the value is held, so concurrent first
+   * requests share a single read instead of each starting their own.
+   *
+   * An empty answer is deliberately NOT cached: on a fresh database the engine
+   * has simply not sent anything yet, and the next send must not have to wait
+   * for a redeploy before gaps are reported again.
+   */
+  private firstLoggedAt(): Promise<Date | null> {
+    if (!this.logStart) {
+      this.logStart = this.prisma.notificationLog
+        .findFirst({
+          orderBy: { queuedAt: 'asc' },
+          select: { queuedAt: true },
+        })
+        .then((row) => {
+          if (!row) this.logStart = null;
+          return row?.queuedAt ?? null;
+        })
+        .catch((err) => {
+          this.logStart = null;
+          throw err;
+        });
+    }
+    return this.logStart;
+  }
+
   /** Catalog keys, for the admin variable picker and template attach dropdown. */
   catalogKeys(): Array<{ key: string; label: string; vars: string[] }> {
     return Object.entries(NOTIFICATION_EVENTS_BY_KEY).map(([key, def]) => ({
@@ -1152,4 +1467,82 @@ export class NotificationsAdminService {
       })),
     };
   }
+}
+
+/**
+ * How many rows the order view will return before it says it stopped.
+ *
+ * Far above any real order — the busiest lifetime is a few dozen sends, and
+ * chat is already collapsed into one notification per two-minute window — so
+ * hitting this means something is wrong, which is exactly when a page that
+ * silently showed the first N would mislead.
+ */
+const ORDER_LOG_ROW_CAP = 500;
+
+/**
+ * The order view's columns: the shared feed shape plus the ones that say why
+ * something did not arrive — `failedAt` and `errorMessage` for a send the
+ * provider rejected, `skippedReason` for one deliberately never made.
+ */
+const orderNotificationLogSelect = {
+  id: true,
+  eventKey: true,
+  channel: true,
+  status: true,
+  offsetMinutes: true,
+  recipientProfileType: true,
+  toAddress: true,
+  renderedSubject: true,
+  providerMessageId: true,
+  errorMessage: true,
+  skippedReason: true,
+  queuedAt: true,
+  sentAt: true,
+  deliveredAt: true,
+  failedAt: true,
+  clickCount: true,
+  firstClickedAt: true,
+} as const satisfies Prisma.NotificationLogSelect;
+
+/**
+ * Tally a set of rows by outcome.
+ *
+ * The three failure statuses are counted as one number on purpose: to an admin
+ * asking whether this order's brand heard about the delivery, a hard bounce, a
+ * send error and a spam complaint are the same answer — they did not.
+ */
+function countOutcomes(
+  rows: Array<{ status: NotificationLogStatus }>,
+): OrderNotificationStageCountsDto {
+  const counts: OrderNotificationStageCountsDto = {
+    total: rows.length,
+    delivered: 0,
+    sent: 0,
+    queued: 0,
+    failed: 0,
+    skipped: 0,
+  };
+  for (const { status } of rows) {
+    switch (status) {
+      case NotificationLogStatus.DELIVERED:
+      case NotificationLogStatus.READ:
+        counts.delivered += 1;
+        break;
+      case NotificationLogStatus.SENT:
+        counts.sent += 1;
+        break;
+      case NotificationLogStatus.QUEUED:
+        counts.queued += 1;
+        break;
+      case NotificationLogStatus.FAILED:
+      case NotificationLogStatus.BOUNCED:
+      case NotificationLogStatus.COMPLAINED:
+        counts.failed += 1;
+        break;
+      case NotificationLogStatus.SKIPPED:
+        counts.skipped += 1;
+        break;
+    }
+  }
+  return counts;
 }

@@ -33,6 +33,7 @@ import {
   NotificationClickRecipientsDto,
   OrderClicksDto,
 } from './dto/notification-click-report.dto';
+import { OrderNotificationLogDto } from './dto/order-notification-log.dto';
 import { NotificationsAdminService } from './notifications-admin.service';
 import { NotificationBroadcastService } from '../broadcast/notification-broadcast.service';
 import { NotificationCustomVariablesService } from '../custom-variables/notification-custom-variables.service';
@@ -358,6 +359,22 @@ export class NotificationsAdminController {
   })
   listLogs(@Query() query: ListNotificationLogsQueryDto) {
     return this.service.listLogs(query);
+  }
+
+  @Get('orders/:orderId/logs')
+  @ApiOperation({
+    summary: "One order's notifications, grouped by the stage they belong to",
+    description:
+      'Every send and every deliberate skip for this order, oldest first, ' +
+      'with the failure reason on anything that did not arrive. Admin-only: ' +
+      "the rows carry both parties' email addresses and phone numbers.",
+  })
+  @ApiParam({ name: 'orderId', format: 'uuid' })
+  @ApiOkResponse({ type: OrderNotificationLogDto })
+  orderLogs(
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<OrderNotificationLogDto> {
+    return this.service.orderDeliveryLog(orderId);
   }
 
   @Get('click-summary')

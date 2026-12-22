@@ -1,14 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getSocket } from "@/lib/socket";
 import type { NotificationLogEvent } from "@/lib/realtime-events";
 import type {
   NotificationLogEntry,
   NotificationLogPage,
 } from "@/features/notifications/types";
 import { notificationKeys } from "./use-notifications";
+import { useNotificationLogSocket } from "./use-notification-log-socket";
 
 export type LogFeedFilters = {
   eventKey?: string;
@@ -46,7 +46,6 @@ export function useNotificationLogFeed(filters: LogFeedFilters): {
   received: number;
 } {
   const queryClient = useQueryClient();
-  const [live, setLive] = useState(false);
 
   const { eventKey, status, channel, cursor, take } = filters;
   const onFirstPage = cursor === undefined;
@@ -70,16 +69,8 @@ export function useNotificationLogFeed(filters: LogFeedFilters): {
     [eventKey, status, channel],
   );
 
-  useEffect(() => {
-    const socket = getSocket();
-
-    const join = () => {
-      socket.emit("notifications:subscribe");
-      setLive(true);
-    };
-    const onDisconnect = () => setLive(false);
-
-    const onRow = (row: NotificationLogEvent) => {
+  const onRow = useCallback(
+    (row: NotificationLogEvent) => {
       if (!matches(row)) return;
 
       queryClient.setQueryData<NotificationLogPage>(
@@ -117,35 +108,21 @@ export function useNotificationLogFeed(filters: LogFeedFilters): {
           ? { viewKey, count: prev.count + 1 }
           : { viewKey, count: 1 },
       );
-    };
+    },
+    [
+      queryClient,
+      matches,
+      eventKey,
+      status,
+      channel,
+      cursor,
+      take,
+      onFirstPage,
+      viewKey,
+    ],
+  );
 
-    // Rooms live on the server side of a connection, so a drop loses the
-    // subscription silently — re-join on every reconnect. The connection
-    // itself belongs to RealtimeProvider, which holds one open for the whole
-    // session; this hook only manages room membership, the same way the
-    // portfolio hook does.
-    socket.on("connect", join);
-    socket.on("disconnect", onDisconnect);
-    socket.on("notification.log", onRow);
-    if (socket.connected) join();
-
-    return () => {
-      socket.off("connect", join);
-      socket.off("disconnect", onDisconnect);
-      socket.off("notification.log", onRow);
-      if (socket.connected) socket.emit("notifications:unsubscribe");
-    };
-  }, [
-    queryClient,
-    matches,
-    eventKey,
-    status,
-    channel,
-    cursor,
-    take,
-    onFirstPage,
-    viewKey,
-  ]);
+  const { live } = useNotificationLogSocket(onRow);
 
   return { live, received };
 }

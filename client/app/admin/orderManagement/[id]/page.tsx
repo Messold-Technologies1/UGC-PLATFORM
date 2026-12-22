@@ -56,6 +56,7 @@ import { AdminOrderChat } from "@/features/admin/components/admin-order-chat";
 import { AdminOrderBriefAccordion } from "@/features/admin/components/admin-order-brief-accordion";
 import { AdminOrderReviewCard } from "@/features/admin/components/admin-order-review-card";
 import { AdminOrderVideosCard } from "@/features/admin/components/admin-order-videos-card";
+import { OrderNotificationLogCard } from "@/features/notifications/components/order-notification-log-card";
 import { CreatorBankingDetailsCard } from "@/features/admin/components/creator-banking-details-card";
 import TrackingTimeline, {
   TimelineItem,
@@ -1436,6 +1437,12 @@ export default function AdminOrderDetailsPage() {
             </Card>
           </motion.div>
         </div>
+
+        {/* Full width: the rows carry an event name, a recipient and three
+            timestamps, which the narrow sidebar column would wrap to shreds. */}
+        <motion.div variants={itemVariants} className="xl:col-span-3">
+          <OrderNotificationLogCard orderId={order.id} />
+        </motion.div>
 
         <motion.div variants={itemVariants} className="xl:col-span-3">
           <Card className="overflow-hidden rounded-3xl border-border/50 bg-linear-to-b from-card to-secondary/10 shadow-sm dark:border-border/10 dark:from-black/80 dark:to-black/50">

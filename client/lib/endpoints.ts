@@ -413,6 +413,8 @@ export const ENDPOINTS = {
       BROADCASTS: "/api/admin/notifications/broadcasts",
       BROADCAST_AUDIENCES: "/api/admin/notifications/broadcasts/audiences",
       LOGS: "/api/admin/notifications/logs",
+      ORDER_LOGS: (orderId: string) =>
+        `/api/admin/notifications/orders/${encodeURIComponent(orderId)}/logs`,
       CLICK_SUMMARY: "/api/admin/notifications/click-summary",
       CLICK_RECIPIENTS: "/api/admin/notifications/click-recipients",
       ORDER_CLICKS: "/api/admin/notifications/order-clicks",

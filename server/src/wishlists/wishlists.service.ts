@@ -49,7 +49,9 @@ const creatorWithRelationsInclude = {
       visibilityStatus: PortfolioVisibilityStatus.PUBLIC,
       ...playableAssetWhere(),
     },
-    orderBy: { createdAt: 'desc' as const },
+    // The card cover is the first tile of the creator's own arrangement (see
+    // CreatorPortfolioVideo.position), not their latest upload.
+    orderBy: [{ position: 'asc' as const }, { createdAt: 'desc' as const }],
     take: 1,
     select: {
       id: true,

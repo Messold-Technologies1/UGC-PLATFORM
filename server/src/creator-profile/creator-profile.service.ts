@@ -189,7 +189,9 @@ const creatorProfileWithRelationsInclude = {
       visibilityStatus: PortfolioVisibilityStatus.PUBLIC,
       ...playableAssetWhere(),
     },
-    orderBy: { createdAt: 'desc' },
+    // The cover is the first tile of the creator's own arrangement (see
+    // CreatorPortfolioVideo.position), not whatever they uploaded last.
+    orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
     take: 1,
     select: {
       id: true,
@@ -1639,7 +1641,9 @@ export class CreatorProfileService {
             visibilityStatus: PortfolioVisibilityStatus.PUBLIC,
             ...playableAssetWhere(),
           },
-          orderBy: { createdAt: 'asc' },
+          // `firstPortfolioVideo` below: the first tile of the creator's own
+          // arrangement (see CreatorPortfolioVideo.position).
+          orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
           take: 1,
           select: {
             id: true,

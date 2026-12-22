@@ -344,7 +344,9 @@ describe('creator-list-filters.util', () => {
       expect(inc.portfolioVideos).toMatchObject({
         where: { visibilityStatus: PortfolioVisibilityStatus.PUBLIC },
         take: 1,
-        orderBy: { createdAt: 'desc' },
+        // The card cover is the creator's first tile, so the one video read
+        // here follows their arrangement before falling back on recency.
+        orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
       });
       expect(inc.packages).toEqual({
         select: {

@@ -17,12 +17,16 @@ describe('OrderPortfolioSyncService', () => {
   let prismaMock: any;
   let storageMock: any;
   let txCreate: jest.Mock;
+  let txAggregate: jest.Mock;
   let service: OrderPortfolioSyncService;
 
   beforeEach(() => {
     jest.clearAllMocks();
 
     txCreate = jest.fn().mockResolvedValue({ id: 'new-row' });
+    // The furthest position in the creator's gallery, which decides where the
+    // collab tile lands. Default: a gallery of four, numbered 0..3.
+    txAggregate = jest.fn().mockResolvedValue({ _max: { position: 3 } });
     prismaMock = {
       order: { findUnique: jest.fn() },
       orderDelivery: { findFirst: jest.fn() },
@@ -32,7 +36,12 @@ describe('OrderPortfolioSyncService', () => {
         delete: jest.fn().mockResolvedValue({}),
       },
       $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({ creatorPortfolioVideo: { create: txCreate } }),
+        fn({
+          creatorPortfolioVideo: {
+            create: txCreate,
+            aggregate: txAggregate,
+          },
+        }),
       ),
     };
     storageMock = {
@@ -145,7 +154,45 @@ describe('OrderPortfolioSyncService', () => {
           visibilityStatus: 'PUBLIC',
           assetState: 'READY',
           videoKey: portfolioKey,
+          // Behind every reel already in the gallery (0..3), not in front of
+          // them: the creator did not choose to publish this one.
+          position: 4,
         }),
+      }),
+    );
+  });
+
+  it('places the tile last even in a gallery nobody has reordered', async () => {
+    // Nothing dragged yet, so every row still carries the column default.
+    txAggregate.mockResolvedValue({ _max: { position: 0 } });
+    prismaMock.order.findUnique.mockResolvedValue(acceptedOrder());
+    prismaMock.creatorPortfolioVideo.findUnique.mockResolvedValue(null);
+    prismaMock.orderDelivery.findFirst.mockResolvedValue(
+      deliveryWith(0, sourceKey),
+    );
+
+    await service.syncAcceptedOrder(orderId);
+
+    expect(txCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ position: 1 }),
+      }),
+    );
+  });
+
+  it('starts at 0 when the collab is the creator first video', async () => {
+    txAggregate.mockResolvedValue({ _max: { position: null } });
+    prismaMock.order.findUnique.mockResolvedValue(acceptedOrder());
+    prismaMock.creatorPortfolioVideo.findUnique.mockResolvedValue(null);
+    prismaMock.orderDelivery.findFirst.mockResolvedValue(
+      deliveryWith(0, sourceKey),
+    );
+
+    await service.syncAcceptedOrder(orderId);
+
+    expect(txCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ position: 0 }),
       }),
     );
   });

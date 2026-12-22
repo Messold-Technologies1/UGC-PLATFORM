@@ -172,6 +172,18 @@ export class OrderPortfolioSyncService {
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
+        // A Brand Collab tile is published by us when an order completes, not
+        // chosen by the creator, so it joins the back of their gallery instead
+        // of displacing the reel they lead with. Everything else keeps the
+        // column default of 0 and sorts to the front on `createdAt desc`; one
+        // past the highest position puts this behind all of it. Two orders
+        // completing at once can read the same maximum, which leaves them
+        // tied — still at the back, ordered between themselves by age.
+        const furthest = await tx.creatorPortfolioVideo.aggregate({
+          where: { creatorId: order.creatorId },
+          _max: { position: true },
+        });
+
         const row = await tx.creatorPortfolioVideo.create({
           data: {
             creatorId: order.creatorId,
@@ -184,6 +196,7 @@ export class OrderPortfolioSyncService {
             assetState: PortfolioVideoAssetState.READY,
             videoKey: portfolioKey,
             videoUrl: this.storage.buildCdnUrl(portfolioKey),
+            position: (furthest._max.position ?? -1) + 1,
           },
           select: { id: true },
         });

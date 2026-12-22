@@ -1285,12 +1285,13 @@ describe('CreatorPortfolioService reorderVideos', () => {
 
   /** The (id, position) pairs the transaction was asked to write. */
   function writtenPositions(): Array<{ id: string; position: number }> {
-    return prismaMock.creatorPortfolioVideo.update.mock.calls.map(
-      ([args]: [{ where: { id: string }; data: { position: number } }]) => ({
-        id: args.where.id,
-        position: args.data.position,
-      }),
-    );
+    return prismaMock.creatorPortfolioVideo.update.mock.calls.map((call) => {
+      const args = call[0] as {
+        where: { id: string };
+        data: { position: number };
+      };
+      return { id: args.where.id, position: args.data.position };
+    });
   }
 
   it('numbers the ids it is given 0..n-1, in one transaction', async () => {

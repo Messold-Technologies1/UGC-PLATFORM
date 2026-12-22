@@ -1519,7 +1519,9 @@ model CreatorPortfolioVideo {
   /// dragged it. Ties break on `createdAt desc`, which is what the gallery was
   /// sorted by before this column existed: a brand-new row therefore keeps the
   /// default 0 and still lands first, with no write needed on any create path.
-  /// A reorder renumbers the whole portfolio 0..n-1.
+  /// The exception is a Brand Collab tile, which is published by us rather than
+  /// placed by the creator and is created one past the highest position, at the
+  /// back of the gallery. A reorder renumbers the whole portfolio 0..n-1.
   position                Int       @default(0)
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt

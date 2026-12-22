@@ -59,8 +59,10 @@ export class CreatorPortfolioService {
    * `position` is what a drag writes; `createdAt desc` is the order every
    * gallery had before positions existed, and it still breaks ties. That
    * tie-break is load-bearing: a freshly created row keeps the column default
-   * of 0 and therefore sorts to the front, so no create path (upload, Instagram
-   * import, Brand Collab auto-publish) has to claim a position of its own.
+   * of 0 and therefore sorts to the front, so neither an upload nor an
+   * Instagram import has to claim a position of its own. A Brand Collab tile is
+   * the one row created with a position — the highest plus one, so an
+   * auto-published collab joins the back of the gallery instead of leading it.
    */
   private static readonly GALLERY_ORDER = [
     { position: Prisma.SortOrder.asc },

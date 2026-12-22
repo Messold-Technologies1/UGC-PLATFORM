@@ -25,12 +25,14 @@ export const CHECKOUT_EXPIRY_MAX_PER_RUN = 500;
  * only place that `razorpayOrderId` is ever re-surfaced is the pending-order
  * reuse path, and that refuses a credit-reserved order outright. So a brand
  * cannot return to an abandoned credit checkout through the product at all —
- * they would have to still have the Razorpay modal open from before.
+ * they would have to still have the Razorpay modal open from before, or their
+ * bank has to authorise late (which Razorpay honours for as long as the
+ * Dashboard's auto-capture timeout allows — up to three days).
  *
- * For that narrow case `markPaidFromWebhook` refuses the capture and reports
- * it to Sentry, so the refund happens the same day rather than waiting for a
- * complaint. Without that alert this window would need to be hours, not
- * minutes.
+ * This window does not have to cover that case. `markPaidFromWebhook` settles
+ * a capture that lands after this sweep: it revives the order if the credit
+ * can be re-reserved, and refunds the brand automatically if it cannot. So the
+ * only cost of expiring early is the rare revived order, not stranded money.
  *
  * Tunable without a deploy if real traffic says otherwise.
  */

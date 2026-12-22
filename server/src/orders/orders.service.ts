@@ -2209,35 +2209,28 @@ export class OrdersService {
         agencyId: true,
         couponId: true,
         discountAmountPaise: true,
+        razorpayPaymentId: true,
+        razorpayRefundId: true,
       },
     });
     if (!order) return null;
 
-    // idempotent: if already paid, do nothing
-    if (order.status !== 'PENDING_PAYMENT') {
-      // Razorpay has taken the money and this order will not be fulfilled.
-      //
-      // Razorpay Orders never expire, so the charge stays payable after the
-      // reclaim sweep closes an abandoned checkout — and the credit that made
-      // it cheaper has already gone back to the wallet. Refusing is right, but
-      // it used to be silent, which meant a brand could be out of pocket with
-      // nothing on our side saying so. This is an issue, not a log line: it
-      // needs a refund.
-      const message =
-        `payment.captured arrived for an order that is no longer payable ` +
-        `order=${order.id} status=${order.status} ` +
-        `paise=${params.amountPaise ?? 'unknown'} — refund required`;
-      this.logger.error(message);
-      Sentry.captureException(new Error(message), {
-        tags: { area: 'payments', reason: 'capture_after_expiry' },
-        extra: {
-          orderId: order.id,
-          orderStatus: order.status,
-          amountPaise: params.amountPaise ?? null,
-          razorpayOrderId: params.razorpayOrderId,
-        },
-      });
+    // Razorpay redelivers a webhook until it gets a 2xx, and retries one that
+    // timed out on our side, so the same `payment.captured` arrives more than
+    // once as a matter of course. Recognising the payment id makes a replay a
+    // no-op rather than "this order is not payable" — which, below, is a state
+    // that gets the money sent back. Without this guard every redelivery of a
+    // perfectly good capture would look exactly like a refund we owe.
+    if (order.razorpayPaymentId === params.razorpayPaymentId) {
+      this.logger.debug(
+        `[payment] payment.captured replay ignored order=${order.id} ` +
+          `payment=${params.razorpayPaymentId} status=${order.status}`,
+      );
       return null;
+    }
+
+    if (order.status !== 'PENDING_PAYMENT') {
+      return this.settleCaptureOnClosedOrder(order, params);
     }
 
     // Razorpay only charged the portion NOT covered by store credit. The credit
@@ -2287,6 +2280,329 @@ export class OrdersService {
       `[payment] captured order marked PAID order=${order.id} payment=${params.razorpayPaymentId} amountPaise=${params.amountPaise ?? 'n/a'}`,
     );
     return order.id;
+  }
+
+  /**
+   * The shape {@link settleCaptureOnClosedOrder} and its helpers need: enough
+   * of the order to decide between reviving it and sending the money back.
+   */
+  private static readonly LATE_CAPTURE_SELECT = {
+    id: true,
+    status: true,
+    expectedAmountPaise: true,
+    creditsAppliedPaise: true,
+    brandId: true,
+    agencyId: true,
+    couponId: true,
+    discountAmountPaise: true,
+    razorpayPaymentId: true,
+    razorpayRefundId: true,
+  } as const;
+
+  /**
+   * A `payment.captured` for an order that is no longer awaiting payment.
+   *
+   * Razorpay Orders created through the Orders API never expire — there is no
+   * `expire_by` on a non-partial order — so the charge stays payable long
+   * after the brand walked away. HOW long is a Dashboard setting: Payment
+   * Capture's auto-capture timeout. At its 12-minute minimum a capture could
+   * never outlive the reclaim sweep ({@link CheckoutExpiryService}, 30 min),
+   * so this branch was unreachable and Razorpay auto-refunded late
+   * authorisations itself. At the 3-day maximum it is an ordinary Tuesday:
+   * Razorpay honours a bank's late authorisation for up to three days and
+   * captures the money whatever we did with the order meanwhile.
+   *
+   * Two outcomes, in order of preference:
+   *   - the order was closed by US, by the reclaim sweep, and the brand has
+   *     not spent the credit that came back: take the money and give them the
+   *     order they paid for ({@link reviveExpiredOrderOnLateCapture});
+   *   - anything else — a superseded draft, a rejected order, a brand who has
+   *     since spent the credit: we cannot deliver what was charged for, so
+   *     send it straight back ({@link autoRefundUnfulfillableCapture}).
+   *
+   * Either way the capture is never silently dropped. Before this it was: the
+   * webhook logged an error and raised a Sentry issue asking a human to refund
+   * by hand, which is fine at one a quarter and not fine at the three-day
+   * window's rate.
+   */
+  private async settleCaptureOnClosedOrder(
+    order: Prisma.OrderGetPayload<{
+      select: typeof OrdersService.LATE_CAPTURE_SELECT;
+    }>,
+    params: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      paidAt: Date;
+      amountPaise?: number;
+    },
+  ): Promise<string | null> {
+    if (String(order.status) === 'PAYMENT_EXPIRED') {
+      const revived = await this.reviveExpiredOrderOnLateCapture(order, params);
+      if (revived) return order.id;
+    }
+
+    await this.autoRefundUnfulfillableCapture(order, params);
+    return null;
+  }
+
+  /**
+   * Turn an expired checkout back into a live order, because the brand has now
+   * actually paid for it.
+   *
+   * The sweep only ever closes orders the brand abandoned, and closing one
+   * returns the store credit it had reserved. So reviving means re-reserving
+   * that credit: Razorpay was only ever asked for the part credit did not
+   * cover, and without the wallet side the brand would get the order for less
+   * than it costs. If they have spent the credit in the meantime the
+   * re-reservation throws, the whole revival rolls back, and the caller
+   * refunds instead — which is the right answer, since there is no longer
+   * enough money on the table to place the order.
+   *
+   * Returns false (rather than throwing) for every "cannot revive" case, so
+   * the caller always has the refund to fall back on.
+   */
+  private async reviveExpiredOrderOnLateCapture(
+    order: Prisma.OrderGetPayload<{
+      select: typeof OrdersService.LATE_CAPTURE_SELECT;
+    }>,
+    params: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      paidAt: Date;
+      amountPaise?: number;
+    },
+  ): Promise<boolean> {
+    // The same amount guard as the ordinary paid path. Reviving re-reserves
+    // the credit at the figure the order was priced with, so a capture for a
+    // different amount is not this order's charge and must not buy it.
+    const razorpayChargePaise =
+      order.expectedAmountPaise - order.creditsAppliedPaise;
+    if (
+      razorpayChargePaise > 0 &&
+      params.amountPaise != null &&
+      razorpayChargePaise !== params.amountPaise
+    ) {
+      this.logger.warn(
+        `late capture amount mismatch order=${order.id} ` +
+          `expectedChargePaise=${razorpayChargePaise} gotPaise=${params.amountPaise} — refunding instead of reviving`,
+      );
+      return false;
+    }
+
+    try {
+      const revived = await this.prisma.$transaction(async (tx) => {
+        // Conditional write, not read-then-write: the reclaim sweep, a
+        // redelivered webhook and this call all race for the same row, and the
+        // status is what decides who owns it.
+        const { count } = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: 'PAYMENT_EXPIRED' as never,
+            paidAt: null,
+          },
+          data: {
+            status: 'BRIEF_SUBMISSION_PENDING' as never,
+            paidAt: params.paidAt,
+            razorpayPaymentId: params.razorpayPaymentId,
+            // What `updateOrder`'s inbox enrichment would have added: an
+            // expired checkout has no chat yet, and this order is about to
+            // show up in both sides' inboxes.
+            lastChatActivityAt: new Date(),
+          },
+        });
+        if (count === 0) return false;
+
+        // Throws BadRequestException if the brand has since spent it, which
+        // rolls back the status flip above with it.
+        if (order.creditsAppliedPaise > 0) {
+          await this.wallet.reserveForCheckout(
+            {
+              brandId: order.brandId,
+              agencyId: order.agencyId,
+              orderId: order.id,
+              amountPaise: order.creditsAppliedPaise,
+            },
+            tx,
+          );
+        }
+        return true;
+      });
+
+      if (!revived) return false;
+    } catch (err) {
+      this.logger.warn(
+        `late capture could not revive order=${order.id}: ` +
+          `${(err as Error)?.message} — refunding instead`,
+      );
+      return false;
+    }
+
+    // From here the row is committed and the order is live, so everything the
+    // ordinary paid path does after its own write applies here too.
+    this.scheduleBrandWinBack(order.brandId, order.id, params.paidAt);
+    this.scheduleAgencyWinBack(order.agencyId, order.id, params.paidAt);
+
+    if (order.couponId && (order.brandId || order.agencyId)) {
+      await this.coupons.recordRedemption({
+        couponId: order.couponId,
+        brandId: order.brandId,
+        agencyId: order.agencyId,
+        orderId: order.id,
+        discountAmountPaise: order.discountAmountPaise,
+      });
+    }
+
+    void this.firePurchaseMetaEvent(order.id);
+
+    // Worth a Sentry breadcrumb even though it ended well: an order going live
+    // days after checkout will read as a bug to whoever sees it next, and the
+    // rate here is what says whether the auto-capture window is set sensibly.
+    const message =
+      `[payment] late capture revived an expired order order=${order.id} ` +
+      `payment=${params.razorpayPaymentId} paise=${params.amountPaise ?? 'unknown'} ` +
+      `creditsRereservedPaise=${order.creditsAppliedPaise}`;
+    this.logger.warn(message);
+    Sentry.captureMessage(message, {
+      level: 'warning',
+      tags: { area: 'payments', reason: 'capture_after_expiry_revived' },
+      extra: {
+        orderId: order.id,
+        amountPaise: params.amountPaise ?? null,
+        creditsAppliedPaise: order.creditsAppliedPaise,
+        razorpayOrderId: params.razorpayOrderId,
+        razorpayPaymentId: params.razorpayPaymentId,
+      },
+    });
+    return true;
+  }
+
+  /**
+   * Send back a capture for an order we cannot fulfil, and record it so a
+   * redelivered webhook does not refund twice.
+   *
+   * Scoped to orders that were never paid. An order that already carries a
+   * DIFFERENT `razorpayPaymentId` has been paid for by another payment, and
+   * writing refund bookkeeping onto it would mark a live order refunded — so
+   * that case keeps the old behaviour and asks for a human. (Razorpay allows
+   * one successful payment per Order, so it should not happen at all.)
+   *
+   * Best-effort: if Razorpay refuses the refund this still raises the Sentry
+   * issue that used to be the only outcome here, so money is never quietly
+   * kept. Set RAZORPAY_AUTO_REFUND_LATE_CAPTURES=false to go back to that
+   * manual flow without a deploy.
+   */
+  private async autoRefundUnfulfillableCapture(
+    order: Prisma.OrderGetPayload<{
+      select: typeof OrdersService.LATE_CAPTURE_SELECT;
+    }>,
+    params: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      paidAt: Date;
+      amountPaise?: number;
+    },
+  ): Promise<void> {
+    const context = {
+      orderId: order.id,
+      orderStatus: String(order.status),
+      amountPaise: params.amountPaise ?? null,
+      razorpayOrderId: params.razorpayOrderId,
+      razorpayPaymentId: params.razorpayPaymentId,
+      razorpayKeyMode: this.razorpay.getKeyMode(),
+    };
+
+    // Already sent back on an earlier delivery of this webhook.
+    if (order.razorpayRefundId) {
+      this.logger.warn(
+        `[payment] late capture already refunded order=${order.id} ` +
+          `refund=${order.razorpayRefundId} — ignoring replay`,
+      );
+      return;
+    }
+
+    const refundable =
+      !order.razorpayPaymentId && this.autoRefundLateCapturesEnabled();
+
+    if (!refundable) {
+      const message =
+        `payment.captured arrived for an order that is no longer payable ` +
+        `order=${order.id} status=${order.status} ` +
+        `paise=${params.amountPaise ?? 'unknown'} — refund required`;
+      this.logger.error(message);
+      Sentry.captureException(new Error(message), {
+        tags: { area: 'payments', reason: 'capture_after_expiry' },
+        extra: context,
+      });
+      return;
+    }
+
+    try {
+      const refund = await this.razorpay.refundPayment({
+        paymentId: params.razorpayPaymentId,
+        notes: {
+          reason: 'order_no_longer_payable',
+          orderId: order.id,
+          orderStatus: String(order.status),
+        },
+      });
+
+      // The payment id goes on the row too: it makes the next delivery of this
+      // webhook a recognised replay rather than a second refund attempt, and
+      // it is accurate — that payment did land on this order.
+      await this.prisma.order.update({
+        where: { id: order.id },
+        data: {
+          razorpayPaymentId: params.razorpayPaymentId,
+          razorpayRefundId: refund.id,
+          refundedAt: new Date(),
+        },
+      });
+
+      const message =
+        `[payment] auto-refunded a capture for an unpayable order ` +
+        `order=${order.id} status=${order.status} payment=${params.razorpayPaymentId} ` +
+        `refund=${refund.id} speed=${refund.speedProcessed ?? 'n/a'} ` +
+        `paise=${params.amountPaise ?? 'unknown'}`;
+      this.logger.warn(message);
+      Sentry.captureMessage(message, {
+        level: 'warning',
+        tags: { area: 'payments', reason: 'capture_after_expiry_refunded' },
+        extra: { ...context, razorpayRefundId: refund.id },
+      });
+    } catch (err) {
+      // The one case that still needs a person: we took money, could not give
+      // the order, and could not give the money back either.
+      const message =
+        `payment.captured arrived for an order that is no longer payable AND ` +
+        `the automatic refund failed order=${order.id} status=${order.status} ` +
+        `payment=${params.razorpayPaymentId} paise=${params.amountPaise ?? 'unknown'} ` +
+        `— refund by hand: ${(err as Error)?.message}`;
+      this.logger.error(message);
+      Sentry.captureException(new Error(message), {
+        tags: {
+          area: 'payments',
+          reason: 'capture_after_expiry_refund_failed',
+        },
+        extra: { ...context, refundError: (err as Error)?.message ?? null },
+      });
+    }
+  }
+
+  /**
+   * Whether a capture we cannot fulfil is refunded automatically. On by
+   * default; RAZORPAY_AUTO_REFUND_LATE_CAPTURES=false falls back to the Sentry
+   * issue and a manual refund, without a deploy.
+   */
+  private autoRefundLateCapturesEnabled(): boolean {
+    const raw = this.config.get<string | boolean>(
+      'RAZORPAY_AUTO_REFUND_LATE_CAPTURES',
+    );
+    if (typeof raw === 'boolean') return raw;
+    return (
+      String(raw ?? 'true')
+        .trim()
+        .toLowerCase() !== 'false'
+    );
   }
 
   /**

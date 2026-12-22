@@ -30,27 +30,29 @@ export class RazorpayService {
     return this.keyId;
   }
 
-  // Disabled — kept for reference (see OrdersService's commented-out
-  // adminTriggerRefund for how this was used).
-  //
-  // /**
-  //  * Which Razorpay environment the configured API keys belong to, derived from
-  //  * the key id prefix (`rzp_test_` / `rzp_live_`). Handy for diagnosing
-  //  * cross-mode failures — e.g. refunding a TEST-mode payment with LIVE keys,
-  //  * which Razorpay rejects with a generic "invalid request sent".
-  //  */
-  // getKeyMode(): 'test' | 'live' | 'unknown' {
-  //   if (this.keyId.startsWith('rzp_test')) return 'test';
-  //   if (this.keyId.startsWith('rzp_live')) return 'live';
-  //   return 'unknown';
-  // }
+  /**
+   * Which Razorpay environment the configured API keys belong to, derived from
+   * the key id prefix (`rzp_test_` / `rzp_live_`). Handy for diagnosing
+   * cross-mode failures — e.g. refunding a TEST-mode payment with LIVE keys,
+   * which Razorpay rejects with a generic "invalid request sent".
+   */
+  getKeyMode(): 'test' | 'live' | 'unknown' {
+    if (this.keyId.startsWith('rzp_test')) return 'test';
+    if (this.keyId.startsWith('rzp_live')) return 'live';
+    return 'unknown';
+  }
 
   async createOrder(params: {
     amountPaise: number;
     currency: string;
     receipt: string;
     notes?: Record<string, string>;
-  }): Promise<{ id: string; amount: number; currency: string; receipt: string }> {
+  }): Promise<{
+    id: string;
+    amount: number;
+    currency: string;
+    receipt: string;
+  }> {
     const order = await this.callApi('create order', () =>
       this.razorpay.orders.create({
         amount: params.amountPaise,
@@ -100,36 +102,58 @@ export class RazorpayService {
     return valid;
   }
 
-  // Disabled — kept for reference. Restore alongside getKeyMode above and
-  // the commented-out adminTriggerRefund in OrdersService if reinstating
-  // Razorpay-driven refunds.
-  //
-  // async refundPayment(params: {
-  //   paymentId: string;
-  //   amountPaise?: number;
-  //   notes?: Record<string, string>;
-  // }): Promise<{ id: string; status: string }> {
-  //   // Only send fields that are actually set. Passing `amount: undefined`
-  //   // (full refund) or an empty `notes` can be serialized into an invalid
-  //   // request body, which Razorpay rejects as a generic BAD_REQUEST_ERROR
-  //   // ("invalid request sent"). Omitting the amount performs a full refund.
-  //   const options: { amount?: number; notes?: Record<string, string> } = {};
-  //   if (typeof params.amountPaise === 'number') {
-  //     options.amount = params.amountPaise;
-  //   }
-  //   if (params.notes && Object.keys(params.notes).length > 0) {
-  //     options.notes = params.notes;
-  //   }
-  //
-  //   const refund = await this.callApi('refund payment', () =>
-  //     this.razorpay.payments.refund(params.paymentId, options),
-  //   );
-  //   return { id: refund.id, status: refund.status };
-  // }
+  /**
+   * Refund a captured payment, in full unless `amountPaise` narrows it.
+   *
+   * Reinstated for ONE caller: the automatic refund of a capture that arrives
+   * for an order we can no longer fulfil (see
+   * `OrdersService.markPaidFromWebhook`). Admin-initiated refunds are still
+   * issued by hand outside the platform — `adminTriggerRefund` only records
+   * that they happened.
+   *
+   * `speed: 'optimum'` asks Razorpay for an instant refund where the
+   * instrument supports one and silently falls back to the normal 5–7 working
+   * day route where it does not. This money was taken for an order the brand
+   * will never receive, so the faster route is the right default.
+   */
+  async refundPayment(params: {
+    paymentId: string;
+    amountPaise?: number;
+    notes?: Record<string, string>;
+  }): Promise<{ id: string; status: string; speedProcessed?: string }> {
+    // Only send fields that are actually set. Passing `amount: undefined`
+    // (full refund) or an empty `notes` can be serialized into an invalid
+    // request body, which Razorpay rejects as a generic BAD_REQUEST_ERROR
+    // ("invalid request sent"). Omitting the amount performs a full refund.
+    const options: {
+      amount?: number;
+      notes?: Record<string, string>;
+      speed: 'optimum';
+    } = { speed: 'optimum' };
+    if (typeof params.amountPaise === 'number') {
+      options.amount = params.amountPaise;
+    }
+    if (params.notes && Object.keys(params.notes).length > 0) {
+      options.notes = params.notes;
+    }
+
+    const refund = await this.callApi('refund payment', () =>
+      this.razorpay.payments.refund(params.paymentId, options),
+    );
+    const speedProcessed = refund.speed_processed;
+    this.logger.log(
+      `[payment] razorpay refund created refundId=${refund.id} paymentId=${params.paymentId} status=${refund.status} speed=${speedProcessed ?? 'n/a'}`,
+    );
+    return { id: refund.id, status: refund.status, speedProcessed };
+  }
 
   private async callApi<T>(label: string, fn: () => Promise<T>): Promise<T> {
     try {
-      return await withTimeout(fn(), this.requestTimeoutMs, `Razorpay ${label}`);
+      return await withTimeout(
+        fn(),
+        this.requestTimeoutMs,
+        `Razorpay ${label}`,
+      );
     } catch (err) {
       if (err instanceof TimeoutError) {
         throw new ServiceUnavailableException(err.message);

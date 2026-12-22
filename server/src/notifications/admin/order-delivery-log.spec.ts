@@ -2,10 +2,12 @@ import { NotFoundException } from '@nestjs/common';
 import {
   NotificationChannel,
   NotificationLogStatus,
+  OrderAcceptedBy,
   OrderStatus,
 } from '@prisma/client';
 import { NotificationsAdminService } from './notifications-admin.service';
 import { TemplateValidatorService } from '../rendering/template-validator.service';
+import type { OrderExpectationFacts } from '../catalog/order-expected-notifications';
 import { OrderNotificationStage } from '../catalog/order-event-stages';
 
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
@@ -24,12 +26,73 @@ type LogRow = {
   queuedAt?: Date;
 };
 
-function build(rows: LogRow[], status: OrderStatus = OrderStatus.DELIVERED) {
+/** Enough of an order that no expectation fires unless a test asks for one. */
+const BLANK_ORDER: OrderExpectationFacts & { id: string } = {
+  id: ORDER_ID,
+  paidAt: null,
+  placedByAgencyId: null,
+  briefSubmittedAt: null,
+  briefAcceptedAt: null,
+  dispatchedAt: null,
+  productReceivedAt: null,
+  deliveredAt: null,
+  acceptedAt: null,
+  acceptedBy: null,
+};
+
+type BuildOpts = {
+  status?: OrderStatus;
+  /** Columns that say a moment happened, so a gap can be expected. */
+  order?: Partial<typeof BLANK_ORDER>;
+  /** Configured events. Defaults to one immediate email row, active. */
+  events?: Array<{
+    key: string;
+    isActive?: boolean;
+    deprecated?: boolean;
+    schedule?: Array<{
+      offsetMinutes: number;
+      channels: NotificationChannel[];
+    }>;
+  }>;
+  stageMoves?: Array<{ toStatus: OrderStatus; notified: boolean }>;
+};
+
+function build(rows: LogRow[], opts: BuildOpts | OrderStatus = {}) {
+  const o: BuildOpts = typeof opts === 'string' ? { status: opts } : opts;
+  const status = o.status ?? OrderStatus.DELIVERED;
+
   const prisma = {
     order: {
-      findUnique: jest.fn().mockResolvedValue({ id: ORDER_ID, status }),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ ...BLANK_ORDER, ...o.order, status }),
+    },
+    notificationEvent: {
+      findMany: jest.fn().mockResolvedValue(
+        (o.events ?? []).map((e) => ({
+          key: e.key,
+          isActive: e.isActive ?? true,
+          deprecated: e.deprecated ?? false,
+          schedule: e.schedule ?? [
+            { offsetMinutes: 0, channels: [NotificationChannel.EMAIL] },
+          ],
+        })),
+      ),
+    },
+    orderStageChange: {
+      findMany: jest.fn().mockResolvedValue(o.stageMoves ?? []),
     },
     notificationLog: {
+      // Presence for gap detection: one entry per (event, channel, offset)
+      // that has a row, derived from the same fixtures the list returns.
+      groupBy: jest.fn().mockResolvedValue(
+        rows.map((r) => ({
+          eventKey: r.eventKey,
+          channel: r.channel,
+          offsetMinutes: r.offsetMinutes ?? 0,
+          _count: { _all: 1 },
+        })),
+      ),
       findMany: jest.fn().mockResolvedValue(
         rows.map((r, i) => ({
           offsetMinutes: 0,
@@ -228,7 +291,7 @@ describe('orderDeliveryLog', () => {
           status: NotificationLogStatus.DELIVERED,
         },
       ],
-      OrderStatus.DISPUTED,
+      { status: OrderStatus.DISPUTED },
     );
 
     const result = await service.orderDeliveryLog(ORDER_ID);
@@ -270,6 +333,247 @@ describe('orderDeliveryLog', () => {
       eventLabel: null,
       recipientRole: null,
     });
+  });
+
+  it('adds nothing when the order has reached no moment yet', async () => {
+    const { service, prisma } = build([]);
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.neverQueued).toBe(0);
+    // Nothing was due, so the configuration is not even read.
+    expect(prisma.notificationEvent.findMany).not.toHaveBeenCalled();
+  });
+
+  it('reports a notification the order called for and never got', async () => {
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.neverQueued).toBe(1);
+    const shipping = result.stages.find(
+      (s) => s.stage === OrderNotificationStage.SHIPPING,
+    );
+    expect(shipping?.gaps[0]).toMatchObject({
+      eventKey: 'order-product-shipped-for-creator',
+      channel: NotificationChannel.EMAIL,
+      reason: 'never_queued',
+    });
+    // A stage with nothing logged still has to appear, or the gap has
+    // nowhere to show.
+    expect(shipping?.rows).toEqual([]);
+  });
+
+  it('says nothing about a moment that did produce its send', async () => {
+    const { service } = build(
+      [
+        {
+          id: 'a',
+          eventKey: 'order-product-shipped-for-creator',
+          channel: NotificationChannel.EMAIL,
+          status: NotificationLogStatus.DELIVERED,
+        },
+      ],
+      {
+        order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+        events: [{ key: 'order-product-shipped-for-creator' }],
+      },
+    );
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.neverQueued).toBe(0);
+  });
+
+  it('counts a skipped row as sent, not as a gap', async () => {
+    // A skip is a decision the engine recorded and can explain. The gap list
+    // is for sends nothing ever considered at all.
+    const { service } = build(
+      [
+        {
+          id: 'a',
+          eventKey: 'order-product-shipped-for-creator',
+          channel: NotificationChannel.EMAIL,
+          status: NotificationLogStatus.SKIPPED,
+          skippedReason: 'opted_out',
+        },
+      ],
+      {
+        order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+        events: [{ key: 'order-product-shipped-for-creator' }],
+      },
+    );
+
+    expect((await service.orderDeliveryLog(ORDER_ID)).neverQueued).toBe(0);
+  });
+
+  it('flags only the channel that is missing', async () => {
+    const { service } = build(
+      [
+        {
+          id: 'a',
+          eventKey: 'order-product-shipped-for-creator',
+          channel: NotificationChannel.EMAIL,
+          status: NotificationLogStatus.DELIVERED,
+        },
+      ],
+      {
+        order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+        events: [
+          {
+            key: 'order-product-shipped-for-creator',
+            schedule: [
+              {
+                offsetMinutes: 0,
+                channels: [
+                  NotificationChannel.EMAIL,
+                  NotificationChannel.WHATSAPP,
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    );
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.neverQueued).toBe(1);
+    const shipping = result.stages.find(
+      (s) => s.stage === OrderNotificationStage.SHIPPING,
+    );
+    expect(shipping?.gaps).toHaveLength(1);
+    expect(shipping?.gaps[0].channel).toBe(NotificationChannel.WHATSAPP);
+  });
+
+  it('does not call a delayed send late before it is due', async () => {
+    const { service } = build([], {
+      // The moment is now, and the row sends a day later.
+      order: { dispatchedAt: new Date() },
+      events: [
+        {
+          key: 'order-product-shipped-for-creator',
+          schedule: [
+            { offsetMinutes: 1440, channels: [NotificationChannel.EMAIL] },
+          ],
+        },
+      ],
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    expect(result.neverQueued).toBe(0);
+    const shipping = result.stages.find(
+      (s) => s.stage === OrderNotificationStage.SHIPPING,
+    );
+    expect(shipping?.gaps[0].reason).toBe('not_due_yet');
+  });
+
+  it('explains a stage support set with notifications switched off', async () => {
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+      stageMoves: [{ toStatus: OrderStatus.PRODUCT_SHIPPED, notified: false }],
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+
+    // Asked for, so not a fault — but still shown, because the creator was
+    // genuinely never told.
+    expect(result.neverQueued).toBe(0);
+    const shipping = result.stages.find(
+      (s) => s.stage === OrderNotificationStage.SHIPPING,
+    );
+    expect(shipping?.gaps[0].reason).toBe('stage_set_without_notifying');
+  });
+
+  it('reads the latest hand-set move, not the first', async () => {
+    // Support moved it silently, then moved it again asking for mail. The
+    // second move is the one that explains the current dispatch date.
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+      stageMoves: [
+        { toStatus: OrderStatus.PRODUCT_SHIPPED, notified: true },
+        { toStatus: OrderStatus.PRODUCT_SHIPPED, notified: false },
+      ],
+    });
+
+    expect((await service.orderDeliveryLog(ORDER_ID)).neverQueued).toBe(1);
+  });
+
+  it('says when an event could never have fired', async () => {
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator', isActive: false }],
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+    const shipping = result.stages.find(
+      (s) => s.stage === OrderNotificationStage.SHIPPING,
+    );
+
+    expect(shipping?.gaps[0]).toMatchObject({
+      reason: 'event_inactive',
+      channel: null,
+      offsetMinutes: null,
+    });
+    expect(result.neverQueued).toBe(0);
+  });
+
+  it('says when an active event has no timing row to send from', async () => {
+    const { service } = build([], {
+      order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator', schedule: [] }],
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+    const shipping = result.stages.find(
+      (s) => s.stage === OrderNotificationStage.SHIPPING,
+    );
+
+    expect(shipping?.gaps[0].reason).toBe('no_schedule');
+  });
+
+  it('expects the buyer notice that matches how the order closed', async () => {
+    const acceptedAt = new Date('2026-12-01T10:00:00.000Z');
+    const { service } = build([], {
+      order: { acceptedAt, acceptedBy: OrderAcceptedBy.AUTO },
+      events: [
+        { key: 'order-content-accepted-for-creator' },
+        { key: 'order-auto-accepted-for-brand' },
+        { key: 'order-completed-for-brand' },
+      ],
+    });
+
+    const result = await service.orderDeliveryLog(ORDER_ID);
+    const keys = result.stages.flatMap((s) => s.gaps).map((g) => g.eventKey);
+
+    expect(keys).toContain('order-auto-accepted-for-brand');
+    // The brand-accepted notice was never owed on an auto-accepted order.
+    expect(keys).not.toContain('order-completed-for-brand');
+  });
+
+  it('reads presence over every row, not just the page it returned', async () => {
+    const { service, prisma } = build([], {
+      order: { dispatchedAt: new Date('2026-12-01T10:00:00.000Z') },
+      events: [{ key: 'order-product-shipped-for-creator' }],
+    });
+    // A log long enough to be truncated still answers "was this sent"
+    // correctly, because presence comes from a count over the whole order.
+    prisma.notificationLog.groupBy.mockResolvedValue([
+      {
+        eventKey: 'order-product-shipped-for-creator',
+        channel: NotificationChannel.EMAIL,
+        offsetMinutes: 0,
+        _count: { _all: 1 },
+      },
+    ]);
+
+    expect((await service.orderDeliveryLog(ORDER_ID)).neverQueued).toBe(0);
   });
 
   it('refuses an order that does not exist', async () => {

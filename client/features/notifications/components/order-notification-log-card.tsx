@@ -13,10 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOrderNotificationLog } from "../hooks/use-order-notification-log";
+import { describeGapReason } from "../lib/gap-reasons";
 import { isFailure, LogErrorMessage, LogStatusBadge, SkipReason } from "./log-status";
 import { formatOffset } from "../types";
 import type {
   NotificationChannel,
+  OrderNotificationGap,
   OrderNotificationLogRow,
   OrderNotificationStage,
   OrderNotificationStageCounts,
@@ -102,7 +104,8 @@ export function OrderNotificationLogCard({ orderId }: { orderId: string }) {
   const [opened, setOpened] = useState<Record<string, boolean>>({});
 
   /**
-   * Which stages start open: the one the order is in, and any with a failure.
+   * Which stages start open: the one the order is in, and any with something
+   * wrong — a send that failed, or one that was never made at all.
    *
    * A reader coming to this card has one of two reasons — seeing where the
    * order is now, or finding what went wrong — so both are open on arrival
@@ -111,7 +114,8 @@ export function OrderNotificationLogCard({ orderId }: { orderId: string }) {
   const defaultOpen = useMemo(() => {
     const open: Record<string, boolean> = {};
     for (const stage of data?.stages ?? []) {
-      open[stage.stage] = stage.isCurrent || stage.counts.failed > 0;
+      open[stage.stage] =
+        stage.isCurrent || stage.counts.failed > 0 || stage.neverQueued > 0;
     }
     return open;
   }, [data]);
@@ -170,7 +174,7 @@ export function OrderNotificationLogCard({ orderId }: { orderId: string }) {
 
         {data && data.stages.length > 0 && (
           <>
-            <TotalsLine counts={data.totals} />
+            <TotalsLine counts={data.totals} neverQueued={data.neverQueued} />
 
             <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/50">
               {data.stages.map((stage) => (
@@ -202,7 +206,13 @@ export function OrderNotificationLogCard({ orderId }: { orderId: string }) {
 }
 
 /** The one-line answer, before anyone expands anything. */
-function TotalsLine({ counts }: { counts: OrderNotificationStageCounts }) {
+function TotalsLine({
+  counts,
+  neverQueued,
+}: {
+  counts: OrderNotificationStageCounts;
+  neverQueued: number;
+}) {
   return (
     <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       <span className="text-foreground font-medium">
@@ -216,6 +226,15 @@ function TotalsLine({ counts }: { counts: OrderNotificationStageCounts }) {
         <span className="flex items-center gap-1 font-medium text-red-600">
           <AlertTriangle className="h-3.5 w-3.5" />
           {counts.failed} failed
+        </span>
+      )}
+      {neverQueued > 0 && (
+        // Counted apart from the statuses on purpose: these are not rows that
+        // went wrong, they are sends this order called for and never got, and
+        // nothing in the log above would hint that they are missing.
+        <span className="flex items-center gap-1 font-medium text-red-600">
+          <AlertTriangle className="h-3.5 w-3.5" />
+          {neverQueued} never sent
         </span>
       )}
     </p>
@@ -253,26 +272,106 @@ function StageSection({
           )}
         </span>
         <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs">
+          {stage.neverQueued > 0 && (
+            <span className="font-medium text-red-600">
+              {stage.neverQueued} never sent
+            </span>
+          )}
           {stage.counts.failed > 0 && (
             <span className="font-medium text-red-600">
               {stage.counts.failed} failed
             </span>
           )}
           {stage.counts.skipped > 0 && <span>{stage.counts.skipped} skipped</span>}
-          <span>
-            {stage.counts.total} message{stage.counts.total === 1 ? "" : "s"}
-          </span>
+          {stage.counts.total > 0 && (
+            <span>
+              {stage.counts.total} message{stage.counts.total === 1 ? "" : "s"}
+            </span>
+          )}
         </span>
       </button>
 
       {open && (
-        <ul className="divide-y border-t">
-          {stage.rows.map((row) => (
-            <LogRow key={row.id} row={row} />
-          ))}
-        </ul>
+        <div className="border-t">
+          <ul className="divide-y divide-border/50">
+            {stage.rows.map((row) => (
+              <LogRow key={row.id} row={row} />
+            ))}
+          </ul>
+          {stage.gaps.length > 0 && <GapList gaps={stage.gaps} />}
+        </div>
       )}
     </div>
+  );
+}
+
+/**
+ * What this stage called for and did not get.
+ *
+ * Kept below the rows and visibly apart from them, because these are not log
+ * entries: nothing was written, so there is no status, no timestamp and
+ * nothing a provider can be asked about. The log above says what happened;
+ * this says what should have.
+ */
+function GapList({ gaps }: { gaps: OrderNotificationGap[] }) {
+  return (
+    <div className="bg-muted/30 border-t border-dashed p-3">
+      <p className="text-muted-foreground mb-2 text-xs font-medium uppercase tracking-wide">
+        Expected at this stage, not in the log
+      </p>
+      <ul className="space-y-2">
+        {gaps.map((gap) => (
+          <GapRow
+            key={`${gap.eventKey}|${gap.channel ?? "-"}|${gap.offsetMinutes ?? "-"}`}
+            gap={gap}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function GapRow({ gap }: { gap: OrderNotificationGap }) {
+  const { label, detail, tone } = describeGapReason(gap.reason);
+  const Icon = gap.channel ? CHANNEL_ICON[gap.channel] : AlertTriangle;
+
+  return (
+    <li className="text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="flex items-center gap-2">
+          <Icon
+            className={`h-4 w-4 shrink-0 ${
+              tone === "fault" ? "text-red-600" : "text-muted-foreground"
+            }`}
+          />
+          <span className="truncate">{gap.eventLabel ?? gap.eventKey}</span>
+          {gap.channel && (
+            <span className="text-muted-foreground text-xs">
+              · {CHANNEL_LABEL[gap.channel]}
+              {gap.offsetMinutes ? ` · ${formatOffset(gap.offsetMinutes)}` : ""}
+            </span>
+          )}
+        </p>
+        <Badge
+          variant={tone === "fault" ? "outline" : "muted"}
+          className={
+            tone === "fault"
+              ? "border-transparent bg-red-100 text-red-800"
+              : tone === "attention"
+                ? "border-transparent bg-amber-100 text-amber-800"
+                : undefined
+          }
+        >
+          {label}
+        </Badge>
+      </div>
+      <p className="text-muted-foreground mt-1 text-xs">
+        {gap.reason === "not_due_yet" && gap.dueAt
+          ? `Due ${time(gap.dueAt)}.`
+          : `The order reached this moment on ${time(gap.momentAt)}.`}{" "}
+        {detail}
+      </p>
+    </li>
   );
 }
 

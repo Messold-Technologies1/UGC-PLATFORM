@@ -22,6 +22,11 @@ import type { NotificationVarSpec } from '../catalog/define-events';
 import { categoryVars } from '../catalog/template-categories';
 import { notificationLogRowSelect } from '../log/notification-log-feed';
 import {
+  STAGE_MOVE_STATUSES,
+  expectedOrderNotifications,
+  type OrderExpectationFacts,
+} from '../catalog/order-expected-notifications';
+import {
   ORDER_NOTIFICATION_STAGE_LABELS,
   ORDER_NOTIFICATION_STAGE_SEQUENCE,
   OrderNotificationStage,
@@ -50,6 +55,7 @@ import type {
   UpdateEventDto,
 } from './dto/notifications-admin.dto';
 import type {
+  OrderNotificationGapDto,
   OrderNotificationLogDto,
   OrderNotificationLogRowDto,
   OrderNotificationStageCountsDto,
@@ -981,7 +987,21 @@ export class NotificationsAdminService {
   async orderDeliveryLog(orderId: string): Promise<OrderNotificationLogDto> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        status: true,
+        // The evidence the gap detection reads: each of these is written by
+        // the same transaction that emits the event for its moment.
+        paidAt: true,
+        placedByAgencyId: true,
+        briefSubmittedAt: true,
+        briefAcceptedAt: true,
+        dispatchedAt: true,
+        productReceivedAt: true,
+        deliveredAt: true,
+        acceptedAt: true,
+        acceptedBy: true,
+      },
     });
     if (!order) throw new NotFoundException('Order not found');
 
@@ -1012,16 +1032,21 @@ export class NotificationsAdminService {
       byStage.set(stage, list);
     }
 
-    const stages = ORDER_NOTIFICATION_STAGE_SEQUENCE.filter((stage) =>
-      byStage.has(stage),
+    const gapsByStage = await this.orderNotificationGaps(order);
+
+    const stages = ORDER_NOTIFICATION_STAGE_SEQUENCE.filter(
+      (stage) => byStage.has(stage) || gapsByStage.has(stage),
     ).map((stage) => {
       const stageRows = byStage.get(stage) ?? [];
+      const gaps = gapsByStage.get(stage) ?? [];
       return {
         stage,
         label: ORDER_NOTIFICATION_STAGE_LABELS[stage],
         isCurrent: stage === currentStage,
         counts: countOutcomes(stageRows),
         rows: stageRows,
+        gaps,
+        neverQueued: gaps.filter((g) => g.reason === 'never_queued').length,
       };
     });
 
@@ -1032,8 +1057,144 @@ export class NotificationsAdminService {
         rows.map((r) => r as { status: NotificationLogStatus }),
       ),
       stages,
+      neverQueued: stages.reduce((n, s) => n + s.neverQueued, 0),
       truncated,
     };
+  }
+
+  /**
+   * The notifications this order called for that are not in the log at all.
+   *
+   * Three readings, none of which can be taken from the log rows themselves:
+   * what the order's own timestamps say was due, what the admin has the engine
+   * configured to send, and which stages support set by hand with
+   * notifications switched off.
+   *
+   * Presence is read from a grouped count over EVERY row for the order, not
+   * from the page above, so a log truncated at the cap cannot invent a gap for
+   * something that was sent.
+   */
+  private async orderNotificationGaps(
+    order: OrderExpectationFacts & { id: string },
+  ): Promise<Map<OrderNotificationStage, OrderNotificationGapDto[]>> {
+    const byStage = new Map<
+      OrderNotificationStage,
+      OrderNotificationGapDto[]
+    >();
+    const expected = expectedOrderNotifications(order);
+    if (expected.length === 0) return byStage;
+
+    const keys = [...new Set(expected.map((e) => e.eventKey))];
+    const [events, logged, stageMoves] = await Promise.all([
+      this.prisma.notificationEvent.findMany({
+        where: { key: { in: keys } },
+        select: {
+          key: true,
+          isActive: true,
+          deprecated: true,
+          schedule: {
+            where: { isActive: true },
+            select: { offsetMinutes: true, channels: true },
+          },
+        },
+      }),
+      this.prisma.notificationLog.groupBy({
+        by: ['eventKey', 'channel', 'offsetMinutes'],
+        where: { entityId: order.id, eventKey: { in: keys } },
+        _count: { _all: true },
+      }),
+      this.prisma.orderStageChange.findMany({
+        where: {
+          orderId: order.id,
+          toStatus: { in: [...STAGE_MOVE_STATUSES] },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { toStatus: true, notified: true },
+      }),
+    ]);
+
+    const eventsByKey = new Map(events.map((e) => [e.key, e]));
+    const sent = new Set(
+      logged.map((l) => `${l.eventKey}|${l.channel}|${l.offsetMinutes}`),
+    );
+    /**
+     * The LATEST hand-set move to each stage, which is the one that explains
+     * the current timestamp. An admin move writes a dispatch date the admin
+     * types, which can pre-date the move itself, so the audit row is matched
+     * by stage rather than by comparing clocks.
+     */
+    const lastMoveNotified = new Map<string, boolean>();
+    for (const move of stageMoves) {
+      if (!lastMoveNotified.has(move.toStatus)) {
+        lastMoveNotified.set(move.toStatus, move.notified);
+      }
+    }
+
+    const now = Date.now();
+    for (const { eventKey, momentAt, silencedByStageMoveTo } of expected) {
+      const definition = NOTIFICATION_EVENTS_BY_KEY[eventKey] ?? null;
+      const base = {
+        eventKey,
+        eventLabel: definition?.label ?? null,
+        recipientRole: definition?.recipient ?? null,
+        momentAt,
+      };
+      const push = (gap: OrderNotificationGapDto) => {
+        const stage = stageForEvent(eventKey);
+        byStage.set(stage, [...(byStage.get(stage) ?? []), gap]);
+      };
+
+      const event = eventsByKey.get(eventKey);
+      if (!event || event.deprecated || !event.isActive) {
+        push({
+          ...base,
+          channel: null,
+          offsetMinutes: null,
+          dueAt: null,
+          reason: 'event_inactive',
+        });
+        continue;
+      }
+
+      const rows = event.schedule.filter((r) => r.channels.length > 0);
+      if (rows.length === 0) {
+        push({
+          ...base,
+          channel: null,
+          offsetMinutes: null,
+          dueAt: null,
+          reason: 'no_schedule',
+        });
+        continue;
+      }
+
+      const silenced =
+        silencedByStageMoveTo !== undefined &&
+        lastMoveNotified.get(silencedByStageMoveTo) === false;
+
+      for (const row of rows) {
+        for (const channel of row.channels) {
+          if (sent.has(`${eventKey}|${channel}|${row.offsetMinutes}`)) continue;
+
+          const dueAt = new Date(
+            momentAt.getTime() + row.offsetMinutes * 60_000,
+          );
+          push({
+            ...base,
+            channel,
+            offsetMinutes: row.offsetMinutes,
+            dueAt,
+            reason: silenced
+              ? 'stage_set_without_notifying'
+              : dueAt.getTime() > now
+                ? 'not_due_yet'
+                : 'never_queued',
+          });
+        }
+      }
+    }
+
+    return byStage;
   }
 
   /** Catalog keys, for the admin variable picker and template attach dropdown. */

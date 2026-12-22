@@ -121,6 +121,74 @@ export class OrderNotificationStageCountsDto {
   skipped!: number;
 }
 
+/**
+ * Why a notification the order's own history called for is not in the log.
+ *
+ * - `never_queued` — it was due and nothing was ever written. The finding.
+ * - `not_due_yet` — a delayed row whose moment is too recent. Normal, and
+ *   worth showing so an admin can say when it will go out.
+ * - `event_inactive` — switched off in admin, deprecated, or gone from the
+ *   catalog. Nothing was ever going to send; not a fault, but not silent
+ *   either.
+ * - `no_schedule` — the event is on, but has no active timing row to send
+ *   from, so it can never fire. Almost always a misconfiguration.
+ * - `stage_set_without_notifying` — support moved the order to this stage
+ *   with notifications off. The silence was asked for.
+ */
+export type OrderNotificationGapReason =
+  | 'never_queued'
+  | 'not_due_yet'
+  | 'event_inactive'
+  | 'no_schedule'
+  | 'stage_set_without_notifying';
+
+export class OrderNotificationGapDto {
+  @ApiProperty({ example: 'order-product-shipped-for-creator' })
+  eventKey!: string;
+
+  @ApiProperty({ nullable: true })
+  eventLabel!: string | null;
+
+  @ApiProperty({ enum: NotificationRecipientRole, nullable: true })
+  recipientRole!: NotificationRecipientRole | null;
+
+  @ApiProperty({
+    enum: NotificationChannel,
+    nullable: true,
+    description:
+      'Null when the whole event could never fire, so no one channel is at fault.',
+  })
+  channel!: NotificationChannel | null;
+
+  @ApiProperty({
+    nullable: true,
+    description: 'Which schedule row was expected to send. Null with channel.',
+  })
+  offsetMinutes!: number | null;
+
+  @ApiProperty({
+    description: "The order's own timestamp that says this moment happened.",
+  })
+  momentAt!: Date;
+
+  @ApiProperty({
+    nullable: true,
+    description: "momentAt plus the row's offset — when it should have gone.",
+  })
+  dueAt!: Date | null;
+
+  @ApiProperty({
+    enum: [
+      'never_queued',
+      'not_due_yet',
+      'event_inactive',
+      'no_schedule',
+      'stage_set_without_notifying',
+    ],
+  })
+  reason!: OrderNotificationGapReason;
+}
+
 export class OrderNotificationStageGroupDto {
   @ApiProperty({ enum: OrderNotificationStage })
   stage!: OrderNotificationStage;
@@ -138,6 +206,18 @@ export class OrderNotificationStageGroupDto {
 
   @ApiProperty({ type: [OrderNotificationLogRowDto] })
   rows!: OrderNotificationLogRowDto[];
+
+  @ApiProperty({
+    type: [OrderNotificationGapDto],
+    description:
+      'Notifications this stage called for that are not in the log at all.',
+  })
+  gaps!: OrderNotificationGapDto[];
+
+  @ApiProperty({
+    description: 'Of those gaps, how many were due and never written.',
+  })
+  neverQueued!: number;
 }
 
 export class OrderNotificationLogDto {
@@ -161,8 +241,16 @@ export class OrderNotificationLogDto {
 
   @ApiProperty({
     description:
+      'Across every stage: notifications that were due and never written. ' +
+      'The number that means something is wrong with this order.',
+  })
+  neverQueued!: number;
+
+  @ApiProperty({
+    description:
       'True when the log was truncated at the row cap — only reachable by ' +
-      'an order with an extraordinary number of sends.',
+      'an order with an extraordinary number of sends. Gap detection is ' +
+      'unaffected: it reads presence from a separate count over every row.',
   })
   truncated!: boolean;
 }

@@ -1239,6 +1239,7 @@ describe('CreatorPortfolioService reorderVideos', () => {
   const adminUserId = 'admin-user';
   const creatorUserId = 'creator-user';
   const creatorProfileId = 'profile-1';
+  const previewQueueMock = { enqueue: jest.fn(), enqueueDirty: jest.fn() };
 
   /** The creator's gallery as the server would read it, newest first. */
   const ownedIds = ['video-a', 'video-b', 'video-c'];
@@ -1262,7 +1263,7 @@ describe('CreatorPortfolioService reorderVideos', () => {
       {} as never,
       configMock as never,
       { reconcileStuckMirrorsForCreator: jest.fn() } as never,
-      { enqueue: jest.fn(), enqueueDirty: jest.fn() } as never,
+      previewQueueMock as never,
       {
         enqueuePortfolio: jest.fn(),
         enqueueIntro: jest.fn(),
@@ -1320,6 +1321,16 @@ describe('CreatorPortfolioService reorderVideos', () => {
       // rather than being dropped or silently moved to the front.
       { id: 'video-a', position: 2 },
     ]);
+  });
+
+  it('rebuilds the card preview, whose source is the first tile', async () => {
+    await service.reorderVideos(creatorUserId, {
+      videoIds: ['video-c', 'video-a', 'video-b'],
+    });
+
+    expect(previewQueueMock.enqueueDirty).toHaveBeenCalledWith(
+      creatorProfileId,
+    );
   });
 
   it('refuses ids belonging to another creator and writes nothing', async () => {

@@ -56,20 +56,24 @@ export class PreviewVideoService {
     if (!creator) return null;
     if (creator.introVideoKey) return creator.introVideoKey;
 
-    // No intro → the newest public, playable portfolio video that actually has
-    // an S3 object (Instagram link-only rows have no key and are skipped; the
-    // card falls back to their raw URL until/if they mirror).
-    const newest = await this.prisma.creatorPortfolioVideo.findFirst({
+    // No intro → the first tile of the creator's own arrangement, among the
+    // public, playable videos that actually have an S3 object (Instagram
+    // link-only rows have no key and are skipped; the card falls back to their
+    // raw URL until/if they mirror). Ordering matches the gallery
+    // (CreatorPortfolioService.GALLERY_ORDER), so the reel a creator drags to
+    // the front becomes their card cover — and a tile they have not placed,
+    // which keeps position 0, leads only until they arrange one themselves.
+    const lead = await this.prisma.creatorPortfolioVideo.findFirst({
       where: {
         creatorId,
         visibilityStatus: PortfolioVisibilityStatus.PUBLIC,
         videoKey: { not: null },
         ...playableAssetWhere(),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
       select: { videoKey: true },
     });
-    return newest?.videoKey ?? null;
+    return lead?.videoKey ?? null;
   }
 
   /**

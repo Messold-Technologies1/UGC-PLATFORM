@@ -368,25 +368,32 @@ export function Navbar({ className }: { className?: string } = {}) {
   // squeezes its labels.
   const isAdminNav = (pathname || "").split("/")[1] === "admin";
 
-  // How wide the viewport must be before every destination fits on one line
-  // beside the logo and the account block. Brand and agency carry eight
-  // destinations (~740px of links); with the logo and the account menu that
-  // needs ~1150px, so they only go horizontal at `xl`. Creator carries four
-  // and the guest nav two, which fit from `lg`. Below the switch the same
-  // links are reached through the hamburger, as they always were under 1024px.
+  // Every role's nav now goes horizontal from `lg` (1024px); below that the
+  // same links are reached through the hamburger, as they always were.
+  // Brand and agency carry eight destinations, which used to wait for `xl`
+  // because at the full type scale they need ~740px of track. They fit the
+  // 1024-1279px window on a compact scale instead: 11px labels, 14px icons,
+  // tighter item padding, a slightly shorter wordmark, a wider pill (96%) and
+  // an account button reduced to its avatar. Measured at 1024px that is ~608px
+  // of links against ~638px of free track, so nothing overlaps.
   // These have to be whole literal class strings so Tailwind keeps them.
   const wideNav = navItems.length > 5 && !isAdminNav;
-  const desktopNavClass = wideNav ? "hidden xl:flex" : "hidden lg:flex";
-  const desktopRowClass = wideNav
-    ? "hidden items-center gap-2 xl:flex"
-    : "hidden items-center gap-2 lg:flex";
-  const mobileRowClass = wideNav
-    ? "flex items-center gap-1 xl:hidden"
-    : "flex items-center gap-1 lg:hidden";
-  const mobilePanelClass = wideNav ? "xl:hidden" : "lg:hidden";
-  const pillShapeClass = wideNav
-    ? "rounded-[24px] xl:rounded-full"
-    : "rounded-[24px] lg:rounded-full";
+  const desktopNavClass = "hidden lg:flex";
+  const desktopRowClass = "hidden items-center gap-2 lg:flex";
+  const mobileRowClass = "flex items-center gap-1 lg:hidden";
+  const mobilePanelClass = "lg:hidden";
+  const pillShapeClass = "rounded-[24px] lg:rounded-full";
+  // Type scale for one destination. The eight-item navs step down between `lg`
+  // and `xl` and pick the roomier sizing back up from `xl`.
+  const navItemClass = wideNav
+    ? "gap-1 px-1.5 text-[11px] xl:gap-1.5 xl:px-2 xl:text-xs 2xl:px-2.5"
+    : "gap-1.5 px-2 text-xs 2xl:px-2.5";
+  const navIconClass = wideNav
+    ? "size-3.5 shrink-0 xl:size-4"
+    : "size-4 shrink-0";
+  // The wordmark is the single widest thing on the row, so it gives back the
+  // most space; one notch shorter between `lg` and `xl` buys ~24px.
+  const logoSizeClass = wideNav ? "lg:h-22 xl:h-26" : "";
 
   const [hidden, setHidden] = useState(false);
   const { scrollY } = useScroll();
@@ -423,7 +430,7 @@ export function Navbar({ className }: { className?: string } = {}) {
         isAdminNav
           ? "xl:w-[92%] 2xl:w-[88%]"
           : wideNav
-            ? "xl:w-[94%] 2xl:w-[88%]"
+            ? "lg:w-[96%] xl:w-[94%] 2xl:w-[88%]"
             : "xl:w-[75%]",
         className,
       )}
@@ -454,7 +461,10 @@ export function Navbar({ className }: { className?: string } = {}) {
                 alt={`${SITE_NAME} home`}
                 width={688}
                 height={160}
-                className="h-17.25 max-h-none w-auto max-w-[min(428px,calc(100vw-144px))] object-contain object-left sm:h-21.25 sm:max-w-[min(490px,calc(100vw-208px))] md:h-26 md:max-w-[min(548px,calc(100vw-300px))]"
+                className={cn(
+                  "h-17.25 max-h-none w-auto max-w-[min(428px,calc(100vw-144px))] object-contain object-left sm:h-21.25 sm:max-w-[min(490px,calc(100vw-208px))] md:h-26 md:max-w-[min(548px,calc(100vw-300px))]",
+                  logoSizeClass,
+                )}
                 loading="eager"
                 decoding="async"
                 draggable={false}
@@ -481,13 +491,14 @@ export function Navbar({ className }: { className?: string } = {}) {
                       <div key={item.label} className="group relative">
                         <button
                           className={cn(
-                            "relative flex items-center gap-1.5 whitespace-nowrap px-2 py-1.5 text-xs font-medium transition-colors rounded-full font-heading 2xl:px-2.5",
+                            "relative flex items-center whitespace-nowrap py-1.5 font-medium transition-colors rounded-full font-heading",
+                            navItemClass,
                             isActive
                               ? "text-primary bg-primary/10"
                               : "text-muted-foreground hover:bg-accent hover:text-foreground",
                           )}
                         >
-                          <item.icon className="size-4 shrink-0" />
+                          <item.icon className={navIconClass} />
                           <span>{item.label}</span>
                           <ChevronDown className="size-3 opacity-50 transition-transform group-hover:rotate-180" />
                         </button>
@@ -526,13 +537,14 @@ export function Navbar({ className }: { className?: string } = {}) {
                       prefetch
                       data-tour={item.tourId}
                       className={cn(
-                        "relative flex items-center gap-1.5 whitespace-nowrap px-2 py-1.5 text-xs font-medium transition-colors rounded-full font-heading 2xl:px-2.5",
+                        "relative flex items-center whitespace-nowrap py-1.5 font-medium transition-colors rounded-full font-heading",
+                        navItemClass,
                         isActive
                           ? "text-primary bg-primary/10"
                           : "text-muted-foreground hover:bg-accent hover:text-foreground",
                       )}
                     >
-                      <item.icon className="size-4 shrink-0" />
+                      <item.icon className={navIconClass} />
                       {/* Credits is the one label that carries a number, and a
                           balance has no upper bound — "Credits (₹1,00,00,000)"
                           is half as wide again as the row was measured for. Cap
@@ -540,7 +552,10 @@ export function Navbar({ className }: { className?: string } = {}) {
                           of the pill; ordinary balances stay well inside it. */}
                       <span
                         className={cn(
-                          item.href === creditsHref && "max-w-[120px] truncate",
+                          item.href === creditsHref &&
+                            (wideNav
+                              ? "max-w-[88px] truncate xl:max-w-[120px]"
+                              : "max-w-[120px] truncate"),
                         )}
                       >
                         {navLabel(item)}
@@ -581,7 +596,10 @@ export function Navbar({ className }: { className?: string } = {}) {
                   </span>
                 )}
                 <span data-tour="nav-profile" className="inline-flex">
-                  <NavbarProfileMenu />
+                  {/* Between `lg` and `xl` the eight-item navs need the ~128px
+                      the display name takes, so the button is its avatar
+                      alone; the name returns from `xl`. */}
+                  <NavbarProfileMenu compact={wideNav} />
                 </span>
               </>
             ) : (

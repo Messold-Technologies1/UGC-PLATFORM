@@ -1,5 +1,4 @@
 export interface Filters {
-  search: string;
   city: string;
   categories: string[];
   gender: string;
@@ -59,7 +58,6 @@ export const FOLLOWER_RANGE_OPTIONS = [
 ] as const;
 
 export const DEFAULT_FILTERS: Filters = {
-  search: "",
   city: "",
   categories: [],
   gender: "",

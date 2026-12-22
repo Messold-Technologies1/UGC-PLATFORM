@@ -161,9 +161,6 @@ export function buildListCreatorsWhere(
     clauses.push(buildLocationClause(city, options));
   }
 
-  const searchClause = buildCreatorListSearchWhere(query.search);
-  if (searchClause) clauses.push(searchClause);
-
   if (query.gender !== undefined) {
     clauses.push({ gender: query.gender });
   }
@@ -353,40 +350,6 @@ export function buildCreatorListRelationsInclude(
   };
 }
 
-/**
- * Public creator browse: match location or bio only. The creator's real name
- * is intentionally excluded so brands can never search by (or infer) it.
- */
-export function buildCreatorListSearchWhere(
-  search?: string,
-): Prisma.CreatorProfileWhereInput | undefined {
-  const q = search?.trim();
-  if (!q) return undefined;
-  const like = { contains: q, mode: 'insensitive' as const };
-  return {
-    OR: [
-      // Location + bio (as before).
-      { city: like },
-      { stateName: like },
-      { countryName: like },
-      { bio: like },
-      // Niche / facet labels (and any free-text "Other" custom label).
-      {
-        facetSelections: {
-          some: {
-            OR: [{ option: { label: like } }, { customLabel: like }],
-          },
-        },
-      },
-      // Package names.
-      { packages: { some: { name: like } } },
-      // "Open to" restrictions.
-      { restrictions: { some: { restriction: like } } },
-    ],
-  };
-  // Note: the creator's real name is intentionally never matched (privacy).
-}
-
 /** Admin queues: search by name, email, phone, or either public slug. */
 export function buildAdminCreatorApprovalSearchWhere(
   search?: string,
@@ -429,15 +392,7 @@ export function buildAdminCreatorExtraFilterWhere(
   if (!filters) return null;
 
   const where = buildListCreatorsWhere(
-    {
-      ...filters,
-      // The admin list has its own search — name, email and phone — which
-      // `buildAdminCreatorsListWhere` has already applied. The browse search
-      // is a different predicate entirely (location, bio, niche labels, and
-      // deliberately never the name), so letting it run here would quietly
-      // AND a second, unrelated text match onto the query.
-      search: undefined,
-    },
+    { ...filters },
     // Admins look at creators at every stage, so the browse page's implicit
     // "listed only" must not come along. The segment clause decides that.
     { requireApproved: false },

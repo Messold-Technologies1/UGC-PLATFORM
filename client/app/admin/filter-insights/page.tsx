@@ -239,55 +239,31 @@ export default function FilterInsightsPage() {
             ) : null}
           </Card>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card className="p-5">
-              <h2 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
-                Most typed search terms
-              </h2>
-              {data.topSearchTerms.length === 0 ? (
-                <p className="mt-3 text-sm text-muted-foreground">
-                  Nobody used the search box.
-                </p>
-              ) : (
-                <ul className="mt-3 space-y-1.5 text-sm">
-                  {data.topSearchTerms.map((t) => (
-                    <li key={t.term} className="flex justify-between gap-3">
-                      <span className="truncate">{t.term}</span>
-                      <span className="tabular-nums text-muted-foreground">
-                        {t.searches}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-
-            <Card className="p-5">
-              <h2 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
-                Filters present when nothing matched
-              </h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                The filters most often set on searches that returned zero
-                creators &mdash; where the catalogue is thin.
+          <Card className="p-5">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
+              Filters present when nothing matched
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              The filters most often set on searches that returned zero
+              creators &mdash; where the catalogue is thin.
+            </p>
+            {data.topZeroResultFilters.length === 0 ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                Every search found at least one creator.
               </p>
-              {data.topZeroResultFilters.length === 0 ? (
-                <p className="mt-3 text-sm text-muted-foreground">
-                  Every search found at least one creator.
-                </p>
-              ) : (
-                <ul className="mt-3 space-y-1.5 text-sm">
-                  {data.topZeroResultFilters.map((f) => (
-                    <li key={f.key} className="flex justify-between gap-3">
-                      <span className="truncate">{filterLabel(f.key)}</span>
-                      <span className="tabular-nums text-muted-foreground">
-                        {f.searches}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          </div>
+            ) : (
+              <ul className="mt-3 space-y-1.5 text-sm">
+                {data.topZeroResultFilters.map((f) => (
+                  <li key={f.key} className="flex justify-between gap-3">
+                    <span className="truncate">{filterLabel(f.key)}</span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {f.searches}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
         </div>
       )}
 

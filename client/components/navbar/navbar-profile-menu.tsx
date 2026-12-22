@@ -28,9 +28,16 @@ import { WorkspaceSwitcherMenuItem } from "@/features/agency/components/workspac
 export function NavbarProfileMenu({
   onNavigate,
   className,
+  compact = false,
 }: {
   onNavigate?: () => void;
   className?: string;
+  /**
+   * Drop the display name below `xl`, leaving the avatar alone. The navbar
+   * sets this for the eight-destination brand/agency navs, which need that
+   * width to keep every link on the row between 1024px and 1279px.
+   */
+  compact?: boolean;
 }) {
   const { user, logout, isLoggingOut } = useAuth();
   const pathname = usePathname();
@@ -180,7 +187,8 @@ export function NavbarProfileMenu({
           <button
             type="button"
             className={cn(
-              "flex h-9 shrink-0 items-center justify-center gap-2 rounded-full pl-1 pr-3",
+              "flex h-9 shrink-0 items-center justify-center gap-2 rounded-full pl-1",
+              compact ? "pr-1 xl:pr-3" : "pr-3",
               "border border-border/60 bg-background/50 backdrop-blur-md backdrop-saturate-125",
               "text-muted-foreground transition-colors",
               "hover:bg-background/70 dark:hover:bg-background/40",
@@ -193,7 +201,12 @@ export function NavbarProfileMenu({
             <span className="flex size-7 items-center justify-center rounded-full bg-muted/80 text-xs font-semibold">
               {initials}
             </span>
-            <span className="text-sm font-medium max-w-30 truncate">
+            <span
+              className={cn(
+                "text-sm font-medium max-w-30 truncate",
+                compact && "hidden xl:inline",
+              )}
+            >
               {display}
             </span>
           </button>

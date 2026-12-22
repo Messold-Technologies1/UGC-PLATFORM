@@ -93,6 +93,7 @@ import { useAdminPortfolioVideosQuery } from "@/features/creator-portfolio/hooks
 import { useCreatePortfolioVideoFlowMutation } from "@/features/creator-portfolio/hooks/use-create-portfolio-video-flow-mutation";
 import { useReplacePortfolioVideoFlowMutation } from "@/features/creator-portfolio/hooks/use-replace-portfolio-video-flow-mutation";
 import { useDeletePortfolioVideoMutation } from "@/features/creator-portfolio/hooks/use-delete-portfolio-video-mutation";
+import { useReorderPortfolioVideosMutation } from "@/features/creator-portfolio/hooks/use-reorder-portfolio-videos-mutation";
 import { getInstagramConnectUrl } from "@/features/creators/api/social-connections";
 import { useAuth } from "@/providers/auth-provider";
 import {
@@ -351,6 +352,7 @@ export function CreatorProfileWizard({
   const createPortfolioMutation = useCreatePortfolioVideoFlowMutation();
   const replacePortfolioMutation = useReplacePortfolioVideoFlowMutation();
   const deletePortfolioMutation = useDeletePortfolioVideoMutation();
+  const reorderPortfolioMutation = useReorderPortfolioVideosMutation();
   const retryMirrorMutation = useRetryPortfolioMirrorMutation(
     adminMode ? { adminCreatorId: profileId } : undefined,
   );
@@ -2161,6 +2163,13 @@ export function CreatorProfileWizard({
                     if (awaitingReview) return;
                     deletePortfolioMutation.mutate({
                       videoId: video.id,
+                      ...(adminMode ? { adminCreatorId: profileId } : {}),
+                    });
+                  }}
+                  onReorder={(videoIds) => {
+                    if (awaitingReview) return;
+                    reorderPortfolioMutation.mutate({
+                      videoIds,
                       ...(adminMode ? { adminCreatorId: profileId } : {}),
                     });
                   }}

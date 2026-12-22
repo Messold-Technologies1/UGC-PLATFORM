@@ -1515,6 +1515,14 @@ model CreatorPortfolioVideo {
   videoNormalizeStatus    String?
   videoNormalizeAttempts  Int       @default(0)
   videoNormalizeUpdatedAt DateTime?
+  /// Where this tile sits in the creator's own arrangement, ascending, as they
+  /// dragged it. Ties break on `createdAt desc`, which is what the gallery was
+  /// sorted by before this column existed: a brand-new row therefore keeps the
+  /// default 0 and still lands first, with no write needed on any create path.
+  /// The exception is a Brand Collab tile, which is published by us rather than
+  /// placed by the creator and is created one past the highest position, at the
+  /// back of the gallery. A reorder renumbers the whole portfolio 0..n-1.
+  position                Int       @default(0)
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
@@ -1533,6 +1541,8 @@ model CreatorPortfolioVideo {
   @@unique([creatorId, sourceOrderId])
   @@index([creatorId, visibilityStatus, createdAt])
   @@index([creatorId, createdAt])
+  /// Every gallery read is "this creator's videos, in their arrangement".
+  @@index([creatorId, position, createdAt])
   @@index([assetState])
   /// Drives the stuck-mirror reconcile scan.
   @@index([assetState, mirrorClaimedAt])

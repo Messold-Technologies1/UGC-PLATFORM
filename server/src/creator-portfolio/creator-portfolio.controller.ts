@@ -54,6 +54,7 @@ import { PortfolioSectionResponseDto } from './dto/portfolio-section-response.dt
 import { AddSectionVideosDto } from './dto/add-section-videos.dto';
 import { RemoveSectionVideoQueryDto } from './dto/remove-section-video.dto';
 import { ReorderSectionsDto } from './dto/reorder-sections.dto';
+import { ReorderPortfolioVideosDto } from './dto/reorder-portfolio-videos.dto';
 import { CreatorPortfolioService } from './creator-portfolio.service';
 import { InstagramMirrorQueueService } from './instagram-mirror-queue.service';
 import {
@@ -255,6 +256,26 @@ export class CreatorPortfolioController {
     @Param('creatorId', ParseUUIDPipe) creatorId: string,
   ): Promise<PortfolioVideoResponseDto[]> {
     return this.service.listPublicVideosByCreatorId(creatorId);
+  }
+
+  @Put('videos/reorder')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: [PortfolioVideoResponseDto] })
+  @ApiOperation({
+    summary: 'Reorder portfolio videos',
+    description:
+      "Writes the creator's own arrangement: the ids given become positions " +
+      '0..n-1 in one transaction, and the whole portfolio comes back in its ' +
+      'new order. The list may be a subset — anything left out keeps its ' +
+      'relative order behind the ids sent. Admins may pass creatorId to act ' +
+      'for a creator.',
+  })
+  async reorderVideos(
+    @Body() dto: ReorderPortfolioVideosDto,
+    @Req() req: Request & { user: { id: string } },
+  ): Promise<PortfolioVideoResponseDto[]> {
+    return this.service.reorderVideos(req.user.id, dto, dto.creatorId);
   }
 
   @Patch('videos/:id')

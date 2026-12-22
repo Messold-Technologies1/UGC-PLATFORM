@@ -2833,6 +2833,9 @@ model NotificationLog {
 
   @@unique([eventKey, entityId, occurrenceKey, recipientUserId, channel, offsetMinutes])
   @@index([providerMessageId])
+  /// Serves the per-order delivery log on the admin order page: every row for
+  /// one order, oldest first. entityId is the order id for every order event.
+  @@index([entityId, queuedAt])
   @@index([recipientUserId, queuedAt])
   @@index([eventKey, queuedAt])
   @@index([status, queuedAt])

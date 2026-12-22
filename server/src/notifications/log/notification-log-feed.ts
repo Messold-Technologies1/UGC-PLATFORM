@@ -40,6 +40,13 @@ export const notificationLogRowSelect = {
   queuedAt: true,
   sentAt: true,
   deliveredAt: true,
+  // When it failed, alongside the errorMessage that says why. Without this a
+  // pushed FAILED row could say what went wrong but not when, and the order
+  // view patches its rows from these pushes.
+  failedAt: true,
+  recipientProfileType: true,
+  clickCount: true,
+  firstClickedAt: true,
 } as const satisfies Prisma.NotificationLogSelect;
 
 export type NotificationLogRow = Prisma.NotificationLogGetPayload<{

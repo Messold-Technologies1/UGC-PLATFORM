@@ -226,6 +226,11 @@ export interface NotificationLogEntry {
   queuedAt: string;
   sentAt: string | null;
   deliveredAt: string | null;
+  failedAt: string | null;
+  /** The profile the send was addressed to; null for staff. */
+  recipientProfileType: string | null;
+  clickCount: number;
+  firstClickedAt: string | null;
 }
 
 export interface NotificationLogPage {
@@ -384,3 +389,73 @@ export type OrderClicks = {
   windowDays: number | null;
   rows: OrderClickRow[];
 };
+
+// ---- one order's delivery log ----
+
+/**
+ * Where in an order's life a notification belongs. Derived server-side from the
+ * event itself — the log does not record what the order's status was when a
+ * send went out.
+ */
+export type OrderNotificationStage =
+  | "PLACED"
+  | "BRIEF"
+  | "SHIPPING"
+  | "DELIVERY"
+  | "REVISIONS"
+  | "ACCEPTANCE"
+  | "DISPUTE"
+  | "CLOSED"
+  | "CHAT"
+  | "OTHER";
+
+export interface OrderNotificationLogRow {
+  id: string;
+  eventKey: string;
+  /** Null for an event that has since left the catalog. */
+  eventLabel: string | null;
+  recipientRole: NotificationRecipientRole | null;
+  recipientProfileType: string | null;
+  toAddress: string;
+  channel: NotificationChannel;
+  status: NotificationLogStatus;
+  offsetMinutes: number;
+  renderedSubject: string | null;
+  providerMessageId: string | null;
+  /** Why it failed. Set on every FAILED, BOUNCED and COMPLAINED row. */
+  errorMessage: string | null;
+  /** Why it was deliberately never sent. Set on SKIPPED rows. */
+  skippedReason: string | null;
+  queuedAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  failedAt: string | null;
+  clickCount: number;
+  firstClickedAt: string | null;
+}
+
+export interface OrderNotificationStageCounts {
+  total: number;
+  delivered: number;
+  sent: number;
+  queued: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface OrderNotificationStageGroup {
+  stage: OrderNotificationStage;
+  label: string;
+  isCurrent: boolean;
+  counts: OrderNotificationStageCounts;
+  rows: OrderNotificationLogRow[];
+}
+
+export interface OrderNotificationLog {
+  orderId: string;
+  currentStage: OrderNotificationStage;
+  totals: OrderNotificationStageCounts;
+  /** Oldest stage first. Stages with no rows are omitted. */
+  stages: OrderNotificationStageGroup[];
+  truncated: boolean;
+}

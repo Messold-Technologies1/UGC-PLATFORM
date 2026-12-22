@@ -159,7 +159,7 @@ export interface NotificationLogEvent {
   entityId: string;
   occurrenceKey: string;
   offsetMinutes: number;
-  channel: "EMAIL" | "WHATSAPP";
+  channel: "EMAIL" | "WHATSAPP" | "PUSH";
   status:
     | "QUEUED"
     | "SENT"
@@ -177,6 +177,10 @@ export interface NotificationLogEvent {
   queuedAt: string;
   sentAt: string | null;
   deliveredAt: string | null;
+  failedAt: string | null;
+  recipientProfileType: string | null;
+  clickCount: number;
+  firstClickedAt: string | null;
 }
 
 export interface ClientToServerEvents {

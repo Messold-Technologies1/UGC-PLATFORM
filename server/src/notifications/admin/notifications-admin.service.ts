@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   NotificationChannel,
+  NotificationLogStatus,
   type NotificationTemplateCategory,
   Prisma,
 } from '@prisma/client';
@@ -20,6 +21,13 @@ import {
 import type { NotificationVarSpec } from '../catalog/define-events';
 import { categoryVars } from '../catalog/template-categories';
 import { notificationLogRowSelect } from '../log/notification-log-feed';
+import {
+  ORDER_NOTIFICATION_STAGE_LABELS,
+  ORDER_NOTIFICATION_STAGE_SEQUENCE,
+  OrderNotificationStage,
+  stageForEvent,
+  stageForOrderStatus,
+} from '../catalog/order-event-stages';
 import { TemplateValidatorService } from '../rendering/template-validator.service';
 import { NotificationTemplateRenderer } from '../rendering/notification-template-renderer.service';
 import { deriveTextHbs } from '../rendering/derive-text';
@@ -41,6 +49,11 @@ import type {
   SaveTemplateDto,
   UpdateEventDto,
 } from './dto/notifications-admin.dto';
+import type {
+  OrderNotificationLogDto,
+  OrderNotificationLogRowDto,
+  OrderNotificationStageCountsDto,
+} from './dto/order-notification-log.dto';
 
 @Injectable()
 export class NotificationsAdminService {
@@ -948,6 +961,81 @@ export class NotificationsAdminService {
     };
   }
 
+  /**
+   * Every notification this order produced, grouped by the stage it belongs to.
+   *
+   * Scoped by `entityId`, which for every order event — the chat ones included
+   * — is the order's own id, so no new column or write path was needed to make
+   * an order answerable on its own.
+   *
+   * Ordered oldest first, unlike the global log. This is read as a history of
+   * one order, so it runs the way the order ran; the global log is a feed of
+   * what just happened and stays newest first.
+   *
+   * Returns the whole thing rather than a page: an order's lifetime is tens of
+   * rows, and a reader asking "was the creator ever told" wants the answer on
+   * screen, not spread over pages. {@link ORDER_LOG_ROW_CAP} is a guard against
+   * a pathological order, not a paging scheme — hence the `truncated` flag,
+   * which says so plainly instead of silently showing part of the story.
+   */
+  async orderDeliveryLog(orderId: string): Promise<OrderNotificationLogDto> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: { id: true, status: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+
+    const found = await this.prisma.notificationLog.findMany({
+      where: { entityId: orderId },
+      orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }],
+      take: ORDER_LOG_ROW_CAP + 1,
+      select: orderNotificationLogSelect,
+    });
+    const truncated = found.length > ORDER_LOG_ROW_CAP;
+    const rows = truncated ? found.slice(0, ORDER_LOG_ROW_CAP) : found;
+
+    const currentStage = stageForOrderStatus(order.status);
+
+    const byStage = new Map<
+      OrderNotificationStage,
+      OrderNotificationLogRowDto[]
+    >();
+    for (const row of rows) {
+      const definition = NOTIFICATION_EVENTS_BY_KEY[row.eventKey] ?? null;
+      const stage = stageForEvent(row.eventKey);
+      const list = byStage.get(stage) ?? [];
+      list.push({
+        ...row,
+        eventLabel: definition?.label ?? null,
+        recipientRole: definition?.recipient ?? null,
+      });
+      byStage.set(stage, list);
+    }
+
+    const stages = ORDER_NOTIFICATION_STAGE_SEQUENCE.filter((stage) =>
+      byStage.has(stage),
+    ).map((stage) => {
+      const stageRows = byStage.get(stage) ?? [];
+      return {
+        stage,
+        label: ORDER_NOTIFICATION_STAGE_LABELS[stage],
+        isCurrent: stage === currentStage,
+        counts: countOutcomes(stageRows),
+        rows: stageRows,
+      };
+    });
+
+    return {
+      orderId,
+      currentStage,
+      totals: countOutcomes(
+        rows.map((r) => r as { status: NotificationLogStatus }),
+      ),
+      stages,
+      truncated,
+    };
+  }
+
   /** Catalog keys, for the admin variable picker and template attach dropdown. */
   catalogKeys(): Array<{ key: string; label: string; vars: string[] }> {
     return Object.entries(NOTIFICATION_EVENTS_BY_KEY).map(([key, def]) => ({
@@ -1152,4 +1240,82 @@ export class NotificationsAdminService {
       })),
     };
   }
+}
+
+/**
+ * How many rows the order view will return before it says it stopped.
+ *
+ * Far above any real order — the busiest lifetime is a few dozen sends, and
+ * chat is already collapsed into one notification per two-minute window — so
+ * hitting this means something is wrong, which is exactly when a page that
+ * silently showed the first N would mislead.
+ */
+const ORDER_LOG_ROW_CAP = 500;
+
+/**
+ * The order view's columns: the shared feed shape plus the ones that say why
+ * something did not arrive — `failedAt` and `errorMessage` for a send the
+ * provider rejected, `skippedReason` for one deliberately never made.
+ */
+const orderNotificationLogSelect = {
+  id: true,
+  eventKey: true,
+  channel: true,
+  status: true,
+  offsetMinutes: true,
+  recipientProfileType: true,
+  toAddress: true,
+  renderedSubject: true,
+  providerMessageId: true,
+  errorMessage: true,
+  skippedReason: true,
+  queuedAt: true,
+  sentAt: true,
+  deliveredAt: true,
+  failedAt: true,
+  clickCount: true,
+  firstClickedAt: true,
+} as const satisfies Prisma.NotificationLogSelect;
+
+/**
+ * Tally a set of rows by outcome.
+ *
+ * The three failure statuses are counted as one number on purpose: to an admin
+ * asking whether this order's brand heard about the delivery, a hard bounce, a
+ * send error and a spam complaint are the same answer — they did not.
+ */
+function countOutcomes(
+  rows: Array<{ status: NotificationLogStatus }>,
+): OrderNotificationStageCountsDto {
+  const counts: OrderNotificationStageCountsDto = {
+    total: rows.length,
+    delivered: 0,
+    sent: 0,
+    queued: 0,
+    failed: 0,
+    skipped: 0,
+  };
+  for (const { status } of rows) {
+    switch (status) {
+      case NotificationLogStatus.DELIVERED:
+      case NotificationLogStatus.READ:
+        counts.delivered += 1;
+        break;
+      case NotificationLogStatus.SENT:
+        counts.sent += 1;
+        break;
+      case NotificationLogStatus.QUEUED:
+        counts.queued += 1;
+        break;
+      case NotificationLogStatus.FAILED:
+      case NotificationLogStatus.BOUNCED:
+      case NotificationLogStatus.COMPLAINED:
+        counts.failed += 1;
+        break;
+      case NotificationLogStatus.SKIPPED:
+        counts.skipped += 1;
+        break;
+    }
+  }
+  return counts;
 }

@@ -7,6 +7,7 @@ import type {
   NotificationEventDetail,
   NotificationEventSummary,
   NotificationLogPage,
+  OrderNotificationLog,
   NotificationTemplateDetail,
   NotificationTemplateSummary,
   PushTemplateSummary,
@@ -211,6 +212,20 @@ export async function fetchLogs(params: {
   take?: number;
 }): Promise<NotificationLogPage> {
   const { data } = await api.get<NotificationLogPage>(N.LOGS, { params });
+  return data;
+}
+
+/**
+ * One order's notifications, grouped by the stage they belong to.
+ *
+ * Separate from `fetchLogs` because it is a different question: that one is a
+ * filterable feed of the whole platform, this is the history of a single
+ * order, already grouped and already carrying each event's label.
+ */
+export async function fetchOrderNotificationLog(
+  orderId: string,
+): Promise<OrderNotificationLog> {
+  const { data } = await api.get<OrderNotificationLog>(N.ORDER_LOGS(orderId));
   return data;
 }
 

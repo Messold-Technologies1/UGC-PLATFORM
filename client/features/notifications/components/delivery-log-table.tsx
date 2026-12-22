@@ -15,7 +15,11 @@ import {
 } from "@/components/ui/select";
 import { useNotificationLogsQuery } from "../hooks/use-notifications";
 import { useNotificationLogFeed } from "../hooks/use-notification-log-feed";
-import { describeSkipReason } from "../lib/skip-reasons";
+import {
+  LogErrorMessage,
+  SkipReason,
+  statusVariant,
+} from "./log-status";
 import { formatOffset, type NotificationLogStatus } from "../types";
 
 /** The API caps `take` at 200, so these all round-trip as asked. */
@@ -31,16 +35,6 @@ const STATUSES: NotificationLogStatus[] = [
   "BOUNCED",
   "COMPLAINED",
 ];
-
-/** Muted for the expected outcomes, outline for the ones worth looking at. */
-function statusVariant(
-  status: NotificationLogStatus,
-): "default" | "secondary" | "outline" | "muted" {
-  if (status === "DELIVERED" || status === "READ") return "default";
-  if (status === "SENT") return "secondary";
-  if (status === "SKIPPED" || status === "QUEUED") return "muted";
-  return "outline";
-}
 
 type DeliveryLogTableProps = {
   /**
@@ -242,18 +236,7 @@ export function DeliveryLogTable({
                       <SkipReason reason={row.skippedReason} />
                     )}
                     {row.errorMessage && (
-                      // Clamped, with the whole thing on hover. A provider
-                      // rejection is one line, but a Prisma validation error
-                      // dumps the entire query — and two of those turn the log
-                      // into a wall of red that hides every other row.
-                      <span
-                        // No `block` here: line-clamp needs display:-webkit-box
-                        // and `block` would win, quietly undoing the clamp.
-                        className="line-clamp-3 text-red-600"
-                        title={row.errorMessage}
-                      >
-                        {row.errorMessage}
-                      </span>
+                      <LogErrorMessage message={row.errorMessage} />
                     )}
                     {row.renderedSubject && (
                       <span className="block truncate">
@@ -316,35 +299,5 @@ export function DeliveryLogTable({
         </div>
       ) : null}
     </>
-  );
-}
-
-/**
- * A skipped row, explained.
- *
- * The reason is worth a sentence rather than a slug: most skips are the engine
- * behaving correctly (the reminder was no longer needed, the recipient opted
- * out) and look identical to the two that are not — a schedule row pulled out
- * from under a queued job, or a record the worker could not read.
- */
-function SkipReason({ reason }: { reason: string }) {
-  const { label, detail, tone } = describeSkipReason(reason);
-  return (
-    <span className="block">
-      <span
-        className={
-          tone === "attention"
-            ? "font-medium text-amber-700"
-            : tone === "contact"
-              ? "font-medium text-foreground"
-              : "font-medium"
-        }
-      >
-        {label}
-      </span>
-      {detail && (
-        <span className="text-muted-foreground mt-0.5 block">{detail}</span>
-      )}
-    </span>
   );
 }

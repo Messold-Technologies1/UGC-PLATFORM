@@ -32,12 +32,9 @@ function parseBoolean(
 
 export function parseBrowseListingParams(
   sp: Pick<URLSearchParams, "get" | "getAll">,
-): { filters: Filters; search: string } {
-  const search = sp.get("q")?.trim() ?? "";
+): { filters: Filters } {
   return {
-    search,
     filters: {
-      search,
       city: sp.get("city")?.trim() ?? DEFAULT_FILTERS.city,
       categories: parseMultiValue(sp, "categories"),
       gender: sp.get("gender")?.trim() ?? DEFAULT_FILTERS.gender,
@@ -73,15 +70,8 @@ const MULTI_VALUE_KEYS = [
   "language",
 ] as const;
 
-export function serializeBrowseListingParams(
-  filters: Filters,
-  search?: string,
-): string {
+export function serializeBrowseListingParams(filters: Filters): string {
   const params = new URLSearchParams();
-
-  // Prefer the explicit arg (back-compat); otherwise use the search on filters.
-  const query = (search ?? filters.search ?? "").trim();
-  if (query) params.set("q", query);
 
   const city = filters.city.trim();
   if (city) params.set("city", city);

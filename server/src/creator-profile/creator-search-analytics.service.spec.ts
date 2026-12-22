@@ -35,7 +35,6 @@ describe('extractActiveFilters', () => {
       extractActiveFilters(
         q({
           city: '',
-          search: '   ',
           contentCategory: [],
           onLocationAvailable: false,
         }),

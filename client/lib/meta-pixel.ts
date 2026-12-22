@@ -186,6 +186,42 @@ export function trackPixelEvent(
   return trackOnPixel("trackSingle", event, params, options);
 }
 
+/**
+ * True once `fbq` has loaded and at least one dataset is configured.
+ *
+ * Deliberately not {@link pixelReady}, which asks about one audience: a
+ * PageView belongs to every pixel on the page, so it must still fire when only
+ * the brand dataset is set and the creator one is switched off (or the reverse).
+ */
+function anyPixelReady(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    Boolean(env.metaPixelId || env.metaBrandPixelId) &&
+    typeof window.fbq === "function"
+  );
+}
+
+/**
+ * Fire `PageView` on **every** initialized pixel.
+ *
+ * Plain `track`, not the `trackSingle` used everywhere else in this file, and
+ * that is the point: the base loader in `app/layout.tsx` ends with
+ * `fbq('track', 'PageView')`, so the entry page is reported to both datasets.
+ * A client-side navigation is the same kind of event as that first load, so it
+ * has to reach the same pixels — sending it to one would make a route change
+ * count differently from a fresh load in whichever dataset was left out.
+ *
+ * Used only by `MetaPixelPageViews`. No-op until the loader has run.
+ */
+export function trackPixelPageView(): void {
+  if (!anyPixelReady()) return;
+  try {
+    window.fbq?.("track", "PageView");
+  } catch {
+    // Never let analytics break a navigation.
+  }
+}
+
 /** Generate a unique id for browser/server event deduplication. */
 export function newMetaEventId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {

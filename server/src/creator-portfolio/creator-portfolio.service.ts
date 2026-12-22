@@ -80,12 +80,10 @@ export class CreatorPortfolioService {
 
   /**
    * Mark a creator's card preview stale and queue a rebuild. Called after any
-   * change to the set of portfolio videos — and after a reorder, since the
-   * card-preview source is the first tile of the creator's arrangement when
-   * they have no intro video. A rebuild whose source turns out unchanged costs
-   * no encode: PreviewVideoService short-circuits on the stored source key.
-   * Fire-and-forget and never fatal — the card falls back to the raw URL and
-   * the reconcile backstop re-drives anything dropped.
+   * change to the set of portfolio videos, since the newest public video is the
+   * card-preview source when the creator has no intro video. Fire-and-forget and
+   * never fatal — the card falls back to the raw URL and the reconcile backstop
+   * re-drives anything dropped.
    */
   private markPreviewDirty(creatorId: string): void {
     void this.previewQueue.enqueueDirty(creatorId);
@@ -610,12 +608,6 @@ export class CreatorPortfolioService {
         }),
       ),
     );
-
-    // Dragging a different reel to the front changes the creator's card cover,
-    // so the preview rendition has to be rebuilt from it. A drag that left the
-    // first tile where it was re-queues for nothing, which is cheap: the
-    // generator compares the source key and skips the encode.
-    this.markPreviewDirty(profile.id);
 
     const rows = await this.prisma.creatorPortfolioVideo.findMany({
       where: { creatorId: profile.id },

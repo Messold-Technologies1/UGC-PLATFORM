@@ -339,9 +339,7 @@ export function buildCreatorListRelationsInclude(
     },
     portfolioVideos: {
       where: baseWhere,
-      // The card cover is the first tile of the creator's own arrangement (see
-      // CreatorPortfolioVideo.position), not their latest upload.
-      orderBy: [{ position: 'asc' as const }, { createdAt: 'desc' as const }],
+      orderBy: { createdAt: 'desc' },
       take: 1,
       select: portfolioSelect,
     },

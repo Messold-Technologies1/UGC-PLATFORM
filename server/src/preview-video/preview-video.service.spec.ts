@@ -94,30 +94,13 @@ describe('PreviewVideoService', () => {
       expect(prismaMock.creatorPortfolioVideo.findFirst).not.toHaveBeenCalled();
     });
 
-    it('falls back to the keyed portfolio video when there is no intro', async () => {
+    it('falls back to the newest keyed portfolio video when there is no intro', async () => {
       const { service } = build({
         introVideoKey: null,
         newestPortfolioKey: 'creator-portfolio/c/videos/b.mp4',
       });
       await expect(service.resolveSourceKey('creator-1')).resolves.toBe(
         'creator-portfolio/c/videos/b.mp4',
-      );
-    });
-
-    it('reads the first tile of the gallery, not the newest upload', async () => {
-      const { service, prismaMock } = build({
-        introVideoKey: null,
-        newestPortfolioKey: 'creator-portfolio/c/videos/b.mp4',
-      });
-
-      await service.resolveSourceKey('creator-1');
-
-      // The cover is whatever the creator dragged to the front; recency only
-      // settles ties, which is what leaves an un-arranged gallery as it was.
-      expect(prismaMock.creatorPortfolioVideo.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
-        }),
       );
     });
 

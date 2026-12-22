@@ -45,6 +45,8 @@ export type PortfolioStepProps = {
   onAdd: () => void;
   onReplace: (video: PortfolioVideoApi) => void;
   onDelete: (video: PortfolioVideoApi) => void;
+  /** Save the order the creator dragged the gallery into, first tile first. */
+  onReorder?: (videoIds: string[]) => void;
   /** Re-queue every Instagram copy that failed. */
   onRetryFailed?: (videoIds: string[]) => void;
   retryingFailed?: boolean;
@@ -88,6 +90,7 @@ export function PortfolioStep({
   onAdd,
   onReplace,
   onDelete,
+  onReorder,
   onRetryFailed,
   retryingFailed,
   instagramConnected,
@@ -286,6 +289,7 @@ export function PortfolioStep({
             onReplace={onReplace}
             onDelete={onDelete}
             onAdd={onAdd}
+            onReorder={onReorder}
           />
         </>
       )}

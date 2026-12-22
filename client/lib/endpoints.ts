@@ -245,6 +245,7 @@ export const ENDPOINTS = {
     VIDEOS_IMPORT_INSTAGRAM: "/api/creator-portfolio/videos/import-instagram",
     VIDEOS_ME: "/api/creator-portfolio/videos/me",
     VIDEOS_ADMIN: "/api/creator-portfolio/videos/admin",
+    VIDEOS_REORDER: "/api/creator-portfolio/videos/reorder",
     SECTIONS: "/api/creator-portfolio/sections",
     SECTIONS_ME: "/api/creator-portfolio/sections/me",
     SECTION_DETAIL: (id: string) =>

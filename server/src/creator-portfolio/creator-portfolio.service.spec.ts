@@ -1234,3 +1234,137 @@ describe('CreatorPortfolioService assertOwnedFailedImport', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('CreatorPortfolioService reorderVideos', () => {
+  const adminUserId = 'admin-user';
+  const creatorUserId = 'creator-user';
+  const creatorProfileId = 'profile-1';
+
+  /** The creator's gallery as the server would read it, newest first. */
+  const ownedIds = ['video-a', 'video-b', 'video-c'];
+
+  const prismaMock = {
+    user: { findUnique: jest.fn() },
+    creatorProfile: { findUnique: jest.fn() },
+    creatorPortfolioVideo: {
+      findMany: jest.fn(),
+      update: jest.fn((args: unknown) => args),
+    },
+    $transaction: jest.fn((ops: unknown[]) => Promise.resolve(ops)),
+  };
+
+  let service: CreatorPortfolioService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service = new CreatorPortfolioService(
+      prismaMock as never,
+      {} as never,
+      configMock as never,
+      { reconcileStuckMirrorsForCreator: jest.fn() } as never,
+      { enqueue: jest.fn(), enqueueDirty: jest.fn() } as never,
+      {
+        enqueuePortfolio: jest.fn(),
+        enqueueIntro: jest.fn(),
+        processDirect: jest.fn(),
+      } as never,
+    );
+    prismaMock.creatorProfile.findUnique.mockResolvedValue({
+      id: creatorProfileId,
+      userId: creatorUserId,
+    });
+    // First read: the ownership/left-out check. Second: the list sent back.
+    // Reset rather than clear — `clearAllMocks` leaves queued one-shot values
+    // in place, so a test that throws before its reads would hand them to the
+    // next one.
+    prismaMock.creatorPortfolioVideo.findMany.mockReset();
+    prismaMock.creatorPortfolioVideo.findMany
+      .mockResolvedValueOnce(ownedIds.map((id) => ({ id })))
+      .mockResolvedValueOnce([]);
+  });
+
+  /** The (id, position) pairs the transaction was asked to write. */
+  function writtenPositions(): Array<{ id: string; position: number }> {
+    return prismaMock.creatorPortfolioVideo.update.mock.calls.map(
+      ([args]: [{ where: { id: string }; data: { position: number } }]) => ({
+        id: args.where.id,
+        position: args.data.position,
+      }),
+    );
+  }
+
+  it('numbers the ids it is given 0..n-1, in one transaction', async () => {
+    await service.reorderVideos(creatorUserId, {
+      videoIds: ['video-c', 'video-a', 'video-b'],
+    });
+
+    expect(writtenPositions()).toEqual([
+      { id: 'video-c', position: 0 },
+      { id: 'video-a', position: 1 },
+      { id: 'video-b', position: 2 },
+    ]);
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps videos the client never saw behind the ones it ordered', async () => {
+    // A tile added in another tab between the client's read and its drag.
+    await service.reorderVideos(creatorUserId, {
+      videoIds: ['video-c', 'video-b'],
+    });
+
+    expect(writtenPositions()).toEqual([
+      { id: 'video-c', position: 0 },
+      { id: 'video-b', position: 1 },
+      // Left out of the request, so it keeps its relative place at the back
+      // rather than being dropped or silently moved to the front.
+      { id: 'video-a', position: 2 },
+    ]);
+  });
+
+  it('refuses ids belonging to another creator and writes nothing', async () => {
+    await expect(
+      service.reorderVideos(creatorUserId, {
+        videoIds: ['video-a', 'someone-elses-video'],
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(prismaMock.creatorPortfolioVideo.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-admin acting on another creator profile', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      primaryRole: { name: RoleName.CREATOR },
+      userRoles: [],
+    });
+
+    await expect(
+      service.reorderVideos(
+        creatorUserId,
+        { videoIds: ['video-b', 'video-a'], creatorId: 'other-profile' },
+        'other-profile',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('lets an admin reorder on a creator behalf', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      primaryRole: { name: RoleName.ADMIN },
+      userRoles: [],
+    });
+
+    await service.reorderVideos(
+      adminUserId,
+      { videoIds: ['video-b', 'video-a'], creatorId: creatorProfileId },
+      creatorProfileId,
+    );
+
+    expect(writtenPositions()).toEqual([
+      { id: 'video-b', position: 0 },
+      { id: 'video-a', position: 1 },
+      { id: 'video-c', position: 2 },
+    ]);
+  });
+});

@@ -29,6 +29,7 @@ import { CreatePortfolioSectionDto } from './dto/create-portfolio-section.dto';
 import { UpdatePortfolioSectionDto } from './dto/update-portfolio-section.dto';
 import { AddSectionVideosDto } from './dto/add-section-videos.dto';
 import { ReorderSectionsDto } from './dto/reorder-sections.dto';
+import { ReorderPortfolioVideosDto } from './dto/reorder-portfolio-videos.dto';
 import {
   PortfolioSectionResponseDto,
   PortfolioSectionVideoItemDto,
@@ -51,6 +52,20 @@ const MAX_SECTIONS_PER_CREATOR = 10;
 @Injectable()
 export class CreatorPortfolioService {
   private readonly logger = new Logger(CreatorPortfolioService.name);
+
+  /**
+   * One creator's gallery, in the order they arranged it.
+   *
+   * `position` is what a drag writes; `createdAt desc` is the order every
+   * gallery had before positions existed, and it still breaks ties. That
+   * tie-break is load-bearing: a freshly created row keeps the column default
+   * of 0 and therefore sorts to the front, so no create path (upload, Instagram
+   * import, Brand Collab auto-publish) has to claim a position of its own.
+   */
+  private static readonly GALLERY_ORDER = [
+    { position: Prisma.SortOrder.asc },
+    { createdAt: Prisma.SortOrder.desc },
+  ] satisfies Prisma.CreatorPortfolioVideoOrderByWithRelationInput[];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -519,7 +534,7 @@ export class CreatorPortfolioService {
     const profile = await this.getCreatorProfileOrThrow(userId);
     const rows = await this.prisma.creatorPortfolioVideo.findMany({
       where: { creatorId: profile.id },
-      orderBy: { createdAt: 'desc' },
+      orderBy: CreatorPortfolioService.GALLERY_ORDER,
       include: this.brandCollabInclude,
     });
 
@@ -542,6 +557,65 @@ export class CreatorPortfolioService {
     return rows.map((r) => this.mapVideo(r));
   }
 
+  /**
+   * Write the creator's arrangement: the ids given become positions 0..n-1.
+   *
+   * `videoIds` may be a subset of the portfolio. Anything left out — a tile
+   * uploaded in another tab, a Brand Collab published between the client's read
+   * and the drag — keeps its relative order immediately behind the listed ids,
+   * so a stale client can still reorder what it can see without silently
+   * shuffling what it cannot. Renumbering the whole portfolio in one
+   * transaction also means the last request to land wins outright, instead of
+   * two racing clients interleaving into an order neither of them chose.
+   */
+  async reorderVideos(
+    actingUserId: string,
+    dto: ReorderPortfolioVideosDto,
+    targetCreatorProfileId?: string,
+  ): Promise<PortfolioVideoResponseDto[]> {
+    const profile = await this.resolvePortfolioProfile(
+      actingUserId,
+      targetCreatorProfileId,
+    );
+
+    const owned = await this.prisma.creatorPortfolioVideo.findMany({
+      where: { creatorId: profile.id },
+      orderBy: CreatorPortfolioService.GALLERY_ORDER,
+      select: { id: true },
+    });
+    const ownedIds = new Set(owned.map((row) => row.id));
+
+    const unowned = dto.videoIds.filter((id) => !ownedIds.has(id));
+    if (unowned.length > 0) {
+      throw new ForbiddenException(
+        `Videos not owned by this creator: ${unowned.join(', ')}`,
+      );
+    }
+
+    const listed = new Set(dto.videoIds);
+    const finalOrder = [
+      ...dto.videoIds,
+      ...owned.map((row) => row.id).filter((id) => !listed.has(id)),
+    ];
+
+    await this.prisma.$transaction(
+      finalOrder.map((id, index) =>
+        this.prisma.creatorPortfolioVideo.update({
+          where: { id },
+          data: { position: index },
+        }),
+      ),
+    );
+
+    const rows = await this.prisma.creatorPortfolioVideo.findMany({
+      where: { creatorId: profile.id },
+      orderBy: CreatorPortfolioService.GALLERY_ORDER,
+      include: this.brandCollabInclude,
+    });
+
+    return rows.map((row) => this.mapVideo(row));
+  }
+
   async listAllVideosForAdmin(
     actingUserId: string,
     creatorProfileId?: string,
@@ -554,7 +628,13 @@ export class CreatorPortfolioService {
 
     const rows = await this.prisma.creatorPortfolioVideo.findMany({
       where: creatorProfileId ? { creatorId: creatorProfileId } : undefined,
-      orderBy: { createdAt: 'desc' },
+      // Scoped to one creator this is their gallery, so it has to read in the
+      // order they arranged it — an admin acting on their behalf drags the same
+      // grid. Unscoped it spans every creator, where one creator's positions
+      // say nothing about another's, so it stays newest-first.
+      orderBy: creatorProfileId
+        ? CreatorPortfolioService.GALLERY_ORDER
+        : { createdAt: 'desc' },
       include: this.brandCollabInclude,
     });
 
@@ -574,7 +654,7 @@ export class CreatorPortfolioService {
         visibilityStatus: PortfolioVisibilityStatus.PUBLIC,
         ...playableAssetWhere(),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: CreatorPortfolioService.GALLERY_ORDER,
       include: this.brandCollabInclude,
     });
 

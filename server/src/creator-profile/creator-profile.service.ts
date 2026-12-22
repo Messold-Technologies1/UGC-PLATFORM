@@ -259,7 +259,9 @@ const pendingCreatorApprovalInclude = {
       visibilityStatus: PortfolioVisibilityStatus.PUBLIC,
       ...playableAssetWhere(),
     },
-    orderBy: { createdAt: 'asc' },
+    // The creator's own arrangement (see CreatorPortfolioVideo.position), so a
+    // reviewer reads the portfolio in the order the creator leads with.
+    orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
     take: 20,
     select: {
       id: true,
@@ -323,7 +325,10 @@ const adminCreatorListInclude = {
       visibilityStatus: PortfolioVisibilityStatus.PUBLIC,
       ...playableAssetWhere(),
     },
-    orderBy: { createdAt: 'asc' as const },
+    // The creator's own arrangement (see CreatorPortfolioVideo.position): the
+    // reels a brand swipes through on the card and in the drawer are the ones
+    // the creator dragged to the front of their gallery.
+    orderBy: [{ position: 'asc' as const }, { createdAt: 'desc' as const }],
     take: 20,
     select: {
       id: true,

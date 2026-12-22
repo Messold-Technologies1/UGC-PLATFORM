@@ -1,11 +1,29 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import {
   AlertTriangle,
   Bookmark,
   Check,
   CheckCircle,
+  GripVertical,
   Loader2,
   RefreshCw,
   Play,
@@ -131,136 +149,343 @@ export function PortfolioProcessingBanner({
   );
 }
 
+const BG_GRADIENTS = [
+  "linear-gradient(135deg,#6366f1,#a78bfa)",
+  "linear-gradient(135deg,#f472b6,#fb923c)",
+  "linear-gradient(135deg,#34d399,#22d3ee)",
+  "linear-gradient(135deg,#f43f5e,#e879f9)",
+  "linear-gradient(135deg,#fbbf24,#f97316)",
+  "linear-gradient(135deg,#60a5fa,#818cf8)",
+];
+
+/** One tile: the clip, its badges and the hover actions. */
+function PortfolioTile({
+  video,
+  index,
+  onReplace,
+  onDelete,
+  /** The drag handle, when the grid is reorderable. */
+  handle,
+}: {
+  video: PortfolioVideoApi;
+  index: number;
+  onReplace: (video: PortfolioVideoApi) => void;
+  onDelete?: (video: PortfolioVideoApi) => void;
+  handle?: ReactNode;
+}) {
+  return (
+    <div className="relative grid aspect-[9/16] place-items-center">
+      {video.assetState === "PROCESSING" ||
+      video.assetState === "FAILED" ? null : video.videoUrl ? (
+        <video
+          src={video.videoUrl}
+          poster={video.thumbnailUrl ?? undefined}
+          controls
+          preload="metadata"
+          className="absolute inset-0 size-full object-cover"
+        />
+      ) : video.thumbnailUrl ? (
+        <img
+          src={video.thumbnailUrl}
+          alt=""
+          className="absolute inset-0 size-full object-cover"
+        />
+      ) : (
+        <div
+          className="absolute inset-0 grid place-items-center"
+          style={{
+            background: BG_GRADIENTS[index % BG_GRADIENTS.length],
+          }}
+        >
+          <span className="text-[30px] font-extrabold text-white/92">V</span>
+        </div>
+      )}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 to-transparent to-45%" />
+
+      {/* Both badges stack down the left so the top-right corner is the drag
+          handle's alone. A tile is 150px at its narrowest, where "public" and
+          "Processing" side by side already run past each other — adding a
+          handle to that row would bury one of them. */}
+      <div className="pointer-events-none absolute top-2 left-2 flex flex-col items-start gap-1">
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-[7px] py-[3px] text-[10px] font-bold text-white backdrop-blur-[4px]",
+            video.visibilityStatus === "public"
+              ? "bg-green-700/85"
+              : "bg-black/60",
+          )}
+        >
+          {video.visibilityStatus === "public" ? (
+            <CheckCircle size={10} />
+          ) : (
+            <Bookmark size={10} />
+          )}
+          {video.visibilityStatus}
+        </span>
+
+        {video.assetState === "PROCESSING" ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-blue-800/85 px-[7px] py-[3px] text-[10px] font-bold text-white backdrop-blur-[4px]">
+            <Loader2
+              size={10}
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden
+            />
+            Processing
+          </span>
+        ) : video.assetState === "FAILED" ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-red-700/88 px-[7px] py-[3px] text-[10px] font-bold text-white backdrop-blur-[4px]">
+            <AlertTriangle size={10} aria-hidden />
+            Failed
+          </span>
+        ) : null}
+      </div>
+
+      {handle ? (
+        <div className="absolute top-2 right-2 flex items-center">{handle}</div>
+      ) : null}
+
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-black/28 opacity-0 transition-opacity duration-[180ms] group-hover:opacity-100">
+        <button
+          type="button"
+          className={cn(editBtnClass, "pointer-events-auto")}
+          onClick={() => onReplace(video)}
+        >
+          <RefreshCw size={13} /> Replace
+        </button>
+        {onDelete && (
+          <button
+            type="button"
+            className={cn(
+              editBtnClass,
+              "pointer-events-auto w-8 justify-center px-0",
+            )}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(video);
+            }}
+          >
+            <Trash2 size={13} className="text-destructive" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const tileFrameClass =
+  "group overflow-hidden rounded-[14px] border-[1.4px] border-border bg-card";
+
+/**
+ * A tile that can be dragged into a new position.
+ *
+ * The drag lives on a handle rather than the whole tile on purpose: the tile
+ * carries a `<video controls>` plus Replace and Delete, and a tile-wide drag
+ * would swallow the scrub bar and every tap on a touch screen. The handle is
+ * always visible for the same reason — on touch there is no hover to reveal it.
+ */
+function SortablePortfolioTile({
+  video,
+  index,
+  total,
+  onReplace,
+  onDelete,
+}: {
+  video: PortfolioVideoApi;
+  index: number;
+  total: number;
+  onReplace: (video: PortfolioVideoApi) => void;
+  onDelete?: (video: PortfolioVideoApi) => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: video.id });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        tileFrameClass,
+        "transition-[border-color,box-shadow] duration-150",
+        isDragging
+          ? "z-10 border-primary shadow-[0_10px_28px_-10px_rgb(24_19_19/0.35)]"
+          : "hover:shadow-[0_6px_18px_-8px_rgb(24_19_19/0.12)]",
+      )}
+    >
+      <PortfolioTile
+        video={video}
+        index={index}
+        onReplace={onReplace}
+        onDelete={onDelete}
+        handle={
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            {...attributes}
+            {...listeners}
+            // `touch-none` keeps a drag from scrolling the page under it.
+            className={cn(
+              "inline-flex size-6 touch-none cursor-grab items-center justify-center rounded-full",
+              "bg-black/55 text-white backdrop-blur-[4px] transition-[background,opacity]",
+              "opacity-80 hover:bg-black/75 hover:opacity-100 focus-visible:opacity-100",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80",
+              "active:cursor-grabbing",
+            )}
+            aria-label={`Move video ${index + 1} of ${total}. Press space, then use the arrow keys.`}
+            title="Drag to reorder"
+          >
+            <GripVertical size={13} aria-hidden />
+          </button>
+        }
+      />
+    </div>
+  );
+}
+
 export function PortfolioGrid({
   videos,
   onReplace,
   onDelete,
   onAdd,
+  onReorder,
 }: {
   videos: PortfolioVideoApi[];
   /** Swap this entry's file. The only way to change a video at the floor. */
   onReplace: (video: PortfolioVideoApi) => void;
   onDelete?: (video: PortfolioVideoApi) => void;
   onAdd: () => void;
+  /**
+   * Save a new arrangement, first tile first. Omit it and the grid is a plain
+   * gallery — tiles carry no drag handle and cannot be moved.
+   */
+  onReorder?: (videoIds: string[]) => void;
 }) {
-  const BG_GRADIENTS = [
-    "linear-gradient(135deg,#6366f1,#a78bfa)",
-    "linear-gradient(135deg,#f472b6,#fb923c)",
-    "linear-gradient(135deg,#34d399,#22d3ee)",
-    "linear-gradient(135deg,#f43f5e,#e879f9)",
-    "linear-gradient(135deg,#fbbf24,#f97316)",
-    "linear-gradient(135deg,#60a5fa,#818cf8)",
-  ];
+  // The order the creator just dragged into, held until the saved list comes
+  // back. It is keyed to the SET of videos on screen, so an upload, a delete or
+  // a Brand Collab landing drops it rather than pinning a stale arrangement:
+  // the server decides where a tile the creator has not placed belongs.
+  const [dragged, setDragged] = useState<{
+    videoIdSet: string;
+    order: string[];
+  } | null>(null);
+
+  const videoIdSet = [...videos.map((video) => video.id)].sort().join(",");
+
+  const ordered =
+    dragged && dragged.videoIdSet === videoIdSet
+      ? [...videos].sort(
+          (a, b) =>
+            dragged.order.indexOf(a.id) - dragged.order.indexOf(b.id),
+        )
+      : videos;
+
+  const sortable = Boolean(onReorder) && ordered.length > 1;
+
+  const sensors = useSensors(
+    // The handle sits over a video, so a tap that lands on it must still be a
+    // tap: only a deliberate 6px drag starts a move.
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+
+    const from = ordered.findIndex((video) => video.id === active.id);
+    const to = ordered.findIndex((video) => video.id === over.id);
+    if (from === -1 || to === -1) return;
+
+    const next = arrayMove(ordered, from, to).map((video) => video.id);
+    setDragged({ videoIdSet, order: next });
+    onReorder?.(next);
+  };
+
+  const addButton = (
+    <button
+      type="button"
+      className="flex min-h-[230px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[14px] border-[1.6px] border-dashed border-border bg-[color-mix(in_oklab,var(--muted)_50%,transparent)] text-[13px] font-bold text-muted-foreground hover:border-primary hover:bg-[color-mix(in_oklab,var(--primary)_5%,transparent)] hover:text-primary"
+      onClick={onAdd}
+    >
+      <span className="grid size-10 place-items-center rounded-xl border-[1.4px] border-border bg-card">
+        <Plus size={18} />
+      </span>
+      Add reel
+    </button>
+  );
+
+  const gridClass =
+    "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3.5";
+
+  if (!sortable) {
+    return (
+      <div className={gridClass}>
+        {ordered.map((video, idx) => (
+          <div
+            key={video.id}
+            className={cn(
+              tileFrameClass,
+              "transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-[3px] hover:shadow-[0_6px_18px_-8px_rgb(24_19_19/0.12)]",
+            )}
+          >
+            <PortfolioTile
+              video={video}
+              index={idx}
+              onReplace={onReplace}
+              onDelete={onDelete}
+            />
+          </div>
+        ))}
+        {addButton}
+      </div>
+    );
+  }
 
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3.5">
-      {videos.map((video, idx) => (
-        <div
-          className="group overflow-hidden rounded-[14px] border-[1.4px] border-border bg-card transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-[3px] hover:shadow-[0_6px_18px_-8px_rgb(24_19_19/0.12)]"
-          key={video.id}
-        >
-          <div className="relative grid aspect-[9/16] place-items-center">
-            {video.assetState === "PROCESSING" ||
-            video.assetState === "FAILED" ? null : video.videoUrl ? (
-              <video
-                src={video.videoUrl}
-                poster={video.thumbnailUrl ?? undefined}
-                controls
-                preload="metadata"
-                className="absolute inset-0 size-full object-cover"
-              />
-            ) : video.thumbnailUrl ? (
-              <img
-                src={video.thumbnailUrl}
-                alt=""
-                className="absolute inset-0 size-full object-cover"
-              />
-            ) : (
-              <div
-                className="absolute inset-0 grid place-items-center"
-                style={{
-                  background: BG_GRADIENTS[idx % BG_GRADIENTS.length],
-                }}
-              >
-                <span className="text-[30px] font-extrabold text-white/92">
-                  V
-                </span>
-              </div>
-            )}
-            <div
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 to-transparent to-45%"
-            />
+    <div className="flex flex-col gap-2.5">
+      <p className="text-[12.5px] leading-normal text-muted-foreground">
+        Drag a tile by its{" "}
+        <GripVertical
+          size={12}
+          aria-hidden
+          className="inline-block align-text-bottom"
+        />{" "}
+        handle to reorder your portfolio. Brands see it in this order, starting
+        with the first tile.
+      </p>
 
-            {video.assetState === "PROCESSING" ? (
-              <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-blue-800/85 px-[7px] py-[3px] text-[10px] font-bold text-white backdrop-blur-[4px]">
-                <Loader2
-                  size={10}
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden
-                />
-                Processing
-              </span>
-            ) : video.assetState === "FAILED" ? (
-              <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-red-700/88 px-[7px] py-[3px] text-[10px] font-bold text-white backdrop-blur-[4px]">
-                <AlertTriangle size={10} aria-hidden />
-                Failed
-              </span>
-            ) : null}
-
-            <span
-              className={cn(
-                "pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-[7px] py-[3px] text-[10px] font-bold text-white backdrop-blur-[4px]",
-                video.visibilityStatus === "public"
-                  ? "bg-green-700/85"
-                  : "bg-black/60",
-              )}
-            >
-              {video.visibilityStatus === "public" ? (
-                <CheckCircle size={10} />
-              ) : (
-                <Bookmark size={10} />
-              )}
-              {video.visibilityStatus}
-            </span>
-
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-black/28 opacity-0 transition-opacity duration-[180ms] group-hover:opacity-100">
-              <button
-                type="button"
-                className={cn(editBtnClass, "pointer-events-auto")}
-                onClick={() => onReplace(video)}
-              >
-                <RefreshCw size={13} /> Replace
-              </button>
-              {onDelete && (
-                <button
-                  type="button"
-                  className={cn(
-                    editBtnClass,
-                    "pointer-events-auto w-8 justify-center px-0",
-                  )}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(video);
-                  }}
-                >
-                  <Trash2 size={13} className="text-destructive" />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      ))}
-
-      <button
-        type="button"
-        className="flex min-h-[230px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[14px] border-[1.6px] border-dashed border-border bg-[color-mix(in_oklab,var(--muted)_50%,transparent)] text-[13px] font-bold text-muted-foreground hover:border-primary hover:bg-[color-mix(in_oklab,var(--primary)_5%,transparent)] hover:text-primary"
-        onClick={onAdd}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={handleDragEnd}
       >
-        <span className="grid size-10 place-items-center rounded-xl border-[1.4px] border-border bg-card">
-          <Plus size={18} />
-        </span>
-        Add reel
-      </button>
+        <SortableContext
+          items={ordered.map((video) => video.id)}
+          strategy={rectSortingStrategy}
+        >
+          <div className={gridClass}>
+            {ordered.map((video, idx) => (
+              <SortablePortfolioTile
+                key={video.id}
+                video={video}
+                index={idx}
+                total={ordered.length}
+                onReplace={onReplace}
+                onDelete={onDelete}
+              />
+            ))}
+            {addButton}
+          </div>
+        </SortableContext>
+      </DndContext>
     </div>
   );
 }

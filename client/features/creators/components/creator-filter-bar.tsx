@@ -912,13 +912,14 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
               Do NOT use overflow-x-auto here — it clips FilterPopover panels
               (overflow-x non-visible forces overflow-y to compute to auto). */}
           <div className="flex min-w-0 flex-wrap items-start gap-2.5">
-            {/* Rides with the inline filter buttons: below `lg` those collapse
-                into the drawer and the toggle goes with them, leaving the row
-                to Filters and the CTA. Where it does show it is at its
-                labelled size only from 1240px, where the row can spare the
-                ~270px that costs; below that it is two icons — still a toggle,
-                still says which mode is on, for about 85px. */}
-            <div className="hidden shrink-0 items-center lg:flex">
+            {/* Off on a phone, where the row is only wide enough for Filters
+                and the CTA and the toggle was taking a line of its own. A
+                tablet has the width, so it keeps it even though the filter
+                buttons it switches between are in the drawer there.
+                It carries its labels only from 1240px, where the row can spare
+                the ~270px that costs; below that it is two icons — still a
+                toggle, still says which mode is on, for about 85px. */}
+            <div className="hidden shrink-0 items-center md:flex">
             <div
               className="inline-flex gap-[3px] rounded-[13px] border border-gray-200 bg-gray-100/80 p-1"
               role="tablist"

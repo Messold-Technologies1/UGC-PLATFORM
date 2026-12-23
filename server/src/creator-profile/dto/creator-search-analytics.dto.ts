@@ -55,11 +55,6 @@ class AudienceCountDto {
   @ApiProperty() searches!: number;
 }
 
-class SearchTermCountDto {
-  @ApiProperty() term!: string;
-  @ApiProperty() searches!: number;
-}
-
 class ZeroResultFilterDto {
   @ApiProperty() key!: string;
   @ApiProperty() searches!: number;
@@ -77,8 +72,6 @@ export class CreatorSearchAnalyticsResponseDto {
   byAudience!: AudienceCountDto[];
   @ApiProperty({ type: [FilterUsageDto] })
   filters!: FilterUsageDto[];
-  @ApiProperty({ type: [SearchTermCountDto] })
-  topSearchTerms!: SearchTermCountDto[];
   @ApiProperty({ type: [ZeroResultFilterDto] })
   topZeroResultFilters!: ZeroResultFilterDto[];
 }

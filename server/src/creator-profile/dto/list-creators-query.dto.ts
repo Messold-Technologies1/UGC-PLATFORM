@@ -283,17 +283,6 @@ export class CreatorFilterQueryDto {
 }
 
 export class ListCreatorsQueryDto extends CreatorFilterQueryDto {
-  @ApiPropertyOptional({
-    example: 'fashion',
-    description:
-      'Free-text keyword search (case-insensitive substring). Matches location, bio, niche/category labels, package names, and open-to restrictions. Never matches the creator name.',
-  })
-  @IsOptional()
-  @Transform(({ value }) => trimOrUndefined(value))
-  @IsString()
-  @MaxLength(100)
-  search?: string;
-
   @ApiPropertyOptional({ example: 1 })
   @IsOptional()
   @Type(() => Number)

@@ -9,7 +9,6 @@ import type { ListCreatorsQueryDto } from './dto/list-creators-query.dto';
  * filtering, and counting them would drown the real signal.
  */
 export const TRACKED_FILTER_KEYS = [
-  'search',
   'city',
   'contentCategory',
   'gender',
@@ -65,7 +64,6 @@ const VALUE_BREAKDOWN_KEYS: TrackedFilterKey[] = [
 ];
 
 const MAX_VALUES_PER_FILTER = 10;
-const MAX_SEARCH_TERMS = 20;
 
 /**
  * A filter counts as "used" only when it carries a real value. An empty
@@ -125,7 +123,6 @@ export type SearchAnalyticsSummary = {
   zeroResultSearches: number;
   byAudience: { audience: string; searches: number }[];
   filters: FilterUsageRow[];
-  topSearchTerms: { term: string; searches: number }[];
   /** The filter combinations that most often returned nothing. */
   topZeroResultFilters: { key: string; searches: number }[];
 };
@@ -292,7 +289,6 @@ export class CreatorSearchAnalyticsService {
     const keyCounts = new Map<string, number>();
     const zeroResultKeyCounts = new Map<string, number>();
     const valueCounts = new Map<string, Map<string, number>>();
-    const termCounts = new Map<string, number>();
     let unfilteredSearches = 0;
 
     for (const event of events) {
@@ -323,12 +319,6 @@ export class CreatorSearchAnalyticsService {
           if (!label) continue;
           bucket.set(label, (bucket.get(label) ?? 0) + 1);
         }
-      }
-
-      const term = filters.search;
-      if (typeof term === 'string' && term.trim()) {
-        const label = term.trim().toLowerCase();
-        termCounts.set(label, (termCounts.get(label) ?? 0) + 1);
       }
     }
 
@@ -363,10 +353,6 @@ export class CreatorSearchAnalyticsService {
         }))
         .sort((a, b) => b.searches - a.searches),
       filters,
-      topSearchTerms: [...termCounts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, MAX_SEARCH_TERMS)
-        .map(([term, searches]) => ({ term, searches })),
       topZeroResultFilters: [...zeroResultKeyCounts.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, MAX_VALUES_PER_FILTER)

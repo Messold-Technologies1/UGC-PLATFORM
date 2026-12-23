@@ -12,7 +12,6 @@ import {
   buildAdminCreatorsListWhere,
   type AdminCreatorExtraFilters,
   buildCreatorListRelationsInclude,
-  buildCreatorListSearchWhere,
   withAdminCreatorExtraFilters,
   buildListCreatorsWhere,
 } from './creator-list-filters.util';
@@ -304,37 +303,13 @@ describe('creator-list-filters.util', () => {
       });
     });
 
-    it('searches across location, bio, niche, packages and restrictions — never the creator name or portfolio videos', () => {
-      const like = { contains: 'fashion', mode: 'insensitive' };
-      expect(buildListCreatorsWhere({ search: 'fashion' })).toEqual({
-        AND: [
-          { isListed: true },
-          NOT_BANNED,
-          {
-            OR: [
-              { city: like },
-              { stateName: like },
-              { countryName: like },
-              { bio: like },
-              {
-                facetSelections: {
-                  some: {
-                    OR: [{ option: { label: like } }, { customLabel: like }],
-                  },
-                },
-              },
-              { packages: { some: { name: like } } },
-              { restrictions: { some: { restriction: like } } },
-            ],
-          },
-        ],
-      });
-    });
-  });
-
-  describe('buildCreatorListSearchWhere', () => {
-    it('returns undefined for blank search', () => {
-      expect(buildCreatorListSearchWhere('   ')).toBeUndefined();
+    it('ignores a keyword that rides along on the query — browse has no free-text search', () => {
+      const withKeyword = { search: 'fashion' } as Parameters<
+        typeof buildListCreatorsWhere
+      >[0];
+      expect(buildListCreatorsWhere(withKeyword)).toEqual(
+        buildListCreatorsWhere({}),
+      );
     });
   });
 
@@ -647,9 +622,9 @@ describe('admin creator extra filters', () => {
   it('ignores a free-text search that rides along on the query object', () => {
     // The service passes the whole list query as the filters, and that object
     // carries the admin's own `search` — name, email, phone — which
-    // buildAdminCreatorsListWhere has already applied. The browse search is a
-    // different predicate (location, bio, niche labels, never the name), so
-    // letting it through would AND a second, unrelated text match.
+    // buildAdminCreatorsListWhere has already applied. Browse itself no longer
+    // has a keyword filter, so nothing here may turn that value into a second,
+    // unrelated text match.
     const queryWithSearch = { search: 'jane' } as AdminCreatorExtraFilters;
     expect(buildAdminCreatorExtraFilterWhere(queryWithSearch)).toBeNull();
   });

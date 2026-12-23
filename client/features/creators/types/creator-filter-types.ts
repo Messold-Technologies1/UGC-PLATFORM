@@ -30,8 +30,17 @@ export const AGE_GROUP_OPTIONS = [
   { value: "AGE_55_PLUS", label: "55+" },
 ] as const;
 
-export const CREATOR_PRICE_MIN = 0;
-export const CREATOR_PRICE_MAX = 10_000;
+/**
+ * The budget-per-video filter's range. The floor is the lowest a creator can
+ * charge rather than zero, and the ceiling sits well above the typical package
+ * so the top of the slider reads as "and up" — the filter commits nothing when
+ * a handle is at either end, so a creator priced outside the range is never
+ * excluded by a filter the brand has not set.
+ */
+export const CREATOR_PRICE_MIN = 500;
+export const CREATOR_PRICE_MAX = 40_000;
+/** One slider notch. */
+export const CREATOR_PRICE_STEP = 500;
 
 export const DELIVERY_WITHIN_OPTIONS = [
   { value: "2", label: "Within 2 days" },

@@ -11,15 +11,16 @@ import {
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Briefcase,
+  Camera,
   Check,
   ChevronDown,
-  Calendar,
   Globe,
-  Grid3X3,
   Search,
   SlidersHorizontal,
   Clock,
   Sparkles,
+  UserRound,
   X,
   Zap,
 } from "lucide-react";
@@ -844,23 +845,30 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
 
   const appearanceCount = filters.appearance.length;
   const ageCount = filters.ageGroup ? 1 : 0;
+  const creatorTypeCount = filters.creatorType.length;
+  const occupationCount = filters.occupation.length;
+  const genderCount = filters.gender ? 1 : 0;
 
+  // What the "More filters" badge counts: everything reachable only from that
+  // panel on desktop. Category, Followers and Age live in there now; Language,
+  // Creator type, Occupation and Gender have buttons of their own, so they are
+  // counted beside it rather than inside it.
   const moreCount =
+    categoryCount +
+    followersCount +
+    ageCount +
     appearanceCount +
-    filters.creatorType.length +
-    filters.occupation.length +
     filters.restrictions.length +
-    (filters.gender ? 1 : 0) +
     (filters.onLocationAvailable ? 1 : 0) +
     (filters.city ? 1 : 0);
 
   const activeFilterCount =
-    categoryCount +
-    langCount +
     priceCount +
+    langCount +
+    creatorTypeCount +
+    occupationCount +
+    genderCount +
     deliveryCount +
-    followersCount +
-    ageCount +
     moreCount;
 
   return (
@@ -1124,36 +1132,13 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                 </Drawer>
               </div>
 
-              <div className="relative z-10 hidden shrink-0 items-center gap-2.5 lg:flex">
-                  <FilterPopover
-                    id="category"
-                    openId={openPopover}
-                    onOpenChange={setOpenPopover}
-                    label="Category"
-                    icon={<Grid3X3 className="size-[15px]" />}
-                    activeCount={categoryCount}
-                    wide
-                  >
-                    <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                      Content Category
-                    </h5>
-                    {categoryItems.length === 0 ? (
-                      <p className="py-2 text-xs text-muted-foreground">
-                        {categorySuggestionsQuery.isPending
-                          ? "Loading…"
-                          : "No categories available."}
-                      </p>
-                    ) : (
-                      <ChipGrid
-                        items={categoryItems}
-                        selected={filters.categories}
-                        onToggle={(slug) =>
-                          toggleArrayField("categories", slug)
-                        }
-                      />
-                    )}
-                  </FilterPopover>
-
+              {/* Wraps rather than runs off the page. The group is wider than
+                  it used to be — four of the filters that lived inside "More
+                  filters" now have buttons of their own — and at 1024px it is
+                  ~110px wider than the row, which as `shrink-0` meant the CTA
+                  on its right end was simply cut off. Wrapping also absorbs the
+                  width an active-count badge adds to each button. */}
+              <div className="relative z-10 hidden min-w-0 flex-wrap items-center gap-2.5 lg:flex">
                   <FilterPopover
                     id="price"
                     openId={openPopover}
@@ -1172,32 +1157,83 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   </FilterPopover>
 
                   <FilterPopover
-                    id="followers"
+                    id="language"
                     openId={openPopover}
                     onOpenChange={setOpenPopover}
-                    label="Followers"
-                    icon={<Grid3X3 className="size-[15px]" />}
-                    activeCount={followersCount}
+                    label="Language"
+                    icon={<Globe className="size-[15px]" />}
+                    activeCount={langCount}
                   >
-                    <FollowersBody
-                      minFollowers={filters.minFollowers}
-                      maxFollowers={filters.maxFollowers}
-                      onChange={(min, max) =>
-                        onChange({
-                          ...filters,
-                          minFollowers: min,
-                          maxFollowers: max,
-                        })
-                      }
+                    <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
+                      Language
+                    </h5>
+                    <ChipGrid
+                      items={getFacetItems("LANGUAGE")}
+                      selected={filters.language}
+                      onToggle={(slug) => toggleArrayField("language", slug)}
                     />
                   </FilterPopover>
 
-                  {/* Delivery & Language only go inline once the whole bar
-                      still fits on one line with them; below that they live
-                      inside "More filters" so the bar doesn't gain a second row
-                      just to hold two extra buttons. The old 1700px threshold
-                      predated the search field having a minimum width, and sat
-                      ~230px short of what the two buttons actually need. */}
+                  <FilterPopover
+                    id="creatorType"
+                    openId={openPopover}
+                    onOpenChange={setOpenPopover}
+                    label="Creator type"
+                    icon={<Camera className="size-[15px]" />}
+                    activeCount={creatorTypeCount}
+                    wide
+                  >
+                    <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
+                      Creator Type
+                    </h5>
+                    <ChipGrid
+                      items={getFacetItems("CREATOR_TYPE")}
+                      selected={filters.creatorType}
+                      onToggle={(slug) => toggleArrayField("creatorType", slug)}
+                    />
+                  </FilterPopover>
+
+                  <FilterPopover
+                    id="occupation"
+                    openId={openPopover}
+                    onOpenChange={setOpenPopover}
+                    label="Occupation"
+                    icon={<Briefcase className="size-[15px]" />}
+                    activeCount={occupationCount}
+                    wide
+                  >
+                    <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
+                      Occupation
+                    </h5>
+                    <ChipGrid
+                      items={getFacetItems("OCCUPATION")}
+                      selected={filters.occupation}
+                      onToggle={(slug) => toggleArrayField("occupation", slug)}
+                    />
+                  </FilterPopover>
+
+                  <FilterPopover
+                    id="gender"
+                    openId={openPopover}
+                    onOpenChange={setOpenPopover}
+                    label="Gender"
+                    icon={<UserRound className="size-[15px]" />}
+                    activeCount={genderCount}
+                  >
+                    <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
+                      Gender
+                    </h5>
+                    <CheckboxRow
+                      items={GENDER_OPTIONS}
+                      selected={filters.gender}
+                      onToggle={(v) => commitField("gender", v)}
+                    />
+                  </FilterPopover>
+
+                  {/* Delivery only goes inline once the whole bar still fits
+                      on one line with it; below that it lives inside "More
+                      filters" so the bar doesn't gain a second row just to
+                      hold one extra button. */}
                   <div className="hidden min-[1920px]:contents">
                     <FilterPopover
                       id="delivery"
@@ -1214,50 +1250,15 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                         }
                       />
                     </FilterPopover>
-
-                    <FilterPopover
-                      id="language"
-                      openId={openPopover}
-                      onOpenChange={setOpenPopover}
-                      label="Language"
-                      icon={<Globe className="size-[15px]" />}
-                      activeCount={langCount}
-                    >
-                      <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                        Language
-                      </h5>
-                      <ChipGrid
-                        items={getFacetItems("LANGUAGE")}
-                        selected={filters.language}
-                        onToggle={(slug) => toggleArrayField("language", slug)}
-                      />
-                    </FilterPopover>
                   </div>
 
-                  <FilterPopover
-                    id="age"
-                    openId={openPopover}
-                    onOpenChange={setOpenPopover}
-                    label="Age"
-                    icon={<Calendar className="size-[15px]" />}
-                    activeCount={ageCount}
-                  >
-                    <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                      Age Group
-                    </h5>
-                    <CheckboxRow
-                      items={AGE_GROUP_OPTIONS}
-                      selected={filters.ageGroup}
-                      onToggle={(v) => commitField("ageGroup", v)}
-                    />
-                  </FilterPopover>
-
+                  {/* Inside the group that holds "More filters", so a wrap
+                      never leaves the rule dangling at the end of a row. */}
+                  <div className="flex shrink-0 items-center gap-2.5">
                   <div
-                    className="mx-0.5 h-[26px] w-px bg-gray-200"
+                    className="mx-0.5 h-[26px] w-px shrink-0 bg-gray-200"
                     aria-hidden
                   />
-
-                  <div className="flex shrink-0 items-center gap-2.5">
                   <FilterPopover
                     id="more"
                     openId={openPopover}
@@ -1269,25 +1270,61 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     alignRight
                   >
                     <div className="max-h-[60vh] overflow-y-auto overscroll-y-contain pr-1 [scrollbar-width:thin]">
-                      {/* Delivery & Language are surfaced here on narrower
-                          desktops; past ~1920px they have inline buttons. */}
+                      <div className="mb-4">
+                        <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
+                          Content Category
+                        </h5>
+                        {categoryItems.length === 0 ? (
+                          <p className="py-2 text-xs text-muted-foreground">
+                            {categorySuggestionsQuery.isPending
+                              ? "Loading…"
+                              : "No categories available."}
+                          </p>
+                        ) : (
+                          <ChipGrid
+                            items={categoryItems}
+                            selected={filters.categories}
+                            onToggle={(slug) =>
+                              toggleArrayField("categories", slug)
+                            }
+                          />
+                        )}
+                      </div>
+
+                      {/* FollowersBody carries its own heading. */}
+                      <div className="mb-4">
+                        <FollowersBody
+                          minFollowers={filters.minFollowers}
+                          maxFollowers={filters.maxFollowers}
+                          onChange={(min, max) =>
+                            onChange({
+                              ...filters,
+                              minFollowers: min,
+                              maxFollowers: max,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="mb-4">
+                        <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
+                          Age Group
+                        </h5>
+                        <CheckboxRow
+                          items={AGE_GROUP_OPTIONS}
+                          selected={filters.ageGroup}
+                          onToggle={(v) => commitField("ageGroup", v)}
+                        />
+                      </div>
+
+                      {/* Delivery is surfaced here on narrower desktops; past
+                          ~1920px it has an inline button. */}
                       <div className="mb-4 min-[1920px]:hidden">
                         <DeliveryWithinBody
                           maxDeliveryDays={filters.maxDeliveryDays}
                           onChange={(value) =>
                             onChange({ ...filters, maxDeliveryDays: value })
                           }
-                        />
-                      </div>
-
-                      <div className="mb-4 min-[1920px]:hidden">
-                        <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                          Language
-                        </h5>
-                        <ChipGrid
-                          items={getFacetItems("LANGUAGE")}
-                          selected={filters.language}
-                          onToggle={(slug) => toggleArrayField("language", slug)}
                         />
                       </div>
 
@@ -1301,41 +1338,6 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                           onToggle={(slug) =>
                             toggleArrayField("appearance", slug)
                           }
-                        />
-                      </div>
-
-                      {MORE_FACET_SECTIONS.map(
-                        ({ dimension, label, filterKey }) => {
-                          const items = getFacetItems(dimension);
-                          if (items.length === 0) return null;
-                          return (
-                            <div key={dimension} className="mb-4">
-                              <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                                {label}
-                              </h5>
-                              <ChipGrid
-                                items={items}
-                                selected={filters[filterKey] as string[]}
-                                onToggle={(slug) =>
-                                  toggleArrayField(
-                                    filterKey as ArrayFilterKey,
-                                    slug,
-                                  )
-                                }
-                              />
-                            </div>
-                          );
-                        },
-                      )}
-
-                      <div className="mb-4">
-                        <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                          Gender
-                        </h5>
-                        <CheckboxRow
-                          items={GENDER_OPTIONS}
-                          selected={filters.gender}
-                          onToggle={(v) => commitField("gender", v)}
                         />
                       </div>
 

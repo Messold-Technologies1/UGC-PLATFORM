@@ -86,7 +86,6 @@ export class NotificationBroadcastService {
     audience: BroadcastAudience;
     channels: NotificationChannel[];
     emailTemplateId?: string | null;
-    whatsappTemplateName?: string | null;
     note?: string | null;
     createdByUserId?: string | null;
   }) {
@@ -117,7 +116,11 @@ export class NotificationBroadcastService {
         audience: input.audience,
         channels: input.channels,
         emailTemplateId: input.emailTemplateId ?? null,
-        whatsappTemplateName: input.whatsappTemplateName ?? null,
+        // The WhatsApp template, its parameters and buttons are the event's,
+        // never the run's: the audience dropdown already picks the event, and
+        // keeping one source of truth is what stops a typed template name from
+        // disagreeing with the event's parameter toggles (#132000 at send).
+        whatsappTemplateName: null,
         note: input.note ?? null,
         createdByUserId: input.createdByUserId ?? null,
         status: BroadcastStatus.SENDING,
@@ -150,7 +153,9 @@ export class NotificationBroadcastService {
             offsetMinutes: 0,
             channels: input.channels,
             templateOverrideId: input.emailTemplateId ?? null,
-            whatsappTemplateOverride: input.whatsappTemplateName ?? null,
+            // No per-run WhatsApp override: the step service falls back to the
+            // event's own template name and parameter toggles.
+            whatsappTemplateOverride: null,
           };
           // The bulk lane, never the transactional one: a broadcast to every
           // listed creator must not hold an order confirmation behind its

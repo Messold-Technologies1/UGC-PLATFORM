@@ -441,13 +441,6 @@ export class SendBroadcastDto {
   @IsUUID()
   emailTemplateId?: string | null;
 
-  @ApiPropertyOptional({
-    description: 'Approved Meta template name for the WhatsApp side.',
-  })
-  @IsOptional()
-  @IsString()
-  whatsappTemplateName?: string | null;
-
   @ApiPropertyOptional({ description: 'Shown in the broadcast history.' })
   @IsOptional()
   @IsString()

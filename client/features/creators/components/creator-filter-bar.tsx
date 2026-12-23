@@ -12,6 +12,7 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Briefcase,
+  Calendar,
   Camera,
   Check,
   ChevronDown,
@@ -68,7 +69,7 @@ function CustomMatchFilterButton({ className }: { className?: string }) {
       className={cn(
         // Match FilterPopover trigger sizing (h/padding/radius/type) so the
         // row stays level; only color marks it as the CTA.
-        "box-border inline-flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-primary/40 bg-primary/6 px-2.5 text-[12.5px] font-semibold leading-none text-primary shadow-sm transition-colors hover:bg-primary/10 min-[1800px]:gap-2 min-[1800px]:px-3.5 min-[1800px]:text-[13.5px]",
+        "box-border inline-flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-primary/40 bg-primary/6 px-2.5 text-[12.5px] font-semibold leading-none text-primary shadow-sm transition-colors hover:bg-primary/10 min-[2000px]:gap-2 min-[2000px]:px-3.5 min-[2000px]:text-[13.5px]",
         className,
       )}
     >
@@ -219,7 +220,7 @@ const FilterPopover = memo(function FilterPopover({
           // buttons now. Below `2xl` they run on a tighter scale — smaller
           // type, less padding, a narrower icon gap — and pick the roomier
           // sizing back up where the row can afford it.
-          "inline-flex h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border bg-white px-2.5 text-[12.5px] font-semibold shadow-sm transition-colors min-[1800px]:gap-2 min-[1800px]:px-3.5 min-[1800px]:text-[13.5px]",
+          "inline-flex h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border bg-white px-2.5 text-[12.5px] font-semibold shadow-sm transition-colors min-[2000px]:gap-2 min-[2000px]:px-3.5 min-[2000px]:text-[13.5px]",
           activeCount > 0
             ? "border-primary text-primary bg-primary/6"
             : "border-gray-200 text-foreground hover:bg-gray-50",
@@ -230,7 +231,7 @@ const FilterPopover = memo(function FilterPopover({
         {/* Decoration, and 21px of it per button including the gap. The row
             carries seven buttons plus the mode toggle, so the icons wait until
             the width is there to spend on them. */}
-        <span className="hidden min-[1800px]:inline-flex">{icon}</span>
+        <span className="hidden min-[2000px]:inline-flex">{icon}</span>
         {label}
         {activeCount > 0 && (
           <span className="flex min-w-[18px] items-center justify-center rounded-full bg-primary px-1.5 py-px text-[11px] font-extrabold text-white">
@@ -856,14 +857,13 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
   const occupationCount = filters.occupation.length;
   const genderCount = filters.gender ? 1 : 0;
 
-  // What the "More filters" badge counts: everything reachable only from that
-  // panel on desktop. Category, Followers and Age live in there now; Language,
-  // Creator type, Occupation and Gender have buttons of their own, so they are
-  // counted beside it rather than inside it.
+  // What the "More filters" badge counts: Category, Followers and the rest
+  // that only that panel reaches. Everything with a button of its own is
+  // counted beside it instead — Age and Delivery included, since they have one
+  // at all but the narrowest desktop widths.
   const moreCount =
     categoryCount +
     followersCount +
-    ageCount +
     appearanceCount +
     filters.restrictions.length +
     (filters.onLocationAvailable ? 1 : 0) +
@@ -875,6 +875,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
     creatorTypeCount +
     occupationCount +
     genderCount +
+    ageCount +
     deliveryCount +
     moreCount;
 
@@ -926,7 +927,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                 aria-disabled="true"
                 disabled
                 title="Smart search coming soon"
-                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-bold text-muted-foreground/55 min-[1800px]:gap-2 min-[1800px]:px-4 min-[1800px]:text-[13px]"
+                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-bold text-muted-foreground/55 min-[2000px]:gap-2 min-[2000px]:px-4 min-[2000px]:text-[13px]"
               >
                 Smart search
                 <span className="rounded-full bg-muted-foreground/25 px-1.5 py-px text-[9px] font-extrabold tracking-wide text-white">
@@ -937,7 +938,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                 type="button"
                 role="tab"
                 aria-selected={true}
-                className="inline-flex items-center gap-1.5 rounded-[10px] bg-white px-2.5 py-2 text-[12.5px] font-bold text-foreground shadow-sm min-[1800px]:gap-2 min-[1800px]:px-4 min-[1800px]:text-[13px]"
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-white px-2.5 py-2 text-[12.5px] font-bold text-foreground shadow-sm min-[2000px]:gap-2 min-[2000px]:px-4 min-[2000px]:text-[13px]"
               >
                 <SlidersHorizontal className="size-[15px] text-primary" />
                 Manual filters
@@ -946,11 +947,10 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
           </div>
 
             <>
-              {/* Below `lg` the filter pills collapse into this drawer. It used
-                  to share a flex-1 wrapper with the keyword field; on its own it
-                  needs no width of its own, so the row simply wraps it under the
-                  mode tabs when they fill the line. */}
-              <div className="flex items-center gap-2 lg:hidden">
+              {/* Below `lg` the filter pills collapse into this drawer. The
+                  two controls span the row, as the buttons do above `lg`,
+                  rather than clustering on the left of an empty line. */}
+              <div className="flex flex-1 items-center justify-between gap-2 lg:hidden">
                 <CustomMatchFilterButton />
                 <Drawer>
                   <DrawerTrigger asChild>
@@ -1151,7 +1151,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   ~110px wider than the row, which as `shrink-0` meant the CTA
                   on its right end was simply cut off. Wrapping also absorbs the
                   width an active-count badge adds to each button. */}
-              <div className="relative z-10 hidden min-w-0 flex-wrap items-center gap-1.5 lg:flex min-[1800px]:gap-2.5">
+              <div className="relative z-10 hidden min-w-0 flex-1 flex-wrap items-center gap-1.5 lg:flex min-[2000px]:gap-2.5">
                   <FilterPopover
                     id="price"
                     openId={openPopover}
@@ -1243,11 +1243,33 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     />
                   </FilterPopover>
 
-                  {/* Delivery only goes inline once the whole bar still fits
-                      on one line with it; below that it lives inside "More
-                      filters" so the bar doesn't gain a second row just to
-                      hold one extra button. */}
-                  <div className="hidden min-[1920px]:contents">
+                  {/* Age and Delivery each go inline at the width where the
+                      row still holds everything on one line with them — and
+                      with every button badged, which is the bar at its widest.
+                      Below that they stay inside "More filters" rather than
+                      costing the bar a second row. Age comes first: it is the
+                      narrower of the two. */}
+                  <div className="hidden min-[1120px]:contents">
+                    <FilterPopover
+                      id="age"
+                      openId={openPopover}
+                      onOpenChange={setOpenPopover}
+                      label="Age"
+                      icon={<Calendar className="size-[15px]" />}
+                      activeCount={ageCount}
+                    >
+                      <h5 className="mb-3 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
+                        Age Group
+                      </h5>
+                      <CheckboxRow
+                        items={AGE_GROUP_OPTIONS}
+                        selected={filters.ageGroup}
+                        onToggle={(v) => commitField("ageGroup", v)}
+                      />
+                    </FilterPopover>
+                  </div>
+
+                  <div className="hidden min-[1260px]:contents">
                     <FilterPopover
                       id="delivery"
                       openId={openPopover}
@@ -1265,11 +1287,15 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     </FilterPopover>
                   </div>
 
-                  {/* Inside the group that holds "More filters", so a wrap
-                      never leaves the rule dangling at the end of a row. */}
-                  <div className="flex shrink-0 items-center gap-1.5 min-[1800px]:gap-2.5">
+                  {/* Pushed to the right edge, so the row ends where the page
+                      does instead of trailing off mid-line with the width
+                      unused: the filters a brand picks from read left to
+                      right, then "More filters" and the CTA close it. The
+                      rules sit inside this group so a wrap never leaves one
+                      dangling at the end of a row. */}
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5 min-[2000px]:gap-2.5">
                   <div
-                    className="h-[26px] w-px shrink-0 bg-gray-200 min-[1800px]:mx-0.5"
+                    className="h-[26px] w-px shrink-0 bg-gray-200 min-[2000px]:mx-0.5"
                     aria-hidden
                   />
                   <FilterPopover
@@ -1319,7 +1345,10 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                         />
                       </div>
 
-                      <div className="mb-4">
+                      {/* Age and Delivery are surfaced here on narrower
+                          desktops; each disappears from the panel at the width
+                          its own button appears on the bar. */}
+                      <div className="mb-4 min-[1120px]:hidden">
                         <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
                           Age Group
                         </h5>
@@ -1330,9 +1359,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                         />
                       </div>
 
-                      {/* Delivery is surfaced here on narrower desktops; past
-                          ~1920px it has an inline button. */}
-                      <div className="mb-4 min-[1920px]:hidden">
+                      <div className="mb-4 min-[1260px]:hidden">
                         <DeliveryWithinBody
                           maxDeliveryDays={filters.maxDeliveryDays}
                           onChange={(value) =>
@@ -1421,7 +1448,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   </FilterPopover>
 
                   <div
-                    className="h-[26px] w-px shrink-0 bg-gray-200 min-[1800px]:mx-0.5"
+                    className="h-[26px] w-px shrink-0 bg-gray-200 min-[2000px]:mx-0.5"
                     aria-hidden
                   />
 

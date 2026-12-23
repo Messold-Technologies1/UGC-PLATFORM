@@ -33,6 +33,22 @@ export type BlogPost = {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
+    slug: "how-to-find-ugc-creators-india",
+    title: "How to Find UGC Creators in India (2027 Guide)",
+    heading: "How to Find UGC Creators for Your Brand in India (2027 Guide)",
+    description:
+      "Where to look for UGC creators in India, how to filter and compare them, what a UGC video costs and how to brief one — without a week of Instagram DMs.",
+    excerpt:
+      "Five filters that cut the search to minutes, a checklist for comparing a shortlist, what moves the price, and a one-page brief that saves you revisions.",
+    image: "/assets/blog/how-to-find-ugc-creators-india.webp",
+    imageAlt:
+      "A creator at a laptop beside panels showing creator search filters, a price range and hiring steps",
+    category: "For Brands",
+    readingMinutes: 9,
+    publishedAt: "2026-12-23",
+    updatedAt: "2026-12-23",
+  },
+  {
     slug: "ugc-creators-brands-india-hiring-brand-deals-platforms",
     title: "UGC Creators & Brands in India | Hire, Earn, Compare",
     heading: "UGC Creators and Brands in India",

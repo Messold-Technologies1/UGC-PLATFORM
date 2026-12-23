@@ -336,7 +336,6 @@ export interface SendBroadcastInput {
   audience: BroadcastAudienceKey;
   channels: NotificationChannel[];
   emailTemplateId?: string | null;
-  whatsappTemplateName?: string | null;
   note?: string | null;
 }
 

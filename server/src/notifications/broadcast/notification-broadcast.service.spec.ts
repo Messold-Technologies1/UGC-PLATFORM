@@ -58,7 +58,6 @@ const input = {
     NotificationChannel.PUSH,
   ],
   emailTemplateId: 'tpl-1',
-  whatsappTemplateName: 'broadcast_creators_open_to',
 };
 
 describe('NotificationBroadcastService.send', () => {
@@ -102,16 +101,22 @@ describe('NotificationBroadcastService.send', () => {
     }
   });
 
-  it('carries the run’s template, not the event’s', async () => {
+  it('carries the run’s email template but leaves WhatsApp to the event', async () => {
     const { service, queues } = build();
 
     await service.send(input);
 
     const [job] = queues.enqueueStep.mock.calls[0] as [
-      { templateOverrideId: string; whatsappTemplateOverride: string },
+      {
+        templateOverrideId: string;
+        whatsappTemplateOverride: string | null;
+      },
     ];
+    // Email can be overridden per run; WhatsApp cannot — the step service
+    // falls back to the event's template name and parameter toggles, so the
+    // audience/event is the single source of truth for the WhatsApp side.
     expect(job.templateOverrideId).toBe('tpl-1');
-    expect(job.whatsappTemplateOverride).toBe('broadcast_creators_open_to');
+    expect(job.whatsappTemplateOverride).toBeNull();
   });
 
   it('sends immediately — a broadcast has no delayed stage', async () => {

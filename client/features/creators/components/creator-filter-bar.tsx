@@ -69,7 +69,7 @@ function CustomMatchFilterButton({ className }: { className?: string }) {
       className={cn(
         // Match FilterPopover trigger sizing (h/padding/radius/type) so the
         // row stays level; only color marks it as the CTA.
-        "box-border inline-flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-primary/40 bg-primary/6 px-2.5 text-[12.5px] font-semibold leading-none text-primary shadow-sm transition-colors hover:bg-primary/10 min-[2000px]:gap-2 min-[2000px]:px-3.5 min-[2000px]:text-[13.5px]",
+        "box-border flex h-[44px] max-w-[280px] grow items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-primary/40 bg-primary/6 px-2.5 text-[12.5px] font-semibold leading-none text-primary shadow-sm transition-colors hover:bg-primary/10 min-[2000px]:gap-2 min-[2000px]:px-3.5 min-[2000px]:text-[13.5px]",
         className,
       )}
     >
@@ -210,7 +210,12 @@ const FilterPopover = memo(function FilterPopover({
   }, [isOpen]);
 
   return (
-    <div className="relative" ref={popoverRef}>
+    // `grow`: the buttons share whatever width the row has left over, so the
+    // bar fills the page instead of ending early. The cap is for the line a
+    // wrap leaves half empty — two buttons sharing a 960px row came out 470px
+    // wide each — and never binds where the row is full: even at 2560px the
+    // widest button lands around 245px.
+    <div className="relative max-w-[280px] grow" ref={popoverRef}>
       <button
         type="button"
         aria-expanded={isOpen}
@@ -220,7 +225,7 @@ const FilterPopover = memo(function FilterPopover({
           // buttons now. Below `2xl` they run on a tighter scale — smaller
           // type, less padding, a narrower icon gap — and pick the roomier
           // sizing back up where the row can afford it.
-          "inline-flex h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border bg-white px-2.5 text-[12.5px] font-semibold shadow-sm transition-colors min-[2000px]:gap-2 min-[2000px]:px-3.5 min-[2000px]:text-[13.5px]",
+          "flex h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border bg-white px-2.5 text-[12.5px] font-semibold shadow-sm transition-colors min-[2000px]:gap-2 min-[2000px]:px-3.5 min-[2000px]:text-[13.5px]",
           activeCount > 0
             ? "border-primary text-primary bg-primary/6"
             : "border-gray-200 text-foreground hover:bg-gray-50",
@@ -1147,7 +1152,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   ~110px wider than the row, which as `shrink-0` meant the CTA
                   on its right end was simply cut off. Wrapping also absorbs the
                   width an active-count badge adds to each button. */}
-              <div className="relative z-10 hidden min-w-0 flex-wrap items-center gap-1.5 lg:flex min-[2000px]:gap-2.5">
+              <div className="relative z-10 hidden min-w-0 flex-1 flex-wrap items-center justify-center gap-1.5 lg:flex min-[2000px]:gap-2.5">
                   <FilterPopover
                     id="price"
                     openId={openPopover}
@@ -1202,13 +1207,6 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     />
                   </FilterPopover>
 
-                  {/* The ladder. Each button appears at the width that still
-                      holds every visible button on one line with its
-                      active-count badge showing, which is the bar at its
-                      widest — measured, not estimated. Below its own width a
-                      filter waits inside "More filters" rather than costing
-                      the bar a second row. */}
-                  <div className="hidden min-[1080px]:contents">
                   <FilterPopover
                     id="occupation"
                     openId={openPopover}
@@ -1228,9 +1226,6 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     />
                   </FilterPopover>
 
-                  </div>
-
-                  <div className="hidden min-[1180px]:contents">
                   <FilterPopover
                     id="gender"
                     openId={openPopover}
@@ -1249,10 +1244,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     />
                   </FilterPopover>
 
-                  </div>
-
-                  <div className="hidden min-[1260px]:contents">
-                    <FilterPopover
+                  <FilterPopover
                       id="age"
                       openId={openPopover}
                       onOpenChange={setOpenPopover}
@@ -1269,10 +1261,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                         onToggle={(v) => commitField("ageGroup", v)}
                       />
                     </FilterPopover>
-                  </div>
-
-                  <div className="hidden min-[1360px]:contents">
-                    <FilterPopover
+                  <FilterPopover
                       id="delivery"
                       openId={openPopover}
                       onOpenChange={setOpenPopover}
@@ -1287,13 +1276,13 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                         }
                       />
                     </FilterPopover>
-                  </div>
 
-                  {/* Follows the filters directly — no stretch to the page
-                      edge, which only opened a gap mid-row. The rules sit
-                      inside this group so a wrap never leaves one dangling at
-                      the end of a row. */}
-                  <div className="flex shrink-0 items-center gap-1.5 min-[2000px]:gap-2.5">
+                  {/* Follows the filters directly rather than chasing the
+                      right edge, which only opened a gap mid-row; it takes its
+                      share of the spare width like every other button. The
+                      rules sit inside this group so a wrap never leaves one
+                      dangling at the end of a row. */}
+                  <div className="flex max-w-[600px] grow items-center gap-1.5 min-[2000px]:gap-2.5">
                   <div
                     className="h-[26px] w-px shrink-0 bg-gray-200 min-[2000px]:mx-0.5"
                     aria-hidden
@@ -1345,52 +1334,9 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                         />
                       </div>
 
-                      {/* Every filter whose button has not appeared yet is
-                          surfaced here instead; each section disappears from
-                          the panel at the width its own button arrives on the
-                          bar, so a filter is in exactly one of the two places
-                          at any width. */}
-                      <div className="mb-4 min-[1080px]:hidden">
-                        <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                          Occupation
-                        </h5>
-                        <ChipGrid
-                          items={getFacetItems("OCCUPATION")}
-                          selected={filters.occupation}
-                          onToggle={(slug) => toggleArrayField("occupation", slug)}
-                        />
-                      </div>
 
-                      <div className="mb-4 min-[1180px]:hidden">
-                        <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                          Gender
-                        </h5>
-                        <CheckboxRow
-                          items={GENDER_OPTIONS}
-                          selected={filters.gender}
-                          onToggle={(v) => commitField("gender", v)}
-                        />
-                      </div>
 
-                      <div className="mb-4 min-[1260px]:hidden">
-                        <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                          Age Group
-                        </h5>
-                        <CheckboxRow
-                          items={AGE_GROUP_OPTIONS}
-                          selected={filters.ageGroup}
-                          onToggle={(v) => commitField("ageGroup", v)}
-                        />
-                      </div>
 
-                      <div className="mb-4 min-[1360px]:hidden">
-                        <DeliveryWithinBody
-                          maxDeliveryDays={filters.maxDeliveryDays}
-                          onChange={(value) =>
-                            onChange({ ...filters, maxDeliveryDays: value })
-                          }
-                        />
-                      </div>
 
                       <div className="mb-4">
                         <h5 className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">

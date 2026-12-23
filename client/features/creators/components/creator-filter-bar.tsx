@@ -68,7 +68,7 @@ function CustomMatchFilterButton({ className }: { className?: string }) {
       className={cn(
         // Match FilterPopover trigger sizing (h/padding/radius/type) so the
         // row stays level; only color marks it as the CTA.
-        "box-border inline-flex h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-primary/40 bg-primary/6 px-3.5 text-[13.5px] font-semibold leading-none text-primary shadow-sm transition-colors hover:bg-primary/10",
+        "box-border inline-flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-primary/40 bg-primary/6 px-2.5 text-[12.5px] font-semibold leading-none text-primary shadow-sm transition-colors hover:bg-primary/10 min-[1800px]:gap-2 min-[1800px]:px-3.5 min-[1800px]:text-[13.5px]",
         className,
       )}
     >
@@ -215,7 +215,11 @@ const FilterPopover = memo(function FilterPopover({
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         className={cn(
-          "inline-flex h-[44px] items-center gap-2 whitespace-nowrap rounded-xl border bg-white px-3.5 text-[13.5px] font-semibold shadow-sm transition-colors",
+          // One line at every width is the brief, and the bar carries seven
+          // buttons now. Below `2xl` they run on a tighter scale — smaller
+          // type, less padding, a narrower icon gap — and pick the roomier
+          // sizing back up where the row can afford it.
+          "inline-flex h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border bg-white px-2.5 text-[12.5px] font-semibold shadow-sm transition-colors min-[1800px]:gap-2 min-[1800px]:px-3.5 min-[1800px]:text-[13.5px]",
           activeCount > 0
             ? "border-primary text-primary bg-primary/6"
             : "border-gray-200 text-foreground hover:bg-gray-50",
@@ -223,7 +227,10 @@ const FilterPopover = memo(function FilterPopover({
         )}
         onClick={() => onOpenChange(isOpen ? null : id)}
       >
-        {icon}
+        {/* Decoration, and 21px of it per button including the gap. The row
+            carries seven buttons plus the mode toggle, so the icons wait until
+            the width is there to spend on them. */}
+        <span className="hidden min-[1800px]:inline-flex">{icon}</span>
         {label}
         {activeCount > 0 && (
           <span className="flex min-w-[18px] items-center justify-center rounded-full bg-primary px-1.5 py-px text-[11px] font-extrabold text-white">
@@ -900,7 +907,13 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
               Do NOT use overflow-x-auto here — it clips FilterPopover panels
               (overflow-x non-visible forces overflow-y to compute to auto). */}
           <div className="flex min-w-0 flex-wrap items-start gap-2.5">
-            <div className="flex shrink-0 items-center">
+            {/* Smart search has not shipped, so this toggle chooses nothing
+                yet — and it is ~270px of a row that has to hold seven filter
+                buttons on one line. It waits for the width that fits both with
+                every button badged (measured: 1210px of buttons against a
+                1240px row at 1320px), on the buttons' own tighter scale until
+                the row is roomy enough for the full one. */}
+            <div className="hidden shrink-0 items-center min-[1320px]:flex">
             <div
               className="inline-flex gap-[3px] rounded-[13px] border border-gray-200 bg-gray-100/80 p-1"
               role="tablist"
@@ -913,7 +926,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                 aria-disabled="true"
                 disabled
                 title="Smart search coming soon"
-                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-bold text-muted-foreground/55 sm:gap-2 sm:px-4 sm:text-[13px]"
+                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-bold text-muted-foreground/55 min-[1800px]:gap-2 min-[1800px]:px-4 min-[1800px]:text-[13px]"
               >
                 Smart search
                 <span className="rounded-full bg-muted-foreground/25 px-1.5 py-px text-[9px] font-extrabold tracking-wide text-white">
@@ -924,7 +937,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                 type="button"
                 role="tab"
                 aria-selected={true}
-                className="inline-flex items-center gap-1.5 rounded-[10px] bg-white px-2.5 py-2 text-[12.5px] font-bold text-foreground shadow-sm sm:gap-2 sm:px-4 sm:text-[13px]"
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-white px-2.5 py-2 text-[12.5px] font-bold text-foreground shadow-sm min-[1800px]:gap-2 min-[1800px]:px-4 min-[1800px]:text-[13px]"
               >
                 <SlidersHorizontal className="size-[15px] text-primary" />
                 Manual filters
@@ -1138,7 +1151,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   ~110px wider than the row, which as `shrink-0` meant the CTA
                   on its right end was simply cut off. Wrapping also absorbs the
                   width an active-count badge adds to each button. */}
-              <div className="relative z-10 hidden min-w-0 flex-wrap items-center gap-2.5 lg:flex">
+              <div className="relative z-10 hidden min-w-0 flex-wrap items-center gap-1.5 lg:flex min-[1800px]:gap-2.5">
                   <FilterPopover
                     id="price"
                     openId={openPopover}
@@ -1254,9 +1267,9 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
 
                   {/* Inside the group that holds "More filters", so a wrap
                       never leaves the rule dangling at the end of a row. */}
-                  <div className="flex shrink-0 items-center gap-2.5">
+                  <div className="flex shrink-0 items-center gap-1.5 min-[1800px]:gap-2.5">
                   <div
-                    className="mx-0.5 h-[26px] w-px shrink-0 bg-gray-200"
+                    className="h-[26px] w-px shrink-0 bg-gray-200 min-[1800px]:mx-0.5"
                     aria-hidden
                   />
                   <FilterPopover
@@ -1408,7 +1421,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   </FilterPopover>
 
                   <div
-                    className="mx-0.5 h-[26px] w-px shrink-0 bg-gray-200"
+                    className="h-[26px] w-px shrink-0 bg-gray-200 min-[1800px]:mx-0.5"
                     aria-hidden
                   />
 

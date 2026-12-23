@@ -912,10 +912,14 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
               Do NOT use overflow-x-auto here — it clips FilterPopover panels
               (overflow-x non-visible forces overflow-y to compute to auto). */}
           <div className="flex min-w-0 flex-wrap items-start gap-2.5">
-            {/* Shown at every width, but at its labelled size only where the
-                row can spare the ~270px it costs. Below that it is two icons —
-                still a toggle, still says which mode is on, for about 85px. */}
-            <div className="flex shrink-0 items-center">
+            {/* Off on a phone, where the row is only wide enough for Filters
+                and the CTA and the toggle was taking a line of its own. A
+                tablet has the width, so it keeps it even though the filter
+                buttons it switches between are in the drawer there.
+                It carries its labels only from 1240px, where the row can spare
+                the ~270px that costs; below that it is two icons — still a
+                toggle, still says which mode is on, for about 85px. */}
+            <div className="hidden shrink-0 items-center md:flex">
             <div
               className="inline-flex gap-[3px] rounded-[13px] border border-gray-200 bg-gray-100/80 p-1"
               role="tablist"
@@ -957,12 +961,13 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
           </div>
 
             <>
-              {/* Below `lg` the filter pills collapse into this drawer. */}
-              <div className="flex items-center gap-2 lg:hidden">
-                <CustomMatchFilterButton />
+              {/* Below `lg` the filter pills collapse into this drawer, which
+                  leads the row: filtering is what a brand came to do, and the
+                  CTA is the fallback for when the filters find nobody. */}
+              <div className="flex grow items-center gap-2 lg:hidden">
                 <Drawer>
                   <DrawerTrigger asChild>
-                    <button className="inline-flex h-[44px] items-center gap-2 whitespace-nowrap rounded-xl border border-gray-200 bg-white px-3.5 text-[13.5px] font-semibold text-foreground shadow-sm transition-colors hover:bg-gray-50">
+                    <button className="flex h-[44px] max-w-[280px] grow items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-gray-200 bg-white px-3.5 text-[13.5px] font-semibold text-foreground shadow-sm transition-colors hover:bg-gray-50">
                       <SlidersHorizontal className="size-[15px]" />
                       Filters
                       {activeFilterCount > 0 && (
@@ -1151,6 +1156,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     </DrawerFooter>
                   </DrawerContent>
                 </Drawer>
+                <CustomMatchFilterButton />
               </div>
 
               {/* Wraps rather than runs off the page. The group is wider than

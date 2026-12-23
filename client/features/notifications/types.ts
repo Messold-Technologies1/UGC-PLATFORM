@@ -335,7 +335,6 @@ export interface BroadcastRun {
 export interface SendBroadcastInput {
   audience: BroadcastAudienceKey;
   channels: NotificationChannel[];
-  emailTemplateId?: string | null;
   note?: string | null;
 }
 

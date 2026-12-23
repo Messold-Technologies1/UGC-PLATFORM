@@ -85,7 +85,6 @@ export class NotificationBroadcastService {
   async send(input: {
     audience: BroadcastAudience;
     channels: NotificationChannel[];
-    emailTemplateId?: string | null;
     note?: string | null;
     createdByUserId?: string | null;
   }) {
@@ -115,11 +114,12 @@ export class NotificationBroadcastService {
       data: {
         audience: input.audience,
         channels: input.channels,
-        emailTemplateId: input.emailTemplateId ?? null,
-        // The WhatsApp template, its parameters and buttons are the event's,
-        // never the run's: the audience dropdown already picks the event, and
-        // keeping one source of truth is what stops a typed template name from
-        // disagreeing with the event's parameter toggles (#132000 at send).
+        // Both the email and WhatsApp templates (and the WhatsApp parameters
+        // and buttons) are the event's, never the run's: the audience dropdown
+        // already picks the event, so keeping one source of truth is what stops
+        // a run override from disagreeing with the event's own template — a
+        // mismatched WhatsApp template is rejected outright (#132000 at send).
+        emailTemplateId: null,
         whatsappTemplateName: null,
         note: input.note ?? null,
         createdByUserId: input.createdByUserId ?? null,
@@ -152,9 +152,10 @@ export class NotificationBroadcastService {
             occurredAt: occurredAt.toISOString(),
             offsetMinutes: 0,
             channels: input.channels,
-            templateOverrideId: input.emailTemplateId ?? null,
-            // No per-run WhatsApp override: the step service falls back to the
-            // event's own template name and parameter toggles.
+            // No per-run overrides on either channel: the step service falls
+            // back to the event's own email template and its WhatsApp template
+            // name and parameter toggles.
+            templateOverrideId: null,
             whatsappTemplateOverride: null,
           };
           // The bulk lane, never the transactional one: a broadcast to every

@@ -433,14 +433,6 @@ export class SendBroadcastDto {
   @IsEnum(NotificationChannel, { each: true })
   channels!: NotificationChannel[];
 
-  @ApiPropertyOptional({
-    description:
-      'Email template for this run. Null falls back to whatever the event points at.',
-  })
-  @IsOptional()
-  @IsUUID()
-  emailTemplateId?: string | null;
-
   @ApiPropertyOptional({ description: 'Shown in the broadcast history.' })
   @IsOptional()
   @IsString()

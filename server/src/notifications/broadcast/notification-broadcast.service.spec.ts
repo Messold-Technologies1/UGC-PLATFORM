@@ -57,7 +57,6 @@ const input = {
     NotificationChannel.WHATSAPP,
     NotificationChannel.PUSH,
   ],
-  emailTemplateId: 'tpl-1',
 };
 
 describe('NotificationBroadcastService.send', () => {
@@ -101,21 +100,21 @@ describe('NotificationBroadcastService.send', () => {
     }
   });
 
-  it('carries the run’s email template but leaves WhatsApp to the event', async () => {
+  it('carries no per-run template overrides — both channels are the event’s', async () => {
     const { service, queues } = build();
 
     await service.send(input);
 
     const [job] = queues.enqueueStep.mock.calls[0] as [
       {
-        templateOverrideId: string;
+        templateOverrideId: string | null;
         whatsappTemplateOverride: string | null;
       },
     ];
-    // Email can be overridden per run; WhatsApp cannot — the step service
-    // falls back to the event's template name and parameter toggles, so the
-    // audience/event is the single source of truth for the WhatsApp side.
-    expect(job.templateOverrideId).toBe('tpl-1');
+    // Neither channel is overridden per run: the step service falls back to the
+    // event's own email template and its WhatsApp template name and parameter
+    // toggles, so the audience/event is the single source of truth for both.
+    expect(job.templateOverrideId).toBeNull();
     expect(job.whatsappTemplateOverride).toBeNull();
   });
 

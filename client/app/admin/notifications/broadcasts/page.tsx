@@ -20,7 +20,6 @@ import {
   useBroadcastAudiencesQuery,
   useBroadcastsQuery,
   useSendBroadcastMutation,
-  useTemplatesQuery,
 } from "@/features/notifications/hooks/use-notifications";
 import type {
   BroadcastAudienceKey,
@@ -44,12 +43,10 @@ function statusVariant(status: BroadcastRun["status"]) {
 
 export default function BroadcastsPage() {
   const { data: audiences, isLoading } = useBroadcastAudiencesQuery();
-  const { data: templates = [] } = useTemplatesQuery();
   const { data: runs = [] } = useBroadcastsQuery();
   const send = useSendBroadcastMutation();
 
   const [audience, setAudience] = useState<BroadcastAudienceKey | "">("");
-  const [templateId, setTemplateId] = useState("");
   const [note, setNote] = useState("");
   const [channels, setChannels] = useState<NotificationChannel[]>(["EMAIL"]);
   const [confirming, setConfirming] = useState(false);
@@ -80,7 +77,6 @@ export default function BroadcastsPage() {
       {
         audience: selected.audience,
         channels,
-        emailTemplateId: templateId || null,
         note: note.trim() || null,
       },
       {
@@ -141,7 +137,9 @@ export default function BroadcastsPage() {
           {selected && (
             <p className="text-muted-foreground text-xs">
               {selected.description} Sends through{" "}
-              <span className="font-mono">{selected.eventKey}</span>.
+              <span className="font-mono">{selected.eventKey}</span>. The email
+              and WhatsApp templates, their parameters and buttons all come from
+              that event — set them on its page in Notifications → Events.
             </p>
           )}
           {selected && !selected.isActive && (
@@ -153,26 +151,6 @@ export default function BroadcastsPage() {
               </span>
             </p>
           )}
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium">Email template</label>
-          <Select value={templateId} onValueChange={setTemplateId}>
-            <SelectTrigger>
-              <SelectValue placeholder="Use the event's own template" />
-            </SelectTrigger>
-            <SelectContent>
-              {templates.map((t) => (
-                <SelectItem key={t.id} value={t.id}>
-                  {t.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-muted-foreground text-xs">
-            The WhatsApp template, its parameters and buttons come from the
-            event above — set them on its page in Notifications → Events.
-          </p>
         </div>
 
         <div className="space-y-2">

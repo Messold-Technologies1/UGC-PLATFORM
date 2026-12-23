@@ -946,11 +946,10 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
           </div>
 
             <>
-              {/* Below `lg` the filter pills collapse into this drawer. It used
-                  to share a flex-1 wrapper with the keyword field; on its own it
-                  needs no width of its own, so the row simply wraps it under the
-                  mode tabs when they fill the line. */}
-              <div className="flex items-center gap-2 lg:hidden">
+              {/* Below `lg` the filter pills collapse into this drawer. The
+                  two controls span the row, as the buttons do above `lg`,
+                  rather than clustering on the left of an empty line. */}
+              <div className="flex flex-1 items-center justify-between gap-2 lg:hidden">
                 <CustomMatchFilterButton />
                 <Drawer>
                   <DrawerTrigger asChild>
@@ -1151,7 +1150,7 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                   ~110px wider than the row, which as `shrink-0` meant the CTA
                   on its right end was simply cut off. Wrapping also absorbs the
                   width an active-count badge adds to each button. */}
-              <div className="relative z-10 hidden min-w-0 flex-wrap items-center gap-1.5 lg:flex min-[1800px]:gap-2.5">
+              <div className="relative z-10 hidden min-w-0 flex-1 flex-wrap items-center gap-1.5 lg:flex min-[1800px]:gap-2.5">
                   <FilterPopover
                     id="price"
                     openId={openPopover}
@@ -1265,9 +1264,13 @@ export const CreatorFilterBar = memo(function CreatorFilterBar({
                     </FilterPopover>
                   </div>
 
-                  {/* Inside the group that holds "More filters", so a wrap
-                      never leaves the rule dangling at the end of a row. */}
-                  <div className="flex shrink-0 items-center gap-1.5 min-[1800px]:gap-2.5">
+                  {/* Pushed to the right edge, so the row ends where the page
+                      does instead of trailing off mid-line with the width
+                      unused: the filters a brand picks from read left to
+                      right, then "More filters" and the CTA close it. The
+                      rules sit inside this group so a wrap never leaves one
+                      dangling at the end of a row. */}
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5 min-[1800px]:gap-2.5">
                   <div
                     className="h-[26px] w-px shrink-0 bg-gray-200 min-[1800px]:mx-0.5"
                     aria-hidden

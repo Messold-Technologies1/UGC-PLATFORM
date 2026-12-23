@@ -48,6 +48,7 @@ import {
   AGE_GROUP_OPTIONS,
   CREATOR_PRICE_MAX,
   CREATOR_PRICE_MIN,
+  CREATOR_PRICE_STEP,
   GENDER_OPTIONS,
   DELIVERY_WITHIN_OPTIONS,
   FOLLOWER_RANGE_OPTIONS,
@@ -86,7 +87,6 @@ function CustomMatchFilterButton({ className }: { className?: string }) {
   );
 }
 
-const PRICE_STEP = 250;
 
 const MORE_FACET_SECTIONS: {
   dimension: string;
@@ -411,7 +411,7 @@ const PriceRangeBody = memo(function PriceRangeBody({
         <span>₹{draft[0].toLocaleString("en-IN")}</span>
         <span>
           {draft[1] >= CREATOR_PRICE_MAX
-            ? "₹10,000+"
+            ? `₹${CREATOR_PRICE_MAX.toLocaleString("en-IN")}+`
             : `₹${draft[1].toLocaleString("en-IN")}`}
         </span>
       </div>
@@ -419,7 +419,7 @@ const PriceRangeBody = memo(function PriceRangeBody({
         <Slider
           min={CREATOR_PRICE_MIN}
           max={CREATOR_PRICE_MAX}
-          step={PRICE_STEP}
+          step={CREATOR_PRICE_STEP}
           value={draft}
           onValueChange={(v) =>
             setDraft([v[0] ?? CREATOR_PRICE_MIN, v[1] ?? CREATOR_PRICE_MAX])
@@ -655,7 +655,9 @@ function buildActiveChips(filters: Filters): ActiveChip[] {
     const min = filters.minPrice ? Number(filters.minPrice) : CREATOR_PRICE_MIN;
     const max = filters.maxPrice ? Number(filters.maxPrice) : CREATOR_PRICE_MAX;
     const maxLabel =
-      max >= CREATOR_PRICE_MAX ? "₹10k+" : `₹${(max / 1000).toFixed(0)}k`;
+      max >= CREATOR_PRICE_MAX
+        ? `₹${(CREATOR_PRICE_MAX / 1000).toFixed(0)}k+`
+        : `₹${(max / 1000).toFixed(0)}k`;
     chips.push({
       id: "price",
       label: `₹${(min / 1000).toFixed(0)}k – ${maxLabel}`,

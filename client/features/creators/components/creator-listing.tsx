@@ -142,7 +142,9 @@ function formatPriceRangeForCopy(filters: Filters): string | null {
   const min = filters.minPrice ? Number(filters.minPrice) : CREATOR_PRICE_MIN;
   const max = filters.maxPrice ? Number(filters.maxPrice) : CREATOR_PRICE_MAX;
   const maxLabel =
-    max >= CREATOR_PRICE_MAX ? "₹10,000+" : `₹${max.toLocaleString("en-IN")}`;
+    max >= CREATOR_PRICE_MAX
+      ? `₹${CREATOR_PRICE_MAX.toLocaleString("en-IN")}+`
+      : `₹${max.toLocaleString("en-IN")}`;
   return `₹${min.toLocaleString("en-IN")} - ${maxLabel}`;
 }
 

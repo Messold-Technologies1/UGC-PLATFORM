@@ -7,14 +7,25 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNotificationEventsQuery } from "@/features/notifications/hooks/use-notifications";
-import { formatOffset } from "@/features/notifications/types";
+import {
+  EVENT_CATEGORY_LABELS,
+  formatOffset,
+} from "@/features/notifications/types";
 import { NotificationsBackLink } from "@/features/notifications/components/back-link";
+import {
+  EventAreaFilter,
+  filterByArea,
+  type EventArea,
+} from "@/features/notifications/components/event-area-filter";
 
 export default function NotificationEventsPage() {
   const { data: events, isLoading } = useNotificationEventsQuery();
   const [search, setSearch] = useState("");
+  const [area, setArea] = useState<EventArea>("ALL");
 
-  const filtered = useMemo(() => {
+  // Search first, then area, so each area button's count says what picking it
+  // would actually leave on screen.
+  const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return events ?? [];
     return (events ?? []).filter(
@@ -22,6 +33,11 @@ export default function NotificationEventsPage() {
         e.key.toLowerCase().includes(q) || e.label.toLowerCase().includes(q),
     );
   }, [events, search]);
+
+  const filtered = useMemo(
+    () => filterByArea(searched, area),
+    [searched, area],
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
@@ -45,6 +61,13 @@ export default function NotificationEventsPage() {
           />
         </div>
       </header>
+
+      <EventAreaFilter
+        events={events}
+        matches={searched}
+        value={area}
+        onChange={setArea}
+      />
 
       {isLoading ? (
         <div className="space-y-2">
@@ -100,7 +123,9 @@ export default function NotificationEventsPage() {
           ))}
           {filtered.length === 0 && (
             <li className="text-muted-foreground p-6 text-center text-sm">
-              No events match “{search}”.
+              No {area === "ALL" ? "" : `${EVENT_CATEGORY_LABELS[area]} `}events
+              match
+              {search.trim() ? ` “${search.trim()}”` : " this filter"}.
             </li>
           )}
         </ul>

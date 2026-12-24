@@ -8,15 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useNotificationEventsQuery } from "../hooks/use-notifications";
+import { EVENT_CATEGORY_LABELS, formatOffset } from "../types";
+import type { NotificationEventSummary } from "../types";
 import {
-  EVENT_CATEGORY_LABELS,
-  NOTIFICATION_EVENT_CATEGORIES,
-  formatOffset,
-} from "../types";
-import type {
-  NotificationEventCategory,
-  NotificationEventSummary,
-} from "../types";
+  EventAreaFilter,
+  filterByArea,
+  type EventArea,
+} from "./event-area-filter";
 
 /** Channels an event can actually reach, derived from what it has configured. */
 function channelsFor(event: NotificationEventSummary): string[] {
@@ -29,9 +27,6 @@ function channelsFor(event: NotificationEventSummary): string[] {
   }
   return channels;
 }
-
-/** "All", then one entry per area that actually has events in it. */
-type CategoryFilter = NotificationEventCategory | "ALL";
 
 type EventLogPickerProps = {
   onSelect: (eventKey: string) => void;
@@ -52,7 +47,7 @@ type EventLogPickerProps = {
 export function EventLogPicker({ onSelect, onViewAll }: EventLogPickerProps) {
   const { data: events, isLoading } = useNotificationEventsQuery();
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<CategoryFilter>("ALL");
+  const [area, setArea] = useState<EventArea>("ALL");
 
   /**
    * Search first, then area — so the counts on the area buttons describe what
@@ -71,30 +66,9 @@ export function EventLogPicker({ onSelect, onViewAll }: EventLogPickerProps) {
     );
   }, [events, search]);
 
-  /**
-   * Areas are offered on the strength of the whole catalog, not of the current
-   * search: a button that vanishes as you type is a moving target, and
-   * "Other" exists only if something has fallen outside the five real areas.
-   */
-  const areas = useMemo(() => {
-    const present = new Set((events ?? []).map((event) => event.category));
-    return NOTIFICATION_EVENT_CATEGORIES.filter((c) => present.has(c));
-  }, [events]);
-
-  const counts = useMemo(() => {
-    const by = new Map<NotificationEventCategory, number>();
-    for (const event of searched) {
-      by.set(event.category, (by.get(event.category) ?? 0) + 1);
-    }
-    return by;
-  }, [searched]);
-
   const filtered = useMemo(
-    () =>
-      category === "ALL"
-        ? searched
-        : searched.filter((event) => event.category === category),
-    [searched, category],
+    () => filterByArea(searched, area),
+    [searched, area],
   );
 
   return (
@@ -115,40 +89,12 @@ export function EventLogPicker({ onSelect, onViewAll }: EventLogPickerProps) {
         </Button>
       </div>
 
-      {areas.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(["ALL", ...areas] as CategoryFilter[]).map((option) => {
-            const active = category === option;
-            const count =
-              option === "ALL" ? searched.length : (counts.get(option) ?? 0);
-            return (
-              <Button
-                key={option}
-                type="button"
-                size="sm"
-                variant={active ? "secondary" : "ghost"}
-                aria-pressed={active}
-                className={cn(
-                  "rounded-full",
-                  active && "ring-border ring-1",
-                  !active && count === 0 && "text-muted-foreground/60",
-                )}
-                onClick={() => setCategory(option)}
-              >
-                {option === "ALL" ? "All" : EVENT_CATEGORY_LABELS[option]}
-                <span
-                  className={cn(
-                    "ml-1.5 tabular-nums",
-                    active ? "text-foreground/60" : "text-muted-foreground",
-                  )}
-                >
-                  {count}
-                </span>
-              </Button>
-            );
-          })}
-        </div>
-      )}
+      <EventAreaFilter
+        events={events}
+        matches={searched}
+        value={area}
+        onChange={setArea}
+      />
 
       {isLoading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -158,7 +104,7 @@ export function EventLogPicker({ onSelect, onViewAll }: EventLogPickerProps) {
         </div>
       ) : filtered.length === 0 ? (
         <p className="text-muted-foreground rounded-lg border p-8 text-center text-sm">
-          No {category === "ALL" ? "" : `${EVENT_CATEGORY_LABELS[category]} `}
+          No {area === "ALL" ? "" : `${EVENT_CATEGORY_LABELS[area]} `}
           event matches
           {search.trim() ? ` “${search.trim()}”` : " this filter"}.
         </p>

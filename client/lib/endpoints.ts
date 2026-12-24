@@ -87,6 +87,7 @@ export const ENDPOINTS = {
     FIELD_OPTIONS: "/api/briefs/field-options",
     PRODUCT_IMAGE_PRESIGN: "/api/briefs/uploads/presign-product-image",
     GENERATE_SCRIPT: "/api/briefs/generate-script",
+    GENERATE_SCRIPT_STREAM: "/api/briefs/generate-script/stream",
     DETAIL: (id: string) => `/api/briefs/${encodeURIComponent(id)}`,
     ATTACH_TO_ORDER: (id: string) =>
       `/api/briefs/${encodeURIComponent(id)}/attach-to-order`,

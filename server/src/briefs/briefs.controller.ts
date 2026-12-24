@@ -4,12 +4,14 @@ import {
   Delete,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -21,7 +23,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { RequiredWorkspace } from '../auth/decorators/required-workspace.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { WorkspacePermissionGuard } from '../auth/guards/workspace-permission.guard';
@@ -100,6 +102,63 @@ export class BriefsController {
   ): Promise<GeneratedBriefScriptsResponseDto> {
     const scripts = await this.briefScriptGenerator.generateScripts(dto);
     return { scripts };
+  }
+
+  @Post('generate-script/stream')
+  @RequiredWorkspace('BRAND')
+  @UseGuards(JwtAuthGuard, WorkspacePermissionGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Generate three scripts with AI, streamed as they are written',
+    description:
+      'Server-sent events. `delta` frames carry new text for a script by index; a final `done` frame carries the parsed, sanitised scripts, which are what the client should keep. A failure before the stream opens is an ordinary 400/503; after that it can only be reported as an `error` frame, since the status line has already gone.',
+  })
+  async generateScriptStream(
+    @Body() dto: GenerateBriefScriptDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    // Produces the generator, and throws for an unusable brief or missing
+    // AI config, while a normal error response is still possible.
+    const events = this.briefScriptGenerator.streamScripts(dto);
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    // no-transform keeps a compressing proxy from buffering the stream, and
+    // X-Accel-Buffering is nginx's own switch for the same thing — without
+    // them the whole point of streaming is lost to a buffer upstream.
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const send = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      for await (const event of events) {
+        if (res.writableEnded) break;
+        send(event.type, event);
+      }
+    } catch (err) {
+      // The status line is long gone, so the only way to report this is in
+      // the stream. Shape matches the JSON endpoint's body so the client can
+      // read either the same way.
+      const response =
+        err instanceof HttpException ? err.getResponse() : undefined;
+      send(
+        'error',
+        typeof response === 'object' && response !== null
+          ? response
+          : {
+              statusCode: 503,
+              error: 'Service Unavailable',
+              message: 'Could not generate scripts right now.',
+              reason: 'unknown',
+            },
+      );
+    } finally {
+      res.end();
+    }
   }
 
   @Post('uploads/presign-product-image')

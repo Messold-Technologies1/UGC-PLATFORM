@@ -9,6 +9,7 @@ import type {
   OpenRouterClient,
 } from '../ai/openrouter.client';
 import { BriefScriptGeneratorService } from './brief-script-generator.service';
+import type { ScriptStreamEvent } from './brief-script-generator.service';
 import type { GenerateBriefScriptDto } from './dto/generate-brief-script.dto';
 
 /** The minimum a brief needs before the service will write anything. */
@@ -27,9 +28,25 @@ function build(reply: string | Error, config: Record<string, string> = {}) {
       ? Promise.reject(reply)
       : Promise.resolve(reply);
   });
+  // Streams the same reply in small pieces, so a test sees the chunking the
+  // real model produces rather than one tidy delivery.
+  const chatStream = jest.fn((params: ChatCompletionParams) => {
+    calls.push(params);
+
+    return (async function* () {
+      if (reply instanceof Error) throw reply;
+      for (let at = 0; at < reply.length; at += 7) {
+        // Yield to the event loop between chunks, as a real socket would, so
+        // the service sees deltas arriving separately rather than all at once.
+        await Promise.resolve();
+        yield reply.slice(at, at + 7);
+      }
+    })();
+  });
   const openRouter = {
     isConfigured: () => true,
     chatComplete,
+    chatStream,
   } as unknown as OpenRouterClient;
   const configService = {
     get: (key: string, fallback?: string) => config[key] ?? fallback,
@@ -38,6 +55,7 @@ function build(reply: string | Error, config: Record<string, string> = {}) {
   return {
     service: new BriefScriptGeneratorService(openRouter, configService),
     chatComplete,
+    chatStream,
     calls,
   };
 }
@@ -493,15 +511,118 @@ describe('BriefScriptGeneratorService', () => {
     });
   });
 
-  it('uses the cheap default model, and the override when one is set', async () => {
+  it('uses the default model, and the override when one is set', async () => {
+    // flash-lite produced filler and kept wrapping its reply in shapes the
+    // parser had to be taught, so the default is a tier up — still nowhere
+    // near frontier pricing.
     const plain = build(threeScripts);
     await plain.service.generateScripts(BRIEF);
-    expect(plain.calls[0].model).toBe('google/gemini-2.5-flash-lite');
+    expect(plain.calls[0].model).toBe('google/gemini-2.5-flash');
 
     const overridden = build(threeScripts, {
       OPENROUTER_SCRIPT_MODEL: 'openai/gpt-4o-mini',
     });
     await overridden.service.generateScripts(BRIEF);
     expect(overridden.calls[0].model).toBe('openai/gpt-4o-mini');
+  });
+
+  describe('streaming', () => {
+    const separated = [
+      'HOOK: One\nBODY: First body.\nCTA: Buy',
+      '---',
+      'HOOK: Two\nBODY: Second body.\nCTA: Buy',
+      '---',
+      'HOOK: Three\nBODY: Third body.\nCTA: Buy',
+      '',
+    ].join('\n');
+
+    const drain = async (service: BriefScriptGeneratorService) => {
+      const events: ScriptStreamEvent[] = [];
+      for await (const event of service.streamScripts(BRIEF)) {
+        events.push(event);
+      }
+      return events;
+    };
+
+    it('ends with the parsed scripts, whatever the deltas carried', async () => {
+      // The client keeps these: the deltas are the model's raw text, these
+      // are sanitised and length-capped, so a streamed pick saves exactly
+      // what the non-streaming endpoint would have given.
+      const { service } = build(separated);
+      const events = await drain(service);
+      const last = events.at(-1);
+
+      expect(last).toEqual({
+        type: 'done',
+        scripts: [
+          'HOOK: One\nBODY: First body.\nCTA: Buy',
+          'HOOK: Two\nBODY: Second body.\nCTA: Buy',
+          'HOOK: Three\nBODY: Third body.\nCTA: Buy',
+        ],
+      });
+    });
+
+    it('routes deltas to the script they belong to', async () => {
+      const { service } = build(separated);
+      const events = await drain(service);
+      const deltas = events.filter((e) => e.type === 'delta');
+
+      expect(new Set(deltas.map((d) => d.index))).toEqual(new Set([0, 1, 2]));
+    });
+
+    it('reassembles to the same text the client will be given', async () => {
+      // Deltas are a tail-append protocol; if they did not concatenate back
+      // to the script, the card would show something nobody wrote.
+      const { service } = build(separated);
+      const events = await drain(service);
+
+      const joined: string[] = [];
+      for (const event of events) {
+        if (event.type !== 'delta') continue;
+        joined[event.index] = (joined[event.index] ?? '') + event.delta;
+      }
+
+      expect(joined[0].trim()).toBe('HOOK: One\nBODY: First body.\nCTA: Buy');
+      expect(joined[2].trim()).toBe('HOOK: Three\nBODY: Third body.\nCTA: Buy');
+    });
+
+    it('never shows a half-arrived separator as script text', async () => {
+      // The separator crosses delta boundaries at this chunk size; a reader
+      // that did not hold back the unfinished line would emit a stray '--'
+      // and then have to retract it.
+      const { service } = build(separated);
+      const events = await drain(service);
+
+      for (const event of events) {
+        if (event.type === 'delta') expect(event.delta).not.toMatch(/-{2,}/);
+      }
+    });
+
+    it('refuses before opening a stream when there is nothing to write about', () => {
+      // Must throw from streamScripts itself, not from the generator: the
+      // controller needs a real status code before it commits to SSE.
+      const { service, chatStream } = build(separated);
+
+      expect(() => service.streamScripts({ brandName: 'GlowUp' })).toThrow(
+        BadRequestException,
+      );
+      expect(chatStream).not.toHaveBeenCalled();
+    });
+
+    it('reports an upstream failure with its reason', async () => {
+      const { service } = build(new OpenRouterError('resp 402', 'http_402'));
+      try {
+        await drain(service);
+        throw new Error('expected a failure');
+      } catch (err) {
+        expect(
+          (
+            (err as ServiceUnavailableException).getResponse() as {
+              reason?: string;
+            }
+          ).reason,
+        ).toBe('http_402');
+      }
+    });
   });
 });

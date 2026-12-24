@@ -105,6 +105,185 @@ export class OpenRouterClient {
   }
 
   /**
+   * The same call, streamed: yields assistant text as it is written.
+   *
+   * Same parameters, same errors, same `gen_ai.chat` span — the span is
+   * started inactive and ended in a `finally`, because a generator outlives
+   * the callback form used by {@link chatComplete}.
+   *
+   * Token usage is not recorded: OpenRouter reports it in a final frame that
+   * only arrives when asked for, and a count is not worth a second code path
+   * through the stream reader.
+   */
+  async *chatStream(params: ChatCompletionParams): AsyncGenerator<string> {
+    const apiKey = this.apiKey();
+    if (!apiKey) {
+      throw new OpenRouterError(
+        'OpenRouter is not configured',
+        'not_configured',
+      );
+    }
+
+    const recordContent = process.env.SENTRY_AI_RECORD_CONTENT === 'true';
+    const span = Sentry.startInactiveSpan({
+      op: 'gen_ai.chat',
+      name: `chat ${params.model} (stream)`,
+      attributes: {
+        'gen_ai.operation.name': 'chat',
+        'gen_ai.provider.name': 'openrouter',
+        'gen_ai.request.model': params.model,
+        'gen_ai.request.temperature': params.temperature ?? 0.8,
+        'gen_ai.request.max_tokens': params.maxTokens ?? 400,
+        'gen_ai.request.stream': true,
+        ...(recordContent
+          ? { 'gen_ai.system_instructions': params.system }
+          : {}),
+      },
+    });
+
+    const url = `${this.baseUrl()}/chat/completions`;
+    const timeoutMs = params.timeoutMs ?? this.timeoutMs();
+    const startedAt = Date.now();
+    this.logger.log(
+      `openrouter stream: request start model=${params.model} (timeout=${timeoutMs}ms)`,
+    );
+
+    try {
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+            ...this.rankingHeaders(),
+          },
+          body: JSON.stringify({
+            model: params.model,
+            messages: [
+              { role: 'system', content: params.system },
+              { role: 'user', content: params.user },
+            ],
+            temperature: params.temperature ?? 0.8,
+            max_tokens: params.maxTokens ?? 400,
+            stream: true,
+          }),
+          // Caps the WHOLE stream, not the wait for its first byte. Generous
+          // values matter more here than on a buffered call: a long
+          // generation that is arriving fine would otherwise be cut off
+          // partway with everything already shown to the user.
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (err) {
+        const kind =
+          (err as Error)?.name === 'TimeoutError' ? 'timeout' : 'network';
+        const reason =
+          kind === 'timeout'
+            ? `timed out after ${timeoutMs}ms`
+            : (err as Error)?.message;
+        this.logger.warn(`openrouter stream: request failed — ${reason}`);
+        span.setAttribute('error.type', kind);
+        throw new OpenRouterError(`OpenRouter request failed: ${reason}`, kind);
+      }
+
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        const credentialProblem = res.status === 401 || res.status === 403;
+        const detail = `openrouter stream: response ${res.status} — ${body.slice(0, 300)}`;
+        if (credentialProblem) {
+          this.logger.error(
+            `${detail} — OPENROUTER_API_KEY was rejected; retrying will not help until it is replaced.`,
+          );
+        } else {
+          this.logger.warn(detail);
+        }
+        span.setAttribute('error.type', `http_${res.status}`);
+        throw new OpenRouterError(
+          `OpenRouter responded ${res.status}`,
+          `http_${res.status}`,
+        );
+      }
+
+      if (!res.body) {
+        span.setAttribute('error.type', 'empty_completion');
+        throw new OpenRouterError(
+          'OpenRouter returned no stream to read',
+          'empty_completion',
+        );
+      }
+
+      let produced = 0;
+      for await (const delta of this.readSseDeltas(res.body)) {
+        produced += delta.length;
+        yield delta;
+      }
+
+      const elapsed = Date.now() - startedAt;
+      this.logger.log(
+        `openrouter stream: finished in ${elapsed}ms (${produced} chars)`,
+      );
+      if (produced === 0) {
+        span.setAttribute('error.type', 'empty_completion');
+        throw new OpenRouterError(
+          'OpenRouter returned an empty completion',
+          'empty_completion',
+        );
+      }
+    } finally {
+      span.end();
+    }
+  }
+
+  /**
+   * Content deltas out of an OpenRouter SSE body.
+   *
+   * Frames are `data:` lines, and a chunk off the socket can split one in
+   * half, so lines are only read once their newline has arrived. Comment
+   * frames (`: OPENROUTER PROCESSING`) are keepalives and are skipped; a
+   * frame that will not parse is a partial write, not an error.
+   */
+  private async *readSseDeltas(
+    body: ReadableStream<Uint8Array>,
+  ): AsyncGenerator<string> {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let newline: number;
+        while ((newline = buffer.indexOf('\n')) !== -1) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (!line || line.startsWith(':')) continue;
+          if (!line.startsWith('data:')) continue;
+
+          const data = line.slice('data:'.length).trim();
+          if (data === '[DONE]') return;
+
+          let frame: {
+            choices?: Array<{ delta?: { content?: string | null } }>;
+          };
+          try {
+            frame = JSON.parse(data) as typeof frame;
+          } catch {
+            continue;
+          }
+          const delta = frame.choices?.[0]?.delta?.content;
+          if (typeof delta === 'string' && delta.length > 0) yield delta;
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+  }
+
+  /**
    * Run a single system+user chat completion and return the assistant text.
    * Throws {@link OpenRouterError} on missing config, timeout, non-2xx, or an
    * empty completion.

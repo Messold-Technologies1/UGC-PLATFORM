@@ -19,6 +19,7 @@ import {
   getEventDefinition,
 } from '../catalog/event-catalog';
 import type { NotificationVarSpec } from '../catalog/define-events';
+import { eventCategory } from '../catalog/event-categories';
 import { categoryVars } from '../catalog/template-categories';
 import { notificationLogRowSelect } from '../log/notification-log-feed';
 import {
@@ -104,6 +105,9 @@ export class NotificationsAdminService {
       ...row,
       whatsappTemplateName:
         row.whatsappTemplateName ?? defaultWhatsAppTemplateName(row.key),
+      // Which part of the product the event belongs to, so the admin screens
+      // can group ~50 flat keys into the handful of areas people think in.
+      category: eventCategory(row.key),
       scheduleCount: row.schedule.length,
     }));
   }
@@ -147,6 +151,7 @@ export class NotificationsAdminService {
       ...row,
       whatsappTemplateName:
         row.whatsappTemplateName ?? defaultWhatsAppTemplateName(row.key),
+      category: eventCategory(row.key),
       // Normalise the JSON to a clean, typed array for the admin UI.
       whatsappButtons: parseWhatsAppButtons(row.whatsappButtons),
       // Events with no moment to emit from can be enrolled instead; the UI

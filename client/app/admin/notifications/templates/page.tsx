@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { FileText, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -7,10 +8,30 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTemplatesQuery } from "@/features/notifications/hooks/use-notifications";
 import { NotificationsBackLink } from "@/features/notifications/components/back-link";
+import {
+  AreaFilter,
+  filterByArea,
+  type Area,
+} from "@/features/notifications/components/area-filter";
+import { EVENT_CATEGORY_LABELS } from "@/features/notifications/types";
+import type { NotificationTemplateSummary } from "@/features/notifications/types";
+
+/**
+ * Templates carry their area as `area`, not `category`: `category` is the
+ * admin's pick on a standalone template and is null on all the bundled ones,
+ * so it would leave most of this list unsorted.
+ */
+const areaOfTemplate = (template: NotificationTemplateSummary) => template.area;
 
 export default function NotificationTemplatesPage() {
   const { data: templates, isLoading, isError } = useTemplatesQuery();
   const isEmpty = !isLoading && !isError && templates?.length === 0;
+  const [area, setArea] = useState<Area>("ALL");
+
+  const filtered = useMemo(
+    () => filterByArea(templates ?? [], area, areaOfTemplate),
+    [templates, area],
+  );
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
@@ -62,37 +83,57 @@ export default function NotificationTemplatesPage() {
           </Button>
         </div>
       ) : (
-        <ul className="divide-y rounded-lg border">
-          {templates?.map((template) => (
-            <li key={template.id}>
-              <Link
-                href={`/admin/notifications/templates/${template.id}`}
-                className="hover:bg-muted/50 flex items-center justify-between gap-4 p-4"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <FileText className="text-muted-foreground h-4 w-4 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-sm">{template.name}</p>
-                    {template.description && (
-                      <p className="text-muted-foreground truncate text-xs">
-                        {template.description}
+        <>
+          <AreaFilter
+            all={templates}
+            matches={templates ?? []}
+            areaOf={areaOfTemplate}
+            value={area}
+            onChange={setArea}
+          />
+
+          <ul className="divide-y rounded-lg border">
+            {filtered.map((template) => (
+              <li key={template.id}>
+                <Link
+                  href={`/admin/notifications/templates/${template.id}`}
+                  className="hover:bg-muted/50 flex items-center justify-between gap-4 p-4"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <FileText className="text-muted-foreground h-4 w-4 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-sm">
+                        {template.name}
                       </p>
+                      {template.description && (
+                        <p className="text-muted-foreground truncate text-xs">
+                          {template.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge variant="secondary">v{template.version}</Badge>
+                    {template._count.versions > 0 && (
+                      <span className="text-muted-foreground text-xs">
+                        {template._count.versions} earlier
+                      </span>
+                    )}
+                    {!template.isActive && (
+                      <Badge variant="outline">Inactive</Badge>
                     )}
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Badge variant="secondary">v{template.version}</Badge>
-                  {template._count.versions > 0 && (
-                    <span className="text-muted-foreground text-xs">
-                      {template._count.versions} earlier
-                    </span>
-                  )}
-                  {!template.isActive && <Badge variant="outline">Inactive</Badge>}
-                </div>
-              </Link>
-            </li>
-          ))}
-        </ul>
+                </Link>
+              </li>
+            ))}
+            {filtered.length === 0 && (
+              <li className="text-muted-foreground p-6 text-center text-sm">
+                No {area === "ALL" ? "" : `${EVENT_CATEGORY_LABELS[area]} `}
+                templates.
+              </li>
+            )}
+          </ul>
+        </>
       )}
     </div>
   );

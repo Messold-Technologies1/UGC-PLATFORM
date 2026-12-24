@@ -1,6 +1,40 @@
 export type NotificationChannel = "EMAIL" | "WHATSAPP" | "PUSH";
 export type NotificationRecipientRole = "CREATOR" | "BRAND" | "USER";
 
+/**
+ * Which part of the product an event comes from, as opposed to who it reaches
+ * (`recipient`). Order chat reaches a creator but is an order event; a listing
+ * broadcast reaches creators but is a broadcast. Derived server-side from the
+ * event key — see `catalog/event-categories.ts`.
+ */
+export type NotificationEventCategory =
+  | "ORDER"
+  | "CREATOR"
+  | "BRAND"
+  | "AGENCY"
+  | "BROADCAST"
+  | "OTHER";
+
+/** Filter order for the admin screens, widest area first. */
+export const NOTIFICATION_EVENT_CATEGORIES: NotificationEventCategory[] = [
+  "ORDER",
+  "CREATOR",
+  "BRAND",
+  "AGENCY",
+  "BROADCAST",
+  "OTHER",
+];
+
+export const EVENT_CATEGORY_LABELS: Record<NotificationEventCategory, string> =
+  {
+    ORDER: "Order",
+    CREATOR: "Creator",
+    BRAND: "Brand",
+    AGENCY: "Agency",
+    BROADCAST: "Broadcast",
+    OTHER: "Other",
+  };
+
 export type NotificationLogStatus =
   | "QUEUED"
   | "SENT"
@@ -32,6 +66,7 @@ export interface NotificationEventSummary {
   label: string;
   description: string | null;
   recipient: NotificationRecipientRole;
+  category: NotificationEventCategory;
   isActive: boolean;
   deprecated: boolean;
   /**
@@ -108,6 +143,14 @@ export interface NotificationTemplateSummary {
   name: string;
   description: string | null;
   category: TemplateCategory | null;
+  /**
+   * The part of the product this template's mail belongs to. Derived
+   * server-side from the event it is wired to, else the category above, else
+   * its name — see `catalog/event-categories.ts`. Distinct from `category`,
+   * which is only ever set on a standalone template and only decides which
+   * variables its editor offers.
+   */
+  area: NotificationEventCategory;
   isActive: boolean;
   version: number;
   updatedAt: string;

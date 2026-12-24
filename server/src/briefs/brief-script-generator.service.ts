@@ -142,7 +142,12 @@ export class BriefScriptGeneratorService {
         // Three takes have to differ from each other, so this runs warmer than
         // the bio generator.
         temperature: 0.95,
-        maxTokens: 1_800,
+        // Generous rather than tight. Three scripts at the longest duration
+        // are ~720 words, and JSON escaping and the model's own preamble ride
+        // on top; hitting the ceiling truncates the reply mid-array, which
+        // costs a whole generation to save a fraction of a cent on a model
+        // this cheap.
+        maxTokens: 4_000,
       });
     } catch (err) {
       if (err instanceof OpenRouterError) {

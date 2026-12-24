@@ -148,7 +148,7 @@ export class BriefScriptGeneratorService {
       if (err instanceof OpenRouterError) {
         this.logger.warn(`script generation failed: ${err.message}`);
         throw new ServiceUnavailableException(
-          'Could not generate scripts right now. Please try again.',
+          'The AI provider could not be reached. Please try again.',
         );
       }
       throw err;
@@ -156,11 +156,13 @@ export class BriefScriptGeneratorService {
 
     const scripts = this.parse(raw);
     if (scripts.length === 0) {
+      // Length only, no content: prompts and completions here carry the
+      // brand's brief, which this server keeps out of its logs.
       this.logger.warn(
-        `script generation returned nothing usable (${raw.length} chars)`,
+        `script generation: could not read the model's reply (${raw.length} chars, model=${model})`,
       );
       throw new ServiceUnavailableException(
-        'Could not generate scripts right now. Please try again.',
+        'The AI wrote something unusable. Please try again.',
       );
     }
     return scripts;
@@ -254,7 +256,45 @@ export class BriefScriptGeneratorService {
       if (scripts.length > 0) return scripts;
     }
 
-    return [];
+    return this.parseAsPlainText(unfenced);
+  }
+
+  /**
+   * Last resort: read the scripts straight out of prose.
+   *
+   * A JSON array is what the prompt asks for, but a small model will
+   * sometimes just write the three scripts out — and a reply that is exactly
+   * what was wanted, in the wrong wrapper, should not read to the brand as
+   * "the AI is down". The prompt fixes the shape of each script, so its HOOK:
+   * line is a reliable place to cut.
+   *
+   * Also covers a reply truncated mid-JSON by the token ceiling, where the
+   * scripts before the cut are perfectly usable.
+   */
+  private parseAsPlainText(raw: string): string[] {
+    const withoutJsonPunctuation = raw
+      .replace(/^\s*\[/, '')
+      .replace(/\]\s*$/, '');
+
+    // Split before each HOOK:, keeping it, and drop whatever preamble came
+    // before the first one.
+    const chunks = withoutJsonPunctuation
+      .split(/\n(?=\s*HOOK\s*:)/i)
+      .map((chunk) => this.sanitize(this.unquote(chunk)))
+      .filter((chunk) => /HOOK\s*:/i.test(chunk));
+
+    return chunks.slice(0, SCRIPT_COUNT);
+  }
+
+  /** Strips the quoting and trailing comma a half-parsed JSON string leaves. */
+  private unquote(chunk: string): string {
+    return chunk
+      .trim()
+      .replace(/,\s*$/, '')
+      .replace(/^"/, '')
+      .replace(/"$/, '')
+      .replace(/\\n/g, '\n')
+      .replace(/\\"/g, '"');
   }
 
   /**

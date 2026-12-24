@@ -326,6 +326,17 @@ export const envValidationSchema = Joi.object({
     .min(1_000)
     .max(60_000)
     .default(20_000),
+  /**
+   * Timeout for brief script generation, which asks for three scripts at once
+   * and so runs far longer than a bio. Separate from the shared value above,
+   * which is sized for the short calls: on that budget scripts can time out
+   * every time while bios keep working and hide it.
+   */
+  OPENROUTER_SCRIPT_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(5_000)
+    .max(120_000)
+    .default(60_000),
   /** Sent as OpenRouter ranking headers (HTTP-Referer / X-Title). Optional. */
   OPENROUTER_APP_URL: Joi.string().uri().optional(),
   OPENROUTER_APP_NAME: Joi.string().optional().default('GoCollab'),

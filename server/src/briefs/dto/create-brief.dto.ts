@@ -1,4 +1,4 @@
-import {  ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   BriefContentType,
   BriefDurationBucket,
@@ -129,7 +129,8 @@ export class CreateBriefDto {
   toneStyle?: BriefToneStyle[];
 
   @ApiPropertyOptional({
-    description: 'Key messaging or points the creator should include in the piece',
+    description:
+      'Key messaging or points the creator should include in the piece',
   })
   @IsOptional()
   @IsString()
@@ -169,4 +170,3 @@ export class CreateBriefDto {
   @IsString()
   finalNotes?: string;
 }
-

@@ -5,4 +5,3 @@ export class ListBriefsResponseDto {
   @ApiProperty({ type: [BriefDto] })
   items!: BriefDto[];
 }
-

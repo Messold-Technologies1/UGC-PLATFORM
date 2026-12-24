@@ -134,7 +134,14 @@ describe('BriefsService revise brief for order', () => {
       agencyService as never,
       ordersService as never,
     );
-    return { service, prisma, storage, ordersService, briefCreate, briefUpdate };
+    return {
+      service,
+      prisma,
+      storage,
+      ordersService,
+      briefCreate,
+      briefUpdate,
+    };
   }
 
   const revise = {

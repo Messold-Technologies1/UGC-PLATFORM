@@ -4,4 +4,3 @@ export class CreateBriefResponseDto {
   @ApiProperty({ example: 'uuid' })
   id!: string;
 }
-

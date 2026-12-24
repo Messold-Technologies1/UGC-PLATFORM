@@ -15,12 +15,15 @@ import { OpenRouterClient, OpenRouterError } from '../ai/openrouter.client';
 import type { GenerateBriefScriptDto } from './dto/generate-brief-script.dto';
 
 /**
- * Cheap and fast by default, and the same model the bio generator uses. A
- * script is a short piece of plain copy from a filled-in brief — the brand
- * edits whatever comes back — so there is nothing here that pays for a
- * frontier model. Override with OPENROUTER_SCRIPT_MODEL.
+ * Still a cheap, fast model, a tier up from the bio generator's flash-lite.
+ *
+ * Writing three distinct, non-generic scripts is a harder ask than a
+ * two-sentence bio, and flash-lite showed it: the output read as filler and
+ * it was the model that kept wrapping its reply in shapes the parser had to
+ * be taught. Nowhere near frontier pricing, and the brand edits whatever
+ * comes back. Override with OPENROUTER_SCRIPT_MODEL.
  */
-const DEFAULT_MODEL = 'google/gemini-2.5-flash-lite';
+const DEFAULT_MODEL = 'google/gemini-2.5-flash';
 
 /** How many takes the brand gets to choose between. */
 const SCRIPT_COUNT = 3;
@@ -45,6 +48,26 @@ const DEFAULT_SCRIPT_TIMEOUT_MS = 60_000;
  * made a perfectly good reply read as unusable.
  */
 const HOOK_LABEL = /HOOK["'*\s]*:/i;
+
+/**
+ * What the model writes between one script and the next.
+ *
+ * Plain text with a separator rather than a JSON array, because it streams:
+ * a reader can tell where one script ends while the next is still arriving,
+ * so the brand watches three cards fill in instead of a growing blob of
+ * JSON punctuation. It is also markedly easier for a small model to get
+ * right — every parse failure in production so far has been a model wrapping
+ * its reply in a JSON shape nobody asked for.
+ */
+const SCRIPT_SEPARATOR = '---';
+
+/**
+ * A line that is nothing but dashes: the boundary between two scripts.
+ *
+ * Multiline and global so it works for both splitting and testing, and
+ * tolerant of a model that writes four dashes instead of three.
+ */
+const SEPARATOR_LINE = /^[ \t]*-{3,}[ \t]*$/m;
 
 /** Matches the form's own cap on the script field, so a pick always saves. */
 const SCRIPT_HARD_MAX = 10_000;
@@ -128,10 +151,12 @@ Rules:
 - Do not name a competitor.
 - The brand's do's and don'ts override every other instruction here.
 
-Return ONLY a JSON array of exactly ${SCRIPT_COUNT} strings. Each element is one WHOLE script as a single string, with the labels inside it and line breaks written as \\n. Do NOT return objects with hook/body/cta fields — the labels belong inside the string. Start the reply with [ and end it with ]. No markdown fence, no commentary.
+Write the ${SCRIPT_COUNT} scripts one after another as plain text, separated by a line containing only ${SCRIPT_SEPARATOR} and nothing else. No JSON, no numbering, no markdown, no commentary before the first script or after the last.`;
 
-Exactly this shape:
-["HOOK: ...\\nBODY: ...\\nCTA: ...", "HOOK: ...\\nBODY: ...\\nCTA: ...", "HOOK: ...\\nBODY: ...\\nCTA: ..."]`;
+/** What the SSE endpoint sends, one per `data:` frame. */
+export type ScriptStreamEvent =
+  | { type: 'delta'; index: number; delta: string }
+  | { type: 'done'; scripts: string[] };
 
 /**
  * Turns a half-filled brief into three script options via OpenRouter.
@@ -152,28 +177,8 @@ export class BriefScriptGeneratorService {
   ) {}
 
   async generateScripts(input: GenerateBriefScriptDto): Promise<string[]> {
-    if (!this.openRouter.isConfigured()) {
-      throw this.unavailable(
-        'AI script generation is not available right now.',
-        'not_configured',
-      );
-    }
-
-    const name = input.productName?.trim() ?? '';
-    const description = input.productDescription?.trim() ?? '';
-    if (!name && !description) {
-      // The form requires both, but Generate is pressed mid-form. Without
-      // either there is nothing to write about and the model would invent a
-      // product, which is the one failure the brand cannot spot at a glance.
-      throw new BadRequestException(
-        'Add a name or description first so the script has something to work from.',
-      );
-    }
-
-    const model = this.config.get<string>(
-      'OPENROUTER_SCRIPT_MODEL',
-      DEFAULT_MODEL,
-    );
+    this.assertCanGenerate(input);
+    const model = this.model();
 
     let raw: string;
     try {
@@ -184,17 +189,11 @@ export class BriefScriptGeneratorService {
         // Three takes have to differ from each other, so this runs warmer than
         // the bio generator.
         temperature: 0.95,
-        timeoutMs: Number(
-          this.config.get(
-            'OPENROUTER_SCRIPT_TIMEOUT_MS',
-            DEFAULT_SCRIPT_TIMEOUT_MS,
-          ),
-        ),
+        timeoutMs: this.timeout(),
         // Generous rather than tight. Three scripts at the longest duration
-        // are ~720 words, and JSON escaping and the model's own preamble ride
-        // on top; hitting the ceiling truncates the reply mid-array, which
-        // costs a whole generation to save a fraction of a cent on a model
-        // this cheap.
+        // are ~720 words and the model's own preamble rides on top; hitting
+        // the ceiling truncates the reply, which costs a whole generation to
+        // save a fraction of a cent on a model this cheap.
         maxTokens: 4_000,
       });
     } catch (err) {
@@ -226,6 +225,134 @@ export class BriefScriptGeneratorService {
       );
     }
     return scripts;
+  }
+
+  /**
+   * Three scripts, streamed as the model writes them.
+   *
+   * Validation runs HERE rather than inside the generator, which does not
+   * execute until the first `next()`. The controller needs a plain error it
+   * can turn into a 400 or 503 BEFORE it commits to an event stream: once
+   * SSE headers are out, a status code is no longer available and a failure
+   * can only be reported as an event.
+   */
+  streamScripts(
+    input: GenerateBriefScriptDto,
+  ): AsyncGenerator<ScriptStreamEvent> {
+    this.assertCanGenerate(input);
+    return this.runStream(input, this.model());
+  }
+
+  private async *runStream(
+    input: GenerateBriefScriptDto,
+    model: string,
+  ): AsyncGenerator<ScriptStreamEvent> {
+    let full = '';
+    // How much of each script the client already has, so only the new tail
+    // goes over the wire.
+    const sent: string[] = [];
+
+    /**
+     * Emits whatever is newly complete.
+     *
+     * Only text up to the last newline is considered settled: a separator
+     * arriving as `--` then `-` would otherwise be shown as script text and
+     * then have to be taken back.
+     */
+    const flush = function* (
+      text: string,
+      includeTail: boolean,
+    ): Generator<ScriptStreamEvent> {
+      const lastNewline = text.lastIndexOf('\n');
+      const settled = includeTail
+        ? text
+        : lastNewline === -1
+          ? ''
+          : text.slice(0, lastNewline);
+      if (!settled) return;
+
+      const parts = settled.split(SEPARATOR_LINE).slice(0, SCRIPT_COUNT);
+      for (let index = 0; index < parts.length; index += 1) {
+        const part = parts[index].replace(/^\n+/, '');
+        const already = sent[index] ?? '';
+        if (part.length > already.length) {
+          yield { type: 'delta', index, delta: part.slice(already.length) };
+          sent[index] = part;
+        }
+      }
+    };
+
+    try {
+      for await (const delta of this.openRouter.chatStream({
+        model,
+        system: SYSTEM_PROMPT,
+        user: this.buildUserPrompt(input),
+        temperature: 0.95,
+        timeoutMs: this.timeout(),
+        maxTokens: 4_000,
+      })) {
+        full += delta;
+        yield* flush(full, false);
+      }
+      yield* flush(full, true);
+    } catch (err) {
+      if (err instanceof OpenRouterError) {
+        this.logger.warn(
+          `script stream failed: ${err.message} (reason=${err.reason}, model=${model})`,
+        );
+        throw this.unavailable(
+          'The AI provider could not be reached. Please try again.',
+          err.reason,
+        );
+      }
+      throw err;
+    }
+
+    // The deltas are the model's raw text; these are the parsed, sanitised,
+    // length-capped scripts. The client replaces what it showed with these,
+    // so what it saves is exactly what the non-streaming endpoint would give.
+    const scripts = this.parse(full);
+    if (scripts.length === 0) {
+      this.logger.warn(
+        `script stream: could not read the model's reply ` +
+          `(${full.length} chars, model=${model}, shape=${this.describeShape(full)})`,
+      );
+      throw this.unavailable(
+        'The AI wrote something unusable. Please try again.',
+        'unreadable_reply',
+      );
+    }
+    yield { type: 'done', scripts };
+  }
+
+  /** Shared by both entry points, so they cannot drift on what they refuse. */
+  private assertCanGenerate(input: GenerateBriefScriptDto): void {
+    if (!this.openRouter.isConfigured()) {
+      throw this.unavailable(
+        'AI script generation is not available right now.',
+        'not_configured',
+      );
+    }
+    const name = input.productName?.trim() ?? '';
+    const description = input.productDescription?.trim() ?? '';
+    if (!name && !description) {
+      throw new BadRequestException(
+        'Add a name or description first so the script has something to work from.',
+      );
+    }
+  }
+
+  private model(): string {
+    return this.config.get<string>('OPENROUTER_SCRIPT_MODEL', DEFAULT_MODEL);
+  }
+
+  private timeout(): number {
+    return Number(
+      this.config.get(
+        'OPENROUTER_SCRIPT_TIMEOUT_MS',
+        DEFAULT_SCRIPT_TIMEOUT_MS,
+      ),
+    );
   }
 
   /**
@@ -320,7 +447,7 @@ export class BriefScriptGeneratorService {
 
     lines.push('');
     lines.push(
-      `Write the ${SCRIPT_COUNT} scripts now. Return only the JSON array.`,
+      `Write the ${SCRIPT_COUNT} scripts now, separated by ${SCRIPT_SEPARATOR}.`,
     );
     return lines.join('\n');
   }
@@ -339,6 +466,10 @@ export class BriefScriptGeneratorService {
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```$/, '')
       .trim();
+
+    // The asked-for format now, so it is tried first.
+    const separated = this.parseAsSeparated(unfenced);
+    if (separated.length > 0) return separated;
 
     const candidates = [unfenced];
     const firstBracket = unfenced.indexOf('[');
@@ -363,6 +494,21 @@ export class BriefScriptGeneratorService {
     }
 
     return this.parseAsPlainText(unfenced);
+  }
+
+  /**
+   * Scripts split on their separator line.
+   *
+   * The format the prompt asks for, and the one streaming relies on. A line
+   * of nothing but dashes is the boundary; anything else is script text.
+   */
+  private parseAsSeparated(raw: string): string[] {
+    if (!SEPARATOR_LINE.test(raw)) return [];
+    return raw
+      .split(SEPARATOR_LINE)
+      .map((chunk) => this.sanitize(chunk))
+      .filter((chunk) => chunk.length > 0)
+      .slice(0, SCRIPT_COUNT);
   }
 
   /**

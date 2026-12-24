@@ -50,7 +50,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCreateBriefMutation } from "@/features/briefs/hooks/use-create-brief-mutation";
-import { useGenerateBriefScriptMutation } from "@/features/briefs/hooks/use-generate-brief-script-mutation";
+import { useStreamBriefScript } from "@/features/briefs/hooks/use-stream-brief-script";
 import { useUpdateBriefMutation } from "@/features/briefs/hooks/use-update-brief-mutation";
 import { useReviseBriefForOrderMutation } from "@/features/briefs/hooks/use-revise-brief-for-order-mutation";
 import { useGetBriefQuery } from "@/features/briefs/hooks/use-get-brief-query";
@@ -580,13 +580,16 @@ function BriefBrandNameFields({
  * Generate again is visibly a new set rather than an edit of the old one.
  */
 function AiScriptGenerator({
-  isPending,
+  isStreaming,
+  isComplete,
   scripts,
   onGenerate,
   onPick,
   currentScript,
 }: {
-  isPending: boolean;
+  isStreaming: boolean;
+  /** The final frame landed, so a card is a whole script and safe to pick. */
+  isComplete: boolean;
   scripts: string[];
   onGenerate: () => void;
   onPick: (script: string) => void;
@@ -594,52 +597,63 @@ function AiScriptGenerator({
   currentScript: string;
 }) {
   const hasScript = currentScript.trim().length > 0;
+  const hasOptions = scripts.length > 0;
 
   return (
     <div className="space-y-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          {scripts.length > 0
-            ? "Pick one to edit, or generate a new set."
-            : "Writes three options from the brief above. You can edit whichever you pick."}
+          {isStreaming
+            ? "Writing three takes on your brief…"
+            : hasOptions
+              ? "Pick one to edit, or generate a new set."
+              : "Writes three options from the brief above. You can edit whichever you pick."}
         </p>
         <Button
           type="button"
-          variant={scripts.length > 0 ? "outline" : "default"}
+          variant={hasOptions ? "outline" : "default"}
           size="sm"
           onClick={onGenerate}
-          disabled={isPending}
+          disabled={isStreaming}
         >
-          {isPending ? (
+          {isStreaming ? (
             <Loader2 className="mr-1.5 size-4 animate-spin" />
           ) : (
             <Sparkles className="mr-1.5 size-4" />
           )}
-          {isPending
+          {isStreaming
             ? "Writing…"
-            : scripts.length > 0
+            : hasOptions
               ? "Generate again"
               : "Generate 3 scripts"}
         </Button>
       </div>
 
-      {scripts.length > 0 && (
+      {hasOptions && (
         <div className="grid gap-3 lg:grid-cols-3">
           {scripts.map((script, index) => {
             // Compared against the field rather than tracked as an index, so
             // editing the script past recognition drops the mark instead of
             // claiming the brand is still using an option they have rewritten.
-            const isPicked = script === currentScript;
+            const isPicked = isComplete && script === currentScript;
+            // Mid-stream a card holds a fragment, not a script. Picking one
+            // would copy half a sentence into the field and look like a bug.
+            const pickable = isComplete;
             return (
               <button
-                key={`${index}-${script.slice(0, 24)}`}
+                key={index}
                 type="button"
-                onClick={() => onPick(script)}
+                onClick={() => pickable && onPick(script)}
+                disabled={!pickable}
+                aria-busy={!isComplete}
                 className={cn(
-                  "group flex h-full flex-col gap-2 rounded-lg border p-3 text-left transition hover:shadow-sm",
+                  "group flex h-full flex-col gap-2 rounded-lg border p-3 text-left transition",
+                  pickable && "hover:shadow-sm",
                   isPicked
                     ? "border-primary bg-primary/5"
-                    : "border-border bg-white hover:border-primary/50 dark:bg-card",
+                    : "border-border bg-white dark:bg-card",
+                  pickable && !isPicked && "hover:border-primary/50",
+                  !pickable && "cursor-default",
                 )}
               >
                 <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -648,17 +662,27 @@ function AiScriptGenerator({
                     <Check className="size-3.5 text-primary" aria-hidden />
                   )}
                 </span>
-                {/* Capped so three sit side by side; the full text lands in
-                    the editable field on pick. */}
-                <span className="line-clamp-[10] whitespace-pre-wrap text-xs leading-relaxed text-foreground/80">
+                {/* Not clamped while streaming: a card that grows and then
+                    snaps to ten lines at the end reads as a glitch. */}
+                <span
+                  className={cn(
+                    "whitespace-pre-wrap text-xs leading-relaxed text-foreground/80",
+                    isComplete && "line-clamp-[10]",
+                  )}
+                >
                   {script}
+                  {isStreaming && (
+                    <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-foreground/40 align-middle" />
+                  )}
                 </span>
                 <span className="mt-auto pt-1 text-[11px] font-semibold text-primary">
-                  {isPicked
-                    ? "In the script field"
-                    : hasScript
-                      ? "Use this one instead"
-                      : "Use this one"}
+                  {!isComplete
+                    ? "\u00a0"
+                    : isPicked
+                      ? "In the script field"
+                      : hasScript
+                        ? "Use this one instead"
+                        : "Use this one"}
                 </span>
               </button>
             );
@@ -1000,21 +1024,23 @@ function CreateBriefPageContent() {
   });
 
   /**
-   * The three AI takes, held here rather than in the form.
+   * The three AI takes, streamed.
    *
-   * They are options, not an answer: only the one the brand picks becomes
-   * `scriptText` and gets saved. Keeping them out of form state also keeps
-   * them out of the saved draft, where a stale set of suggestions would be
-   * restored days later as though the brand had chosen them.
+   * Held in the hook rather than in the form: they are options, not an
+   * answer, and only the one the brand picks becomes `scriptText`. That also
+   * keeps them out of the saved draft, where a stale set of suggestions would
+   * be restored days later as though the brand had chosen them.
    */
-  const [generatedScripts, setGeneratedScripts] = useState<string[]>([]);
-  const generateScriptMutation = useGenerateBriefScriptMutation({
-    onSuccess: (data) => setGeneratedScripts(data.scripts),
-  });
+  const {
+    scripts: generatedScripts,
+    isStreaming,
+    isComplete: scriptsComplete,
+    generate: generateScripts,
+  } = useStreamBriefScript();
 
   const handleGenerateScripts = () => {
     const values = form.getValues();
-    generateScriptMutation.mutate({
+    void generateScripts({
       brandName: effectiveBrandName || undefined,
       industry: optionalString(values.industry),
       isProduct: values.isProduct ?? true,
@@ -2254,7 +2280,8 @@ function CreateBriefPageContent() {
                   </div>
                   {selectedScriptOption === "AI_ASSISTED" && (
                     <AiScriptGenerator
-                      isPending={generateScriptMutation.isPending}
+                      isStreaming={isStreaming}
+                      isComplete={scriptsComplete}
                       scripts={generatedScripts}
                       onGenerate={handleGenerateScripts}
                       onPick={handlePickGeneratedScript}

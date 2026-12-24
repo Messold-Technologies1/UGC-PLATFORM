@@ -427,6 +427,53 @@ describe('BriefScriptGeneratorService', () => {
     });
   });
 
+  describe('the system prompt', () => {
+    // The complaint that prompted this was "it generates very basic scripts".
+    // Craft instructions are the whole difference between a usable script and
+    // filler, and they are the easiest thing to lose in a later edit of a
+    // long template literal — so the load-bearing ones are pinned.
+    const systemOf = async () => {
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts(BRIEF);
+      return calls[0].system;
+    };
+
+    it('assigns the three scripts different angles, not different wording', async () => {
+      // Without this the model writes one idea three ways, which is what
+      // makes a chooser of three pointless.
+      const system = await systemOf();
+      expect(system).toMatch(/DIFFER IN ANGLE/i);
+      expect(system).toMatch(/The problem/i);
+      expect(system).toMatch(/The personal take/i);
+      expect(system).toMatch(/The walk-through/i);
+    });
+
+    it('bans the openers that make a script read as filler', async () => {
+      const system = await systemOf();
+      for (const phrase of [
+        'Are you tired of',
+        'Look no further',
+        'game changer',
+        'elevate',
+      ]) {
+        expect(system).toContain(phrase);
+      }
+    });
+
+    it('asks for the specifics in the brief rather than adjectives', async () => {
+      const system = await systemOf();
+      expect(system).toMatch(/adjectives do not/i);
+    });
+
+    it('still forbids inventing facts, whatever else it asks for', async () => {
+      // The craft instructions push for concrete numbers; that must never be
+      // read as licence to make one up.
+      const system = await systemOf();
+      expect(system).toMatch(/Never invent a price/i);
+      expect(system).toMatch(/do's and don'ts override/i);
+    });
+  });
+
   describe('the timeout it asks for', () => {
     // The shared OPENROUTER_TIMEOUT_MS is sized for a 300-token bio. Three
     // scripts are an order of magnitude more output, so on that budget they

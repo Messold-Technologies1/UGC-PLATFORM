@@ -13,15 +13,19 @@ import {
 } from "@/features/notifications/types";
 import { NotificationsBackLink } from "@/features/notifications/components/back-link";
 import {
-  EventAreaFilter,
+  AreaFilter,
   filterByArea,
-  type EventArea,
-} from "@/features/notifications/components/event-area-filter";
+  type Area,
+} from "@/features/notifications/components/area-filter";
+import type { NotificationEventSummary } from "@/features/notifications/types";
+
+/** Events carry their area as `category`. */
+const areaOfEvent = (event: NotificationEventSummary) => event.category;
 
 export default function NotificationEventsPage() {
   const { data: events, isLoading } = useNotificationEventsQuery();
   const [search, setSearch] = useState("");
-  const [area, setArea] = useState<EventArea>("ALL");
+  const [area, setArea] = useState<Area>("ALL");
 
   // Search first, then area, so each area button's count says what picking it
   // would actually leave on screen.
@@ -35,7 +39,7 @@ export default function NotificationEventsPage() {
   }, [events, search]);
 
   const filtered = useMemo(
-    () => filterByArea(searched, area),
+    () => filterByArea(searched, area, areaOfEvent),
     [searched, area],
   );
 
@@ -62,9 +66,10 @@ export default function NotificationEventsPage() {
         </div>
       </header>
 
-      <EventAreaFilter
-        events={events}
+      <AreaFilter
+        all={events}
         matches={searched}
+        areaOf={areaOfEvent}
         value={area}
         onChange={setArea}
       />

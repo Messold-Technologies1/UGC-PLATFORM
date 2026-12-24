@@ -7,77 +7,83 @@ import {
   EVENT_CATEGORY_LABELS,
   NOTIFICATION_EVENT_CATEGORIES,
 } from "../types";
-import type {
-  NotificationEventCategory,
-  NotificationEventSummary,
-} from "../types";
+import type { NotificationEventCategory } from "../types";
 
-/** "All", or one of the areas the catalog actually has events in. */
-export type EventArea = NotificationEventCategory | "ALL";
+/** "All", or one of the areas the data actually has rows in. */
+export type Area = NotificationEventCategory | "ALL";
 
 /** Narrows a list to one area. Paired with the buttons below. */
-export function filterByArea<T extends { category: NotificationEventCategory }>(
+export function filterByArea<T>(
   rows: T[],
-  area: EventArea,
+  area: Area,
+  areaOf: (row: T) => NotificationEventCategory,
 ): T[] {
-  return area === "ALL" ? rows : rows.filter((row) => row.category === area);
+  return area === "ALL" ? rows : rows.filter((row) => areaOf(row) === area);
 }
 
-type EventAreaFilterProps = {
+type AreaFilterProps<T> = {
   /**
-   * The whole catalog. Decides which buttons exist, so they do not appear and
-   * vanish as someone types in the search box next to them — a filter that
-   * moves under the cursor is worse than one that sometimes says 0.
+   * Everything the screen could show. Decides which buttons exist, so they do
+   * not appear and vanish as someone types in the search box next to them — a
+   * filter that moves under the cursor is worse than one that sometimes says 0.
    */
-  events: NotificationEventSummary[] | undefined;
+  all: T[] | undefined;
   /**
    * The rows the other filters have already left standing. Only the counts
    * read from this, so each button says what picking it would actually give.
    */
-  matches: NotificationEventSummary[];
-  value: EventArea;
-  onChange: (area: EventArea) => void;
+  matches: T[];
+  /**
+   * Where a row's area lives — events carry `category`, templates `area`.
+   * Define it at module scope so the counts are not recomputed every render.
+   */
+  areaOf: (row: T) => NotificationEventCategory;
+  value: Area;
+  onChange: (area: Area) => void;
 };
 
 /**
- * Area buttons for the admin event screens.
+ * Area buttons for the admin notification screens.
  *
- * The catalog is one flat list of ~50 events, but nobody arrives asking about
- * all of them: the question is "are the order mails going out" or "is anything
- * reaching agencies". This is that cut, shared by the events list and the
- * delivery log so the two screens group the catalog the same way.
+ * The catalog is one flat list of ~50 events and ~90 templates, but nobody
+ * arrives asking about all of them: the question is "are the order mails
+ * going out" or "is anything reaching agencies". This is that cut, shared by
+ * the events list, the template list and the delivery log, so the three
+ * screens group the same catalog the same way rather than drifting apart.
  *
  * Area is not the same as recipient: order chat reaches a creator but is an
  * order event, and a listing broadcast reaches creators but is a broadcast.
- * The server derives it from the event key — see `catalog/event-categories.ts`.
+ * The server derives it — see `catalog/event-categories.ts`.
  */
-export function EventAreaFilter({
-  events,
+export function AreaFilter<T>({
+  all,
   matches,
+  areaOf,
   value,
   onChange,
-}: EventAreaFilterProps) {
+}: AreaFilterProps<T>) {
   const areas = useMemo(() => {
-    const present = new Set((events ?? []).map((event) => event.category));
+    const present = new Set((all ?? []).map(areaOf));
     // "Other" is in the list but only shows up if something has fallen outside
     // the five real areas — in practice an event since removed from code.
     return NOTIFICATION_EVENT_CATEGORIES.filter((c) => present.has(c));
-  }, [events]);
+  }, [all, areaOf]);
 
   const counts = useMemo(() => {
     const by = new Map<NotificationEventCategory, number>();
-    for (const event of matches) {
-      by.set(event.category, (by.get(event.category) ?? 0) + 1);
+    for (const row of matches) {
+      const area = areaOf(row);
+      by.set(area, (by.get(area) ?? 0) + 1);
     }
     return by;
-  }, [matches]);
+  }, [matches, areaOf]);
 
   // One area is no choice at all.
   if (areas.length < 2) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {(["ALL", ...areas] as EventArea[]).map((option) => {
+      {(["ALL", ...areas] as Area[]).map((option) => {
         const active = value === option;
         const count =
           option === "ALL" ? matches.length : (counts.get(option) ?? 0);

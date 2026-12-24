@@ -1,3 +1,4 @@
+import type { NotificationTemplateCategory } from '@prisma/client';
 import { NOTIFICATION_EVENT_KEYS } from './event-catalog';
 
 /**
@@ -76,4 +77,47 @@ export function eventKeysInCategory(
   return NOTIFICATION_EVENT_KEYS.filter(
     (key) => eventCategory(key) === category,
   );
+}
+
+/**
+ * A standalone template's audience, as the same area the events use.
+ *
+ * `NotificationTemplateCategory` is the admin's own pick on a template that
+ * is not wired to an event yet — it drives the variable palette. It names the
+ * same four audiences, so it maps straight across; written out rather than
+ * cast so that adding a member to either enum stops compiling here.
+ */
+const TEMPLATE_CATEGORY_AREA: Record<
+  NotificationTemplateCategory,
+  NotificationEventCategory
+> = {
+  CREATOR: 'CREATOR',
+  BRAND: 'BRAND',
+  AGENCY: 'AGENCY',
+  ORDER: 'ORDER',
+};
+
+/**
+ * The area a template belongs to.
+ *
+ * Three sources, strongest first, because no single one covers the list:
+ *
+ * - The event it is wired to. The strongest signal there is — this is the
+ *   mail that event actually sends — and it is what makes a template named
+ *   something else still sort with its event.
+ * - The category an admin picked. Only standalone templates have one, and it
+ *   is a deliberate choice, so it beats guessing from the name.
+ * - The name. The bundled templates are named after their event key by
+ *   convention, so this catches the ones whose link has not been made yet;
+ *   without it most of the list would read as "other" on a fresh database.
+ */
+export function templateArea(template: {
+  name: string;
+  category?: NotificationTemplateCategory | null;
+  events?: Array<{ key: string }>;
+}): NotificationEventCategory {
+  const linked = template.events?.[0]?.key;
+  if (linked) return eventCategory(linked);
+  if (template.category) return TEMPLATE_CATEGORY_AREA[template.category];
+  return eventCategory(template.name);
 }

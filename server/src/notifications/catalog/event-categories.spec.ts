@@ -3,6 +3,7 @@ import {
   NOTIFICATION_EVENT_CATEGORIES,
   eventCategory,
   eventKeysInCategory,
+  templateArea,
 } from './event-categories';
 
 describe('notification event categories', () => {
@@ -46,5 +47,41 @@ describe('notification event categories', () => {
     expect([...populated].sort()).toEqual(
       ['AGENCY', 'BRAND', 'BROADCAST', 'CREATOR', 'ORDER'].sort(),
     );
+  });
+
+  describe('templateArea', () => {
+    it('takes the area of the event the template is wired to', () => {
+      // The strongest signal: this is the mail that event actually sends, so
+      // it holds even when the template has been renamed away from the key.
+      expect(
+        templateArea({
+          name: 'the-nice-one',
+          category: 'CREATOR',
+          events: [{ key: 'order-placed-for-brand' }],
+        }),
+      ).toBe('ORDER');
+    });
+
+    it('falls back to the category an admin picked', () => {
+      // A standalone template: no event yet, but the pick was deliberate.
+      expect(
+        templateArea({ name: 'summer-promo', category: 'AGENCY', events: [] }),
+      ).toBe('AGENCY');
+    });
+
+    it('falls back to the name, which the bundled templates match to a key', () => {
+      // Without this most of the list reads as "other" until every template
+      // has been linked, since the seeded ones carry no category.
+      expect(
+        templateArea({ name: 'agency-welcome', category: null, events: [] }),
+      ).toBe('AGENCY');
+      expect(templateArea({ name: 'broadcast-brands' })).toBe('BROADCAST');
+    });
+
+    it('reads as other when nothing says where it belongs', () => {
+      expect(
+        templateArea({ name: 'untitled', category: null, events: [] }),
+      ).toBe('OTHER');
+    });
   });
 });

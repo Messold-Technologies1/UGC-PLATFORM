@@ -19,7 +19,7 @@ import {
   getEventDefinition,
 } from '../catalog/event-catalog';
 import type { NotificationVarSpec } from '../catalog/define-events';
-import { eventCategory } from '../catalog/event-categories';
+import { eventCategory, templateArea } from '../catalog/event-categories';
 import { categoryVars } from '../catalog/template-categories';
 import { notificationLogRowSelect } from '../log/notification-log-feed';
 import {
@@ -348,7 +348,7 @@ export class NotificationsAdminService {
   // ------------------------------------------------------------- templates
 
   async listTemplates() {
-    return this.prisma.notificationTemplate.findMany({
+    const rows = await this.prisma.notificationTemplate.findMany({
       orderBy: { name: 'asc' },
       select: {
         id: true,
@@ -360,8 +360,18 @@ export class NotificationsAdminService {
         updatedAt: true,
         updatedByUserId: true,
         _count: { select: { versions: true } },
+        // Only to place the template in an area. One is enough: a template
+        // wired to several events is wired to several events of one area.
+        events: { orderBy: { key: 'asc' }, take: 1, select: { key: true } },
       },
     });
+
+    return rows.map(({ events, ...row }) => ({
+      ...row,
+      // Which part of the product this template's mail belongs to, so the
+      // list can be cut the same way the events and the log are.
+      area: templateArea({ ...row, events }),
+    }));
   }
 
   /**

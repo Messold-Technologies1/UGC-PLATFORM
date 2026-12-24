@@ -143,6 +143,14 @@ export interface NotificationTemplateSummary {
   name: string;
   description: string | null;
   category: TemplateCategory | null;
+  /**
+   * The part of the product this template's mail belongs to. Derived
+   * server-side from the event it is wired to, else the category above, else
+   * its name — see `catalog/event-categories.ts`. Distinct from `category`,
+   * which is only ever set on a standalone template and only decides which
+   * variables its editor offers.
+   */
+  area: NotificationEventCategory;
   isActive: boolean;
   version: number;
   updatedAt: string;

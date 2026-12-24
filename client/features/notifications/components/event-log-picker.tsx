@@ -10,11 +10,10 @@ import { cn } from "@/lib/utils";
 import { useNotificationEventsQuery } from "../hooks/use-notifications";
 import { EVENT_CATEGORY_LABELS, formatOffset } from "../types";
 import type { NotificationEventSummary } from "../types";
-import {
-  EventAreaFilter,
-  filterByArea,
-  type EventArea,
-} from "./event-area-filter";
+import { AreaFilter, filterByArea, type Area } from "./area-filter";
+
+/** Events carry their area as `category`. */
+const areaOfEvent = (event: NotificationEventSummary) => event.category;
 
 /** Channels an event can actually reach, derived from what it has configured. */
 function channelsFor(event: NotificationEventSummary): string[] {
@@ -47,7 +46,7 @@ type EventLogPickerProps = {
 export function EventLogPicker({ onSelect, onViewAll }: EventLogPickerProps) {
   const { data: events, isLoading } = useNotificationEventsQuery();
   const [search, setSearch] = useState("");
-  const [area, setArea] = useState<EventArea>("ALL");
+  const [area, setArea] = useState<Area>("ALL");
 
   /**
    * Search first, then area — so the counts on the area buttons describe what
@@ -67,7 +66,7 @@ export function EventLogPicker({ onSelect, onViewAll }: EventLogPickerProps) {
   }, [events, search]);
 
   const filtered = useMemo(
-    () => filterByArea(searched, area),
+    () => filterByArea(searched, area, areaOfEvent),
     [searched, area],
   );
 
@@ -89,9 +88,10 @@ export function EventLogPicker({ onSelect, onViewAll }: EventLogPickerProps) {
         </Button>
       </div>
 
-      <EventAreaFilter
-        events={events}
+      <AreaFilter
+        all={events}
         matches={searched}
+        areaOf={areaOfEvent}
         value={area}
         onChange={setArea}
       />

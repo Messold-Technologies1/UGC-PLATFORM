@@ -196,6 +196,81 @@ describe('BriefScriptGeneratorService', () => {
     });
   });
 
+  describe('when the model returns the right scripts in the wrong container', () => {
+    // What actually broke this in production. The prompt dictates a
+    // HOOK/BODY/CTA shape AND asks for an array of strings, and a small model
+    // told both things merges them into an array of keyed objects. Those are
+    // finished, correct scripts — rejecting them read to the brand as "the AI
+    // wrote something unusable".
+    it('rebuilds entries that are hook/body/cta objects', async () => {
+      const { service } = build(
+        JSON.stringify([
+          { HOOK: 'One', BODY: 'First body.', CTA: 'Buy' },
+          { HOOK: 'Two', BODY: 'Second body.', CTA: 'Buy' },
+          { HOOK: 'Three', BODY: 'Third body.', CTA: 'Buy' },
+        ]),
+      );
+      const scripts = await service.generateScripts(BRIEF);
+
+      expect(scripts).toHaveLength(3);
+      expect(scripts[0]).toBe('HOOK: One\nBODY: First body.\nCTA: Buy');
+    });
+
+    it('does not care how the model cased or spaced its keys', async () => {
+      const { service } = build(
+        JSON.stringify([
+          { hook: 'One', body: 'B.', call_to_action: 'Buy' },
+          { Hook: 'Two', Body: 'B.', 'Call To Action': 'Buy' },
+        ]),
+      );
+      const scripts = await service.generateScripts(BRIEF);
+
+      expect(scripts[0]).toContain('CTA: Buy');
+      expect(scripts[1]).toContain('HOOK: Two');
+    });
+
+    it('joins a body the model wrote as a list of lines', async () => {
+      const { service } = build(
+        JSON.stringify([
+          { hook: 'One', body: ['Line one.', 'Line two.'], cta: 'Buy' },
+        ]),
+      );
+      const [script] = await service.generateScripts(BRIEF);
+
+      expect(script).toContain('BODY: Line one.\nLine two.');
+    });
+
+    it('opens a wrapper object the prompt never asked for', async () => {
+      const { service } = build(
+        JSON.stringify({ scripts: ['HOOK: One', 'HOOK: Two'] }),
+      );
+      await expect(service.generateScripts(BRIEF)).resolves.toHaveLength(2);
+    });
+
+    it('still reads an object shape it does not recognise', async () => {
+      // Better a readable run of its text than a 503 over a key name.
+      const { service } = build(
+        JSON.stringify([{ opening_line: 'One', middle_part: 'Two' }]),
+      );
+      const [script] = await service.generateScripts(BRIEF);
+
+      expect(script).toContain('One');
+      expect(script).toContain('Two');
+    });
+
+    it('reads a quoted HOOK label out of unparseable JSON', async () => {
+      // The prose fallback used to miss this: `"HOOK":` has a quote between
+      // the word and the colon.
+      const { service } = build(
+        '[\n  {"HOOK": "One", "BODY": "First."},\n  {"HOOK": "Two", "BO',
+      );
+      const scripts = await service.generateScripts(BRIEF);
+
+      expect(scripts.length).toBeGreaterThanOrEqual(1);
+      expect(scripts[0]).toContain('One');
+    });
+  });
+
   describe('when the model ignores the JSON instruction', () => {
     // A small model sometimes just writes the scripts out. That reply is
     // exactly what was wanted in the wrong wrapper, and it should not reach

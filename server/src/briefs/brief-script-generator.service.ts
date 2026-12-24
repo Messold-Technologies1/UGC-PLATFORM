@@ -37,6 +37,15 @@ const SCRIPT_COUNT = 3;
  */
 const DEFAULT_SCRIPT_TIMEOUT_MS = 60_000;
 
+/**
+ * A `HOOK:` label, however the model dressed it up.
+ *
+ * Bare in prose, quoted as a JSON key (`"HOOK":`), or bolded by a model that
+ * decided to be helpful (`**HOOK:**`). Matching only the bare form is what
+ * made a perfectly good reply read as unusable.
+ */
+const HOOK_LABEL = /HOOK["'*\s]*:/i;
+
 /** Matches the form's own cap on the script field, so a pick always saves. */
 const SCRIPT_HARD_MAX = 10_000;
 
@@ -102,7 +111,10 @@ Rules:
 - Do not name a competitor.
 - The brand's do's and don'ts override every other instruction here.
 
-Return ONLY a JSON array of exactly ${SCRIPT_COUNT} strings, each one a whole script. No markdown fence, no commentary, no keys.`;
+Return ONLY a JSON array of exactly ${SCRIPT_COUNT} strings. Each element is one WHOLE script as a single string, with the labels inside it and line breaks written as \\n. Do NOT return objects with hook/body/cta fields — the labels belong inside the string. Start the reply with [ and end it with ]. No markdown fence, no commentary.
+
+Exactly this shape:
+["HOOK: ...\\nBODY: ...\\nCTA: ...", "HOOK: ...\\nBODY: ...\\nCTA: ...", "HOOK: ...\\nBODY: ...\\nCTA: ..."]`;
 
 /**
  * Turns a half-filled brief into three script options via OpenRouter.
@@ -183,10 +195,13 @@ export class BriefScriptGeneratorService {
 
     const scripts = this.parse(raw);
     if (scripts.length === 0) {
-      // Length only, no content: prompts and completions here carry the
-      // brand's brief, which this server keeps out of its logs.
+      // Shape, never content: prompts and completions here carry the brand's
+      // brief, which this server keeps out of its logs. Structure alone is
+      // what tells you which container the model used, and that is the thing
+      // that has actually gone wrong both times.
       this.logger.warn(
-        `script generation: could not read the model's reply (${raw.length} chars, model=${model})`,
+        `script generation: could not read the model's reply ` +
+          `(${raw.length} chars, model=${model}, shape=${this.describeShape(raw)})`,
       );
       throw this.unavailable(
         'The AI wrote something unusable. Please try again.',
@@ -194,6 +209,36 @@ export class BriefScriptGeneratorService {
       );
     }
     return scripts;
+  }
+
+  /**
+   * A one-line, content-free description of what came back.
+   *
+   * Says which container the model used — a bare array, an object wrapper,
+   * entries that are objects rather than strings — without putting a word of
+   * the brief or the script in the log. That is exactly what was missing
+   * while this endpoint was failing in production.
+   */
+  private describeShape(raw: string): string {
+    const trimmed = raw
+      .trim()
+      .replace(/^```(?:json)?/i, '')
+      .trim();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return `not-json, starts-with=${JSON.stringify(trimmed.slice(0, 12))}, has-hook-label=${HOOK_LABEL.test(trimmed)}`;
+    }
+    if (Array.isArray(parsed)) {
+      return `array(${parsed.length}) of ${[
+        ...new Set(parsed.map((entry) => typeof entry)),
+      ].join('|')}`;
+    }
+    if (parsed && typeof parsed === 'object') {
+      return `object{${Object.keys(parsed).slice(0, 5).join(',')}}`;
+    }
+    return typeof parsed;
   }
 
   /**
@@ -292,10 +337,8 @@ export class BriefScriptGeneratorService {
       } catch {
         continue;
       }
-      if (!Array.isArray(parsed)) continue;
-
-      const scripts = parsed
-        .map((entry) => (typeof entry === 'string' ? this.sanitize(entry) : ''))
+      const scripts = this.asList(parsed)
+        .map((entry) => this.asScriptText(entry))
         .filter((entry) => entry.length > 0)
         .slice(0, SCRIPT_COUNT);
 
@@ -303,6 +346,86 @@ export class BriefScriptGeneratorService {
     }
 
     return this.parseAsPlainText(unfenced);
+  }
+
+  /**
+   * The array of scripts, out of whatever container it arrived in.
+   *
+   * A bare array is what the prompt asks for; a model that wraps it in
+   * `{ "scripts": [...] }` has still done the work, so the wrapper is opened
+   * rather than treated as a failure.
+   */
+  private asList(parsed: unknown): unknown[] {
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object') {
+      const nested = Object.values(parsed).find((value) =>
+        Array.isArray(value),
+      );
+      if (Array.isArray(nested)) return nested;
+    }
+    return [];
+  }
+
+  /**
+   * One array entry as script text.
+   *
+   * The prompt asks for strings, but it also dictates a HOOK/BODY/CTA shape,
+   * and a model told both things will sometimes return the shape as fields —
+   * `{ "HOOK": "...", "BODY": "...", "CTA": "..." }`. That is the script,
+   * correctly written, in a container we did not ask for, so it is rebuilt
+   * into the labelled text the brand expects rather than discarded.
+   */
+  private asScriptText(entry: unknown): string {
+    if (typeof entry === 'string') return this.sanitize(entry);
+    if (!entry || typeof entry !== 'object') return '';
+
+    const record = entry as Record<string, unknown>;
+    const lines: string[] = [];
+    for (const [label, keys] of [
+      ['HOOK', ['hook', 'opening']],
+      ['BODY', ['body', 'script', 'middle', 'lines']],
+      ['CTA', ['cta', 'call_to_action', 'calltoaction', 'closing']],
+    ] as const) {
+      const value = this.pick(record, keys);
+      if (value) lines.push(`${label}: ${value}`);
+    }
+    if (lines.length > 0) return this.sanitize(lines.join('\n'));
+
+    // An object shape we do not recognise, but whose text is still the
+    // script. Better a readable run of its lines than nothing at all.
+    return this.sanitize(
+      Object.values(record)
+        .map((value) => this.flatten(value))
+        .filter(Boolean)
+        .join('\n'),
+    );
+  }
+
+  /** First of `keys` present on the record, whatever case the model used. */
+  private pick(
+    record: Record<string, unknown>,
+    keys: readonly string[],
+  ): string {
+    for (const [key, value] of Object.entries(record)) {
+      const normalised = key.toLowerCase().replace(/[\s_-]/g, '');
+      if (keys.includes(normalised)) {
+        const text = this.flatten(value);
+        if (text) return text;
+      }
+    }
+    return '';
+  }
+
+  /** A field's text, whether the model wrote one line or a list of them. */
+  private flatten(value: unknown): string {
+    if (typeof value === 'string') return value.trim();
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter(Boolean)
+        .join('\n');
+    }
+    return '';
   }
 
   /**
@@ -325,9 +448,9 @@ export class BriefScriptGeneratorService {
     // Split before each HOOK:, keeping it, and drop whatever preamble came
     // before the first one.
     const chunks = withoutJsonPunctuation
-      .split(/\n(?=\s*HOOK\s*:)/i)
+      .split(/\n(?=[\s"'*,{[-]*HOOK["'*\s]*:)/i)
       .map((chunk) => this.sanitize(this.unquote(chunk)))
-      .filter((chunk) => /HOOK\s*:/i.test(chunk));
+      .filter((chunk) => HOOK_LABEL.test(chunk));
 
     return chunks.slice(0, SCRIPT_COUNT);
   }

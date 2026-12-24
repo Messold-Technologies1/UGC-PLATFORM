@@ -6,9 +6,19 @@ const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 const DEFAULT_TIMEOUT_MS = 20_000;
 
 export class OpenRouterError extends Error {
-  constructor(message: string) {
+  /**
+   * Low-cardinality classification of what went wrong: `timeout`, `network`,
+   * `http_401`, `empty_completion`, `not_configured`. Already computed for the
+   * Sentry span; carried on the error too so a caller can report the cause
+   * without parsing the message, and so an operator can tell a dead key from a
+   * dead network without server-log access.
+   */
+  readonly reason: string;
+
+  constructor(message: string, reason = 'unknown') {
     super(message);
     this.name = 'OpenRouterError';
+    this.reason = reason;
   }
 }
 
@@ -99,7 +109,10 @@ export class OpenRouterClient {
   async chatComplete(params: ChatCompletionParams): Promise<string> {
     const apiKey = this.apiKey();
     if (!apiKey) {
-      throw new OpenRouterError('OpenRouter is not configured');
+      throw new OpenRouterError(
+        'OpenRouter is not configured',
+        'not_configured',
+      );
     }
 
     // Prompts and completions here carry creator bios and brand briefs —
@@ -171,11 +184,13 @@ export class OpenRouterClient {
           );
           // Low-cardinality code, so these group in Sentry instead of
           // splitting on the message text.
-          span.setAttribute(
-            'error.type',
-            (err as Error)?.name === 'TimeoutError' ? 'timeout' : 'network',
+          const kind =
+            (err as Error)?.name === 'TimeoutError' ? 'timeout' : 'network';
+          span.setAttribute('error.type', kind);
+          throw new OpenRouterError(
+            `OpenRouter request failed: ${reason}`,
+            kind,
           );
-          throw new OpenRouterError(`OpenRouter request failed: ${reason}`);
         }
 
         const elapsed = Date.now() - startedAt;
@@ -194,7 +209,10 @@ export class OpenRouterClient {
             this.logger.warn(detail);
           }
           span.setAttribute('error.type', `http_${res.status}`);
-          throw new OpenRouterError(`OpenRouter responded ${res.status}`);
+          throw new OpenRouterError(
+            `OpenRouter responded ${res.status}`,
+            `http_${res.status}`,
+          );
         }
 
         const json = (await res
@@ -229,7 +247,10 @@ export class OpenRouterClient {
         );
         if (!content) {
           span.setAttribute('error.type', 'empty_completion');
-          throw new OpenRouterError('OpenRouter returned an empty completion');
+          throw new OpenRouterError(
+            'OpenRouter returned an empty completion',
+            'empty_completion',
+          );
         }
         if (recordContent) {
           span.setAttribute(

@@ -112,8 +112,9 @@ export class BriefScriptGeneratorService {
 
   async generateScripts(input: GenerateBriefScriptDto): Promise<string[]> {
     if (!this.openRouter.isConfigured()) {
-      throw new ServiceUnavailableException(
+      throw this.unavailable(
         'AI script generation is not available right now.',
+        'not_configured',
       );
     }
 
@@ -151,9 +152,12 @@ export class BriefScriptGeneratorService {
       });
     } catch (err) {
       if (err instanceof OpenRouterError) {
-        this.logger.warn(`script generation failed: ${err.message}`);
-        throw new ServiceUnavailableException(
+        this.logger.warn(
+          `script generation failed: ${err.message} (reason=${err.reason}, model=${model})`,
+        );
+        throw this.unavailable(
           'The AI provider could not be reached. Please try again.',
+          err.reason,
         );
       }
       throw err;
@@ -166,11 +170,30 @@ export class BriefScriptGeneratorService {
       this.logger.warn(
         `script generation: could not read the model's reply (${raw.length} chars, model=${model})`,
       );
-      throw new ServiceUnavailableException(
+      throw this.unavailable(
         'The AI wrote something unusable. Please try again.',
+        'unreadable_reply',
       );
     }
     return scripts;
+  }
+
+  /**
+   * A 503 that says what went wrong as well as what to do about it.
+   *
+   * The brand reads `message`; `reason` is a fixed, low-cardinality code for
+   * whoever is looking into it — a dead key, an exhausted account and a model
+   * writing nonsense are three different problems behind one friendly
+   * sentence, and the access log records only the status. It carries no brief
+   * content and nothing secret, just the classification.
+   */
+  private unavailable(message: string, reason: string) {
+    return new ServiceUnavailableException({
+      statusCode: 503,
+      error: 'Service Unavailable',
+      message,
+      reason,
+    });
   }
 
   private buildUserPrompt(input: GenerateBriefScriptDto): string {

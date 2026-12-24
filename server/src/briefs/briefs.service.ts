@@ -31,7 +31,9 @@ import type { PresignBriefProductImageUploadResponseDto } from './dto/presign-br
 
 function mapReferenceLinks(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.filter((v): v is string => typeof v === 'string' && v.length > 0);
+  return value.filter(
+    (v): v is string => typeof v === 'string' && v.length > 0,
+  );
 }
 
 function mapScript(value: unknown): Record<string, unknown> | unknown[] | null {
@@ -328,13 +330,11 @@ export class BriefsService {
     }
   }
 
-  async presignProductImageUpload(
-    params: {
-      actorUserId: string;
-      brandProfileId?: string | null;
-      dto: PresignBriefProductImageUploadDto;
-    },
-  ): Promise<PresignBriefProductImageUploadResponseDto> {
+  async presignProductImageUpload(params: {
+    actorUserId: string;
+    brandProfileId?: string | null;
+    dto: PresignBriefProductImageUploadDto;
+  }): Promise<PresignBriefProductImageUploadResponseDto> {
     await this.brandAccess.resolveBrandContext({
       actorUserId: params.actorUserId,
       brandProfileId: params.brandProfileId,
@@ -358,7 +358,9 @@ export class BriefsService {
       shootLocationKinds: Object.values(
         BriefShootLocationKind,
       ) as BriefShootLocationKind[],
-      durationBuckets: Object.values(BriefDurationBucket) as BriefDurationBucket[],
+      durationBuckets: Object.values(
+        BriefDurationBucket,
+      ) as BriefDurationBucket[],
       contentTypes: Object.values(BriefContentType) as BriefContentType[],
       toneStyles: Object.values(BriefToneStyle) as BriefToneStyle[],
     };
@@ -574,7 +576,9 @@ export class BriefsService {
       brandProfileId: params.brandProfileId,
     });
 
-    const brief = await this.prisma.brief.findUnique({ where: { id: params.briefId } });
+    const brief = await this.prisma.brief.findUnique({
+      where: { id: params.briefId },
+    });
     if (!brief) throw new NotFoundException('Brief not found');
     this.assertBriefOwnedByContext(brief, ctx);
 
@@ -1144,7 +1148,10 @@ export class BriefsService {
           });
           continue;
         }
-        if (order.status !== 'BRIEF_SUBMISSION_PENDING' || order.briefSubmittedAt) {
+        if (
+          order.status !== 'BRIEF_SUBMISSION_PENDING' ||
+          order.briefSubmittedAt
+        ) {
           results.push({
             orderId,
             status: 'SKIPPED',

@@ -25,6 +25,18 @@ const DEFAULT_MODEL = 'google/gemini-2.5-flash-lite';
 /** How many takes the brand gets to choose between. */
 const SCRIPT_COUNT = 3;
 
+/**
+ * How long to wait for three scripts, overriding the shared
+ * OPENROUTER_TIMEOUT_MS.
+ *
+ * That setting is one number for every AI feature, and it is sized for the
+ * short ones: a 300-token bio answers in a couple of seconds. Three scripts
+ * are an order of magnitude more output and take correspondingly longer, so
+ * on the shared budget they can time out on every single attempt while bios
+ * keep working and hide it. Tune with OPENROUTER_SCRIPT_TIMEOUT_MS.
+ */
+const DEFAULT_SCRIPT_TIMEOUT_MS = 60_000;
+
 /** Matches the form's own cap on the script field, so a pick always saves. */
 const SCRIPT_HARD_MAX = 10_000;
 
@@ -143,6 +155,12 @@ export class BriefScriptGeneratorService {
         // Three takes have to differ from each other, so this runs warmer than
         // the bio generator.
         temperature: 0.95,
+        timeoutMs: Number(
+          this.config.get(
+            'OPENROUTER_SCRIPT_TIMEOUT_MS',
+            DEFAULT_SCRIPT_TIMEOUT_MS,
+          ),
+        ),
         // Generous rather than tight. Three scripts at the longest duration
         // are ~720 words, and JSON escaping and the model's own preamble ride
         // on top; hitting the ceiling truncates the reply mid-array, which

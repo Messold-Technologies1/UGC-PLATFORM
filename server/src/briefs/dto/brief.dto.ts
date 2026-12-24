@@ -115,4 +115,3 @@ export class BriefDto {
   })
   orderScopedOrderId?: string | null;
 }
-

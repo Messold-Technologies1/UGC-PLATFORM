@@ -30,6 +30,15 @@ export interface ChatCompletionParams {
   temperature?: number;
   /** Upper bound on generated tokens (keeps short outputs short + cheap). */
   maxTokens?: number;
+  /**
+   * How long to wait, overriding OPENROUTER_TIMEOUT_MS for this call.
+   *
+   * The configured value is one number for every AI feature, and they are not
+   * alike: a 300-token bio answers in a couple of seconds, a multi-part
+   * generation takes far longer. A budget that suits the short ones times the
+   * long ones out every single time, and the short ones never reveal it.
+   */
+  timeoutMs?: number;
 }
 
 interface OpenRouterChatResponse {
@@ -147,7 +156,7 @@ export class OpenRouterClient {
       },
       async (span) => {
         const url = `${this.baseUrl()}/chat/completions`;
-        const timeoutMs = this.timeoutMs();
+        const timeoutMs = params.timeoutMs ?? this.timeoutMs();
         const startedAt = Date.now();
         this.logger.log(
           `openrouter chat: request start model=${params.model} (timeout=${timeoutMs}ms)`,

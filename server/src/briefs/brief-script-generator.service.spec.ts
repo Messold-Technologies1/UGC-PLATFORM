@@ -352,6 +352,25 @@ describe('BriefScriptGeneratorService', () => {
     });
   });
 
+  describe('the timeout it asks for', () => {
+    // The shared OPENROUTER_TIMEOUT_MS is sized for a 300-token bio. Three
+    // scripts are an order of magnitude more output, so on that budget they
+    // can time out on every attempt while bios keep working and hide it.
+    it('asks for far longer than the shared default', async () => {
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts(BRIEF);
+      expect(calls[0].timeoutMs).toBe(60_000);
+    });
+
+    it('takes an override from the environment', async () => {
+      const { service, calls } = build(threeScripts, {
+        OPENROUTER_SCRIPT_TIMEOUT_MS: '90000',
+      });
+      await service.generateScripts(BRIEF);
+      expect(calls[0].timeoutMs).toBe(90_000);
+    });
+  });
+
   it('uses the cheap default model, and the override when one is set', async () => {
     const plain = build(threeScripts);
     await plain.service.generateScripts(BRIEF);

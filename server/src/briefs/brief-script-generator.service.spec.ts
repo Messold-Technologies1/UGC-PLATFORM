@@ -101,6 +101,50 @@ describe('BriefScriptGeneratorService', () => {
     );
   });
 
+  describe('the reason code on a 503', () => {
+    // The access log records only the status, so without these an exhausted
+    // account, a dead key and a model writing nonsense are one indistinguishable
+    // failure to whoever has to fix it.
+    const reasonOf = async (service: BriefScriptGeneratorService) => {
+      try {
+        await service.generateScripts(BRIEF);
+      } catch (err) {
+        return (
+          (err as ServiceUnavailableException).getResponse() as {
+            reason?: string;
+          }
+        ).reason;
+      }
+      return 'did not throw';
+    };
+
+    it('passes the upstream HTTP status through', async () => {
+      const { service } = build(new OpenRouterError('resp 402', 'http_402'));
+      await expect(reasonOf(service)).resolves.toBe('http_402');
+    });
+
+    it('names a timeout as a timeout', async () => {
+      const { service } = build(new OpenRouterError('timed out', 'timeout'));
+      await expect(reasonOf(service)).resolves.toBe('timeout');
+    });
+
+    it("marks an unreadable reply as the model's fault, not the network's", async () => {
+      const { service } = build('I cannot help with that.');
+      await expect(reasonOf(service)).resolves.toBe('unreadable_reply');
+    });
+
+    it('marks a missing key as configuration', async () => {
+      const service = new BriefScriptGeneratorService(
+        {
+          isConfigured: () => false,
+          chatComplete: jest.fn(),
+        } as unknown as OpenRouterClient,
+        { get: (_k: string, f?: string) => f } as unknown as ConfigService,
+      );
+      await expect(reasonOf(service)).resolves.toBe('not_configured');
+    });
+  });
+
   it('says plainly which of the two failures happened', async () => {
     // Both are 503s a brand is told to retry, but "the provider is down" and
     // "the model wrote nonsense" need different people to look at them, and

@@ -16,6 +16,7 @@ import {
   FileText,
   Pen,
   FileEdit,
+  Loader2,
   Sparkles,
   Video,
   X,
@@ -49,6 +50,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCreateBriefMutation } from "@/features/briefs/hooks/use-create-brief-mutation";
+import { useGenerateBriefScriptMutation } from "@/features/briefs/hooks/use-generate-brief-script-mutation";
 import { useUpdateBriefMutation } from "@/features/briefs/hooks/use-update-brief-mutation";
 import { useReviseBriefForOrderMutation } from "@/features/briefs/hooks/use-revise-brief-for-order-mutation";
 import { useGetBriefQuery } from "@/features/briefs/hooks/use-get-brief-query";
@@ -568,6 +570,105 @@ function BriefBrandNameFields({
   );
 }
 
+/**
+ * The AI branch of the script step: a generate button, then three takes to
+ * pick from.
+ *
+ * Deliberately a chooser and not a replace-what-you-have: picking copies the
+ * script into the editable field below, where the brand owns it. The options
+ * stay on screen afterwards so a pick can be changed, and so pressing
+ * Generate again is visibly a new set rather than an edit of the old one.
+ */
+function AiScriptGenerator({
+  isPending,
+  scripts,
+  onGenerate,
+  onPick,
+  currentScript,
+}: {
+  isPending: boolean;
+  scripts: string[];
+  onGenerate: () => void;
+  onPick: (script: string) => void;
+  /** What is in the script field now, to mark the option it came from. */
+  currentScript: string;
+}) {
+  const hasScript = currentScript.trim().length > 0;
+
+  return (
+    <div className="space-y-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          {scripts.length > 0
+            ? "Pick one to edit, or generate a new set."
+            : "Writes three options from the brief above. You can edit whichever you pick."}
+        </p>
+        <Button
+          type="button"
+          variant={scripts.length > 0 ? "outline" : "default"}
+          size="sm"
+          onClick={onGenerate}
+          disabled={isPending}
+        >
+          {isPending ? (
+            <Loader2 className="mr-1.5 size-4 animate-spin" />
+          ) : (
+            <Sparkles className="mr-1.5 size-4" />
+          )}
+          {isPending
+            ? "Writing…"
+            : scripts.length > 0
+              ? "Generate again"
+              : "Generate 3 scripts"}
+        </Button>
+      </div>
+
+      {scripts.length > 0 && (
+        <div className="grid gap-3 lg:grid-cols-3">
+          {scripts.map((script, index) => {
+            // Compared against the field rather than tracked as an index, so
+            // editing the script past recognition drops the mark instead of
+            // claiming the brand is still using an option they have rewritten.
+            const isPicked = script === currentScript;
+            return (
+              <button
+                key={`${index}-${script.slice(0, 24)}`}
+                type="button"
+                onClick={() => onPick(script)}
+                className={cn(
+                  "group flex h-full flex-col gap-2 rounded-lg border p-3 text-left transition hover:shadow-sm",
+                  isPicked
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-white hover:border-primary/50 dark:bg-card",
+                )}
+              >
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  Option {index + 1}
+                  {isPicked && (
+                    <Check className="size-3.5 text-primary" aria-hidden />
+                  )}
+                </span>
+                {/* Capped so three sit side by side; the full text lands in
+                    the editable field on pick. */}
+                <span className="line-clamp-[10] whitespace-pre-wrap text-xs leading-relaxed text-foreground/80">
+                  {script}
+                </span>
+                <span className="mt-auto pt-1 text-[11px] font-semibold text-primary">
+                  {isPicked
+                    ? "In the script field"
+                    : hasScript
+                      ? "Use this one instead"
+                      : "Use this one"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function getScriptOptionLabel(value: ScriptOptionValue) {
   switch (value) {
     case "BRAND_PROVIDED":
@@ -893,6 +994,60 @@ function CreateBriefPageContent() {
     control: form.control,
     name: "scriptOption",
   });
+  const watchScriptText = useWatch({
+    control: form.control,
+    name: "scriptText",
+  });
+
+  /**
+   * The three AI takes, held here rather than in the form.
+   *
+   * They are options, not an answer: only the one the brand picks becomes
+   * `scriptText` and gets saved. Keeping them out of form state also keeps
+   * them out of the saved draft, where a stale set of suggestions would be
+   * restored days later as though the brand had chosen them.
+   */
+  const [generatedScripts, setGeneratedScripts] = useState<string[]>([]);
+  const generateScriptMutation = useGenerateBriefScriptMutation({
+    onSuccess: (data) => setGeneratedScripts(data.scripts),
+  });
+
+  const handleGenerateScripts = () => {
+    const values = form.getValues();
+    generateScriptMutation.mutate({
+      brandName: effectiveBrandName || undefined,
+      industry: optionalString(values.industry),
+      isProduct: values.isProduct ?? true,
+      productName: optionalString(values.productName),
+      productDescription: optionalString(values.productDescription),
+      durationBucket: values.durationBucket as BriefDurationBucket | undefined,
+      contentType: values.contentType?.length
+        ? (values.contentType as BriefContentType[])
+        : undefined,
+      toneStyle: values.toneStyle?.length
+        ? (values.toneStyle as BriefToneStyle[])
+        : undefined,
+      shootLocationKind: values.shootLocationKind as
+        | BriefShootLocationKind
+        | undefined,
+      keyNoteToInclude: optionalString(values.keyNoteToInclude),
+      ctaNote: optionalString(values.ctaNote),
+      finalNotes: optionalString(values.finalNotes),
+      // Known only when the brief is written against an order, so the script
+      // can sound like the creator who will actually film it.
+      creatorNiche: creatorData?.primaryNiche ?? undefined,
+      creatorLanguages: creatorData?.languages?.length
+        ? creatorData.languages
+        : undefined,
+    });
+  };
+
+  const handlePickGeneratedScript = (script: string) => {
+    form.setValue("scriptText", script, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
 
   useEffect(() => {
     if (brandProfileState?.kind !== "ready") {
@@ -2097,7 +2252,19 @@ function CreateBriefPageContent() {
                       </div>
                     ))}
                   </div>
-                  {selectedScriptOption === "BRAND_PROVIDED" && (
+                  {selectedScriptOption === "AI_ASSISTED" && (
+                    <AiScriptGenerator
+                      isPending={generateScriptMutation.isPending}
+                      scripts={generatedScripts}
+                      onGenerate={handleGenerateScripts}
+                      onPick={handlePickGeneratedScript}
+                      currentScript={watchScriptText ?? ""}
+                    />
+                  )}
+
+                  {(selectedScriptOption === "BRAND_PROVIDED" ||
+                    (selectedScriptOption === "AI_ASSISTED" &&
+                      Boolean(watchScriptText?.trim()))) && (
                     <div className="space-y-2">
                       <Label
                         htmlFor="scriptText"
@@ -2111,6 +2278,12 @@ function CreateBriefPageContent() {
                         className="min-h-[140px] resize-y rounded-lg bg-white"
                         {...form.register("scriptText")}
                       />
+                      {selectedScriptOption === "AI_ASSISTED" && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Edit this freely — it saves with the brief exactly as
+                          you leave it.
+                        </p>
+                      )}
                       {form.formState.errors.scriptText && (
                         <p className="text-[11px] text-destructive">
                           {form.formState.errors.scriptText.message}

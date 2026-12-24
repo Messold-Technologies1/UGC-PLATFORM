@@ -20,12 +20,18 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { RequiredWorkspace } from '../auth/decorators/required-workspace.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { WorkspacePermissionGuard } from '../auth/guards/workspace-permission.guard';
 import { BriefsService } from './briefs.service';
+import { BriefScriptGeneratorService } from './brief-script-generator.service';
 import { BriefFieldOptionsResponseDto } from './dto/brief-field-options-response.dto';
+import {
+  GenerateBriefScriptDto,
+  GeneratedBriefScriptsResponseDto,
+} from './dto/generate-brief-script.dto';
 import { CreateBriefDto } from './dto/create-brief.dto';
 import { CreateBriefResponseDto } from './dto/create-brief-response.dto';
 import { UpdateBriefDto } from './dto/update-brief.dto';
@@ -45,7 +51,10 @@ import { brandActorParams } from '../brand-access/brand-actor-params.util';
 @ApiBearerAuth()
 @Controller('briefs')
 export class BriefsController {
-  constructor(private readonly briefsService: BriefsService) {}
+  constructor(
+    private readonly briefsService: BriefsService,
+    private readonly briefScriptGenerator: BriefScriptGeneratorService,
+  ) {}
 
   @Get('field-options')
   @ApiOperation({
@@ -71,6 +80,26 @@ export class BriefsController {
       ...brandActorParams(req),
     });
     return { items };
+  }
+
+  @Post('generate-script')
+  @RequiredWorkspace('BRAND')
+  @UseGuards(JwtAuthGuard, WorkspacePermissionGuard)
+  // An AI call per press, so this is metered tighter than the ordinary brief
+  // writes. Enough for a brand to try a few angles, not enough to loop on.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Generate three script options for a brief with AI',
+    description:
+      'Takes the brief as it stands in the form — nothing has to be saved first — and returns three different takes the brand can pick from and edit. Nothing is stored; the chosen script saves with the brief as ordinary script text. Returns 503 when AI is not configured.',
+  })
+  @ApiOkResponse({ type: GeneratedBriefScriptsResponseDto })
+  async generateScript(
+    @Body() dto: GenerateBriefScriptDto,
+  ): Promise<GeneratedBriefScriptsResponseDto> {
+    const scripts = await this.briefScriptGenerator.generateScripts(dto);
+    return { scripts };
   }
 
   @Post('uploads/presign-product-image')
@@ -230,4 +259,3 @@ export class BriefsController {
     return this.briefsService.createBrief({ ...brandActorParams(req), dto });
   }
 }
-

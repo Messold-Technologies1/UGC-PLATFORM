@@ -313,6 +313,14 @@ export const envValidationSchema = Joi.object({
   OPENROUTER_BIO_MODEL: Joi.string()
     .optional()
     .default('google/gemini-2.5-flash-lite'),
+  /**
+   * Model id used for brief script generation. Its own variable so a script
+   * model can be swapped without disturbing bios; both default to the same
+   * cheap, fast model.
+   */
+  OPENROUTER_SCRIPT_MODEL: Joi.string()
+    .optional()
+    .default('google/gemini-2.5-flash-lite'),
   OPENROUTER_TIMEOUT_MS: Joi.number()
     .integer()
     .min(1_000)

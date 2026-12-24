@@ -1,0 +1,260 @@
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import { OpenRouterError } from '../ai/openrouter.client';
+import type {
+  ChatCompletionParams,
+  OpenRouterClient,
+} from '../ai/openrouter.client';
+import { BriefScriptGeneratorService } from './brief-script-generator.service';
+import type { GenerateBriefScriptDto } from './dto/generate-brief-script.dto';
+
+/** The minimum a brief needs before the service will write anything. */
+const BRIEF: GenerateBriefScriptDto = {
+  productName: 'Vitamin C Face Serum',
+  productDescription: 'Brightens skin and fades dark spots.',
+};
+
+function build(reply: string | Error, config: Record<string, string> = {}) {
+  // Recorded by hand rather than read back off jest's `mock.calls`, which is
+  // loosely typed enough that every assertion on it reads as `any`.
+  const calls: ChatCompletionParams[] = [];
+  const chatComplete = jest.fn((params: ChatCompletionParams) => {
+    calls.push(params);
+    return reply instanceof Error
+      ? Promise.reject(reply)
+      : Promise.resolve(reply);
+  });
+  const openRouter = {
+    isConfigured: () => true,
+    chatComplete,
+  } as unknown as OpenRouterClient;
+  const configService = {
+    get: (key: string, fallback?: string) => config[key] ?? fallback,
+  } as unknown as ConfigService;
+
+  return {
+    service: new BriefScriptGeneratorService(openRouter, configService),
+    chatComplete,
+    calls,
+  };
+}
+
+/** The prompt the service actually sent, for asserting on its content. */
+function promptOf(calls: ChatCompletionParams[]): string {
+  return calls[0].user;
+}
+
+describe('BriefScriptGeneratorService', () => {
+  const threeScripts = JSON.stringify([
+    'HOOK: One\nBODY: ...\nCTA: Buy',
+    'HOOK: Two\nBODY: ...\nCTA: Buy',
+    'HOOK: Three\nBODY: ...\nCTA: Buy',
+  ]);
+
+  it('returns the three scripts the model wrote', async () => {
+    const { service } = build(threeScripts);
+    await expect(service.generateScripts(BRIEF)).resolves.toHaveLength(3);
+  });
+
+  it('refuses when AI is not configured, rather than calling the network', async () => {
+    const chatComplete = jest.fn();
+    const service = new BriefScriptGeneratorService(
+      {
+        isConfigured: () => false,
+        chatComplete,
+      } as unknown as OpenRouterClient,
+      { get: (_k: string, f?: string) => f } as unknown as ConfigService,
+    );
+
+    await expect(service.generateScripts(BRIEF)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(chatComplete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a brief with nothing to write about', async () => {
+    // Generate is pressed mid-form, before the form's own validation. With no
+    // name and no description the model would invent a product, which is the
+    // one failure a brand cannot spot at a glance.
+    const { service, chatComplete } = build(threeScripts);
+
+    await expect(
+      service.generateScripts({ brandName: 'GlowUp', toneStyle: ['FUNNY'] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(chatComplete).not.toHaveBeenCalled();
+  });
+
+  it('writes from a description alone, with no name yet', async () => {
+    const { service } = build(threeScripts);
+    await expect(
+      service.generateScripts({ productDescription: 'A serum.' }),
+    ).resolves.toHaveLength(3);
+  });
+
+  it('turns an upstream failure into a retryable 503', async () => {
+    const { service } = build(new OpenRouterError('OpenRouter responded 429'));
+    await expect(service.generateScripts(BRIEF)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+
+  describe('parsing what the model returned', () => {
+    it('unwraps a markdown fence', async () => {
+      // Asked for a bare array, models fence it often enough that failing on
+      // it would be a self-inflicted outage.
+      const { service } = build('```json\n' + threeScripts + '\n```');
+      await expect(service.generateScripts(BRIEF)).resolves.toHaveLength(3);
+    });
+
+    it('finds the array inside surrounding commentary', async () => {
+      const { service } = build(
+        `Sure! Here are three scripts:\n${threeScripts}\nHope these help.`,
+      );
+      await expect(service.generateScripts(BRIEF)).resolves.toHaveLength(3);
+    });
+
+    it('drops entries that are not usable strings', async () => {
+      const { service } = build(
+        JSON.stringify(['HOOK: One', '', null, 42, 'HOOK: Two']),
+      );
+      await expect(service.generateScripts(BRIEF)).resolves.toEqual([
+        'HOOK: One',
+        'HOOK: Two',
+      ]);
+    });
+
+    it('never hands back more than three', async () => {
+      const { service } = build(
+        JSON.stringify(['a', 'b', 'c', 'd', 'e'].map((s) => `HOOK: ${s}`)),
+      );
+      await expect(service.generateScripts(BRIEF)).resolves.toHaveLength(3);
+    });
+
+    it('fails loudly when nothing usable came back', async () => {
+      // Better a "try again" than one blank card in a chooser of three.
+      const { service } = build('I cannot help with that.');
+      await expect(service.generateScripts(BRIEF)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+  });
+
+  describe('sanitising', () => {
+    it('strips links, handles and hashtags the prompt already banned', async () => {
+      const { service } = build(
+        JSON.stringify([
+          'HOOK: Try it at https://example.com now @glowup #skincare',
+        ]),
+      );
+      const [script] = await service.generateScripts(BRIEF);
+
+      expect(script).not.toMatch(/https?:\/\//);
+      expect(script).not.toContain('@glowup');
+      expect(script).not.toContain('#skincare');
+    });
+
+    it('clamps a script to what the brief field can hold', async () => {
+      // The form caps the script at 10,000 characters, so anything longer
+      // would generate fine and then refuse to save.
+      const { service } = build(JSON.stringify(['x'.repeat(12_000)]));
+      const [script] = await service.generateScripts(BRIEF);
+      expect(script.length).toBeLessThanOrEqual(10_000);
+    });
+  });
+
+  describe('the prompt it builds', () => {
+    it('gives a concrete length even when the brand did not pick one', async () => {
+      // durationBucket is optional and defaults to NOT_SURE, so most briefs
+      // arrive without it; "creator decides" is no use as a word budget.
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts(BRIEF);
+
+      expect(promptOf(calls)).toMatch(/Length: about 30 seconds/);
+    });
+
+    it('passes the chosen length through', async () => {
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts({ ...BRIEF, durationBucket: 'SEC_0_15' });
+
+      expect(promptOf(calls)).toMatch(/Length: about 15 seconds/);
+    });
+
+    it('names the real choices and drops "creator decides" beside them', async () => {
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts({
+        ...BRIEF,
+        toneStyle: ['FUNNY', 'CREATOR_DECIDES'],
+      });
+
+      expect(promptOf(calls)).toContain('Tone: funny');
+    });
+
+    it('keeps "creator decides" when it is the only answer', async () => {
+      // An empty line reads to the model as a field the brand skipped, which
+      // is a different thing from the brand leaving it open on purpose.
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts({
+        ...BRIEF,
+        toneStyle: ['CREATOR_DECIDES'],
+      });
+
+      expect(promptOf(calls)).toContain("Tone: creator's choice");
+    });
+
+    it('calls it a service when the brief is not for a product', async () => {
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts({ ...BRIEF, isProduct: false });
+
+      const prompt = promptOf(calls);
+      expect(prompt).toContain('Service name:');
+      expect(prompt).not.toContain('Product name:');
+    });
+
+    it("writes in the creator's first language when one is known", async () => {
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts({
+        ...BRIEF,
+        creatorLanguages: ['Hindi', 'English'],
+      });
+
+      expect(promptOf(calls)).toMatch(/Language: write .* in Hindi/);
+    });
+
+    it('says nothing about a creator on a library brief', async () => {
+      // No order yet, so there is no creator to sound like.
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts(BRIEF);
+
+      const prompt = promptOf(calls);
+      expect(prompt).not.toContain('Language:');
+      expect(prompt).not.toContain('niche');
+    });
+
+    it("marks the brand's do's and don'ts as overriding", async () => {
+      const { service, calls } = build(threeScripts);
+      await service.generateScripts({
+        ...BRIEF,
+        finalNotes: 'Avoid medical claims.',
+      });
+
+      expect(promptOf(calls)).toContain(
+        "Do's and don'ts (these override everything): Avoid medical claims.",
+      );
+    });
+  });
+
+  it('uses the cheap default model, and the override when one is set', async () => {
+    const plain = build(threeScripts);
+    await plain.service.generateScripts(BRIEF);
+    expect(plain.calls[0].model).toBe('google/gemini-2.5-flash-lite');
+
+    const overridden = build(threeScripts, {
+      OPENROUTER_SCRIPT_MODEL: 'openai/gpt-4o-mini',
+    });
+    await overridden.service.generateScripts(BRIEF);
+    expect(overridden.calls[0].model).toBe('openai/gpt-4o-mini');
+  });
+});

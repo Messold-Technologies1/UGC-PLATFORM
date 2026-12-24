@@ -106,3 +106,31 @@ export type CreateBriefPayload = {
 export type CreateBriefResponse = {
   id: string;
 };
+
+/**
+ * The brief as it stands in the form, for AI script generation. A subset of
+ * CreateBriefPayload — only what turns into a sentence of prompt — plus the
+ * booked creator's details, which are known when the brief is written against
+ * an order and absent for a library brief.
+ */
+export type GenerateBriefScriptPayload = {
+  brandName?: string;
+  industry?: string;
+  isProduct?: boolean;
+  productName?: string;
+  productDescription?: string;
+  durationBucket?: BriefDurationBucket;
+  contentType?: BriefContentType[];
+  toneStyle?: BriefToneStyle[];
+  shootLocationKind?: BriefShootLocationKind;
+  keyNoteToInclude?: string;
+  ctaNote?: string;
+  finalNotes?: string;
+  creatorNiche?: string;
+  creatorLanguages?: string[];
+};
+
+export type GenerateBriefScriptResponse = {
+  /** Three different takes on the brief. */
+  scripts: string[];
+};

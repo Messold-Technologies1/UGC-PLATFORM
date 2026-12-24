@@ -96,8 +96,18 @@ describe('BriefScriptGeneratorService', () => {
 
   it('turns an upstream failure into a retryable 503', async () => {
     const { service } = build(new OpenRouterError('OpenRouter responded 429'));
-    await expect(service.generateScripts(BRIEF)).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
+    await expect(service.generateScripts(BRIEF)).rejects.toThrow(
+      /provider could not be reached/i,
+    );
+  });
+
+  it('says plainly which of the two failures happened', async () => {
+    // Both are 503s a brand is told to retry, but "the provider is down" and
+    // "the model wrote nonsense" need different people to look at them, and
+    // one identical message for both hides that.
+    const unreadable = build('I cannot help with that.');
+    await expect(unreadable.service.generateScripts(BRIEF)).rejects.toThrow(
+      /wrote something unusable/i,
     );
   });
 
@@ -138,6 +148,58 @@ describe('BriefScriptGeneratorService', () => {
       const { service } = build('I cannot help with that.');
       await expect(service.generateScripts(BRIEF)).rejects.toBeInstanceOf(
         ServiceUnavailableException,
+      );
+    });
+  });
+
+  describe('when the model ignores the JSON instruction', () => {
+    // A small model sometimes just writes the scripts out. That reply is
+    // exactly what was wanted in the wrong wrapper, and it should not reach
+    // the brand as "the AI is down".
+    const prose = [
+      'Here are three scripts for you:',
+      '',
+      'HOOK: One\nBODY: First body.\nCTA: Buy',
+      '',
+      'HOOK: Two\nBODY: Second body.\nCTA: Buy',
+      '',
+      'HOOK: Three\nBODY: Third body.\nCTA: Buy',
+    ].join('\n');
+
+    it('reads the scripts straight out of prose', async () => {
+      const { service } = build(prose);
+      const scripts = await service.generateScripts(BRIEF);
+
+      expect(scripts).toHaveLength(3);
+      expect(scripts[0]).toContain('HOOK: One');
+      expect(scripts[2]).toContain('HOOK: Three');
+    });
+
+    it('drops the preamble before the first script', async () => {
+      const { service } = build(prose);
+      const [first] = await service.generateScripts(BRIEF);
+      expect(first).not.toContain('Here are three scripts');
+    });
+
+    it('salvages a reply the token ceiling cut off mid-JSON', async () => {
+      // finish_reason "length" leaves unparseable JSON whose first entries
+      // are perfectly good scripts.
+      const truncated =
+        '[\n  "HOOK: One\\nBODY: First.\\nCTA: Buy",\n  "HOOK: Two\\nBODY: Sec';
+      const { service } = build(truncated);
+      const scripts = await service.generateScripts(BRIEF);
+
+      expect(scripts.length).toBeGreaterThanOrEqual(1);
+      expect(scripts[0]).toContain('HOOK: One');
+      // The escapes a half-parsed JSON string leaves behind are cleaned up.
+      expect(scripts[0]).not.toContain('\\n');
+      expect(scripts[0]).toContain('\nBODY: First.');
+    });
+
+    it('still refuses a reply with no scripts in it at all', async () => {
+      const { service } = build('Sorry, I am unable to help with that.');
+      await expect(service.generateScripts(BRIEF)).rejects.toThrow(
+        /wrote something unusable/i,
       );
     });
   });

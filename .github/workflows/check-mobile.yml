@@ -1,0 +1,62 @@
+name: Check mobile
+
+# The Flutter app has no deploy step yet -- store releases are built and signed
+# elsewhere -- so this is a plain correctness gate: does it analyse clean and do
+# the widget tests pass. Path-filtered like the two deploy workflows, so server
+# and client changes never pay for it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/check-mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/check-mobile.yml'
+  workflow_dispatch:
+
+concurrency:
+  # Deliberately NOT the shared `deploy-ec2` group: this touches no
+  # infrastructure, so there is nothing for it to race against.
+  group: check-mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          # Pinned, not `stable`: an SDK bump should be a commit someone made
+          # on purpose, not a build that breaks on a Tuesday.
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check formatting
+        run: dart format --set-exit-if-changed lib test tool
+
+      - name: Check generated files are current
+        # `.g.dart` and the theme files are committed. If a model or the token
+        # file changed without the generator being re-run, the tree is dirty
+        # here and the build fails rather than drifting quietly.
+        run: |
+          dart run build_runner build
+          node tool/gen_tokens.mjs
+          git diff --exit-code -- lib
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, Suspense } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Loader2, MessageSquare } from "lucide-react";
+import { AlertCircle, ExternalLink, Loader2, MessageSquare } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   MessagingConversation,
   type MessageDeliveryStatus,
@@ -48,8 +50,20 @@ import {
 import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
 
+type MessagingPortal = "brand" | "creator" | "agency";
+
 interface MessagingInterfaceProps {
   role: "brand" | "creator";
+  /**
+   * Which dashboard the inbox is rendered in. Agencies use the brand chat
+   * APIs but their order pages live under /agency, so the portal decides
+   * where the "View order" link points.
+   */
+  portal?: MessagingPortal;
+}
+
+function orderDetailHref(portal: MessagingPortal, orderId: string) {
+  return `/${portal}/orders/${orderId}`;
 }
 
 type ChatOrderSummary = {
@@ -220,10 +234,12 @@ function isMessageReadByOther(
 function ActiveOrderConversation({
   conversation,
   role,
+  portal,
   onBack,
 }: {
   conversation: OrderConversation;
   role: "brand" | "creator";
+  portal: MessagingPortal;
   onBack: () => void;
 }) {
   const { user } = useAuth();
@@ -426,6 +442,19 @@ function ActiveOrderConversation({
       className="h-full rounded-none border-0 bg-transparent shadow-none"
       emptyState="No chat messages yet."
       hasMoreMessages={messagesQuery.hasNextPage}
+      headerAction={
+        <Button
+          asChild
+          className="h-8 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs font-semibold"
+          size="sm"
+          variant="outline"
+        >
+          <Link href={orderDetailHref(portal, orderId)}>
+            <ExternalLink className="size-3.5" />
+            <span className="hidden sm:inline">View order</span>
+          </Link>
+        </Button>
+      }
       headerAvatarUrl={otherParticipant.avatar}
       headerSubtitle={
         hasSupport
@@ -467,7 +496,11 @@ function ActiveOrderConversation({
 function MessagingInterfaceContent({
   initialOrderId,
   role,
-}: MessagingInterfaceProps & { initialOrderId: string | null }) {
+  portal,
+}: MessagingInterfaceProps & {
+  initialOrderId: string | null;
+  portal: MessagingPortal;
+}) {
   const { user } = useAuth();
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
@@ -563,6 +596,7 @@ function MessagingInterfaceContent({
                 <ActiveOrderConversation
                   conversation={selectedConversation}
                   onBack={() => setSelectedConversationId(null)}
+                  portal={portal}
                   role={role}
                 />
               ) : (
@@ -594,6 +628,7 @@ function MessagingInterfaceInner(props: MessagingInterfaceProps) {
       {...props}
       key={orderIdParam ?? "inbox"}
       initialOrderId={orderIdParam}
+      portal={props.portal ?? props.role}
     />
   );
 }

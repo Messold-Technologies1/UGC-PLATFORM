@@ -1,0 +1,755 @@
+{
+ "name": "GoCollab",
+ "version": 1,
+ "color": {
+  "themes": [
+   {
+    "id": "light",
+    "name": "Light (rose)"
+   }
+  ],
+  "tokens": [
+   {
+    "name": "skeleton-color",
+    "value": {
+     "light": "#ece7dd"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "skeleton-dark-color",
+    "value": {
+     "light": "#26221c"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "background",
+    "value": {
+     "light": "oklch(0.998 0.003 17)"
+    },
+    "usage": "Page background. Text on it uses foreground."
+   },
+   {
+    "name": "foreground",
+    "value": {
+     "light": "oklch(0.19 0.01 17)"
+    },
+    "usage": "Body and heading text on background and card."
+   },
+   {
+    "name": "card",
+    "value": {
+     "light": "oklch(1 0 0)"
+    },
+    "usage": "Card surfaces."
+   },
+   {
+    "name": "card-foreground",
+    "value": {
+     "light": "oklch(0.19 0.01 17)"
+    },
+    "usage": "Text on card."
+   },
+   {
+    "name": "popover",
+    "value": {
+     "light": "oklch(1 0 0)"
+    },
+    "usage": "Menus and popovers."
+   },
+   {
+    "name": "popover-foreground",
+    "value": {
+     "light": "oklch(0.19 0.01 17)"
+    },
+    "usage": "Text on popover."
+   },
+   {
+    "name": "primary",
+    "value": {
+     "light": "#e11d48"
+    },
+    "usage": "Main actions, links, focus. The app applies the rose theme by default, so this is the rose value."
+   },
+   {
+    "name": "primary-foreground",
+    "value": {
+     "light": "#fff1f2"
+    },
+    "usage": "Text on primary."
+   },
+   {
+    "name": "secondary",
+    "value": {
+     "light": "oklch(0.969 0.002 17.2)"
+    },
+    "usage": "Secondary buttons and badges."
+   },
+   {
+    "name": "secondary-foreground",
+    "value": {
+     "light": "oklch(0.27 0.007 17.1)"
+    },
+    "usage": "Text on secondary."
+   },
+   {
+    "name": "muted",
+    "value": {
+     "light": "oklch(0.976 0.004 17.4)"
+    },
+    "usage": "Quiet fills, tab track, hover."
+   },
+   {
+    "name": "muted-foreground",
+    "value": {
+     "light": "oklch(0.56 0.012 17.1)"
+    },
+    "usage": "Supporting text and placeholders on background and card."
+   },
+   {
+    "name": "accent",
+    "value": {
+     "light": "#ffe4e6"
+    },
+    "usage": "Soft highlight fill."
+   },
+   {
+    "name": "accent-foreground",
+    "value": {
+     "light": "#be123c"
+    },
+    "usage": "Text on accent."
+   },
+   {
+    "name": "destructive",
+    "value": {
+     "light": "oklch(0.637 0.237 25.33)"
+    },
+    "usage": "Errors and destructive actions."
+   },
+   {
+    "name": "destructive-foreground",
+    "value": {
+     "light": "oklch(0.971 0.013 17.38)"
+    },
+    "usage": "Text on a solid destructive fill."
+   },
+   {
+    "name": "border",
+    "value": {
+     "light": "oklch(0.928 0.005 17.22)"
+    },
+    "usage": "Card and divider borders."
+   },
+   {
+    "name": "input",
+    "value": {
+     "light": "oklch(0.928 0.005 17.22)"
+    },
+    "usage": "Input borders and unchecked switch track."
+   },
+   {
+    "name": "ring",
+    "value": {
+     "light": "#e11d48"
+    },
+    "usage": "Focus ring."
+   },
+   {
+    "name": "chart-1",
+    "value": {
+     "light": "#e11d48"
+    },
+    "usage": "Chart series."
+   },
+   {
+    "name": "chart-2",
+    "value": {
+     "light": "#fb7185"
+    },
+    "usage": "Chart series."
+   },
+   {
+    "name": "chart-3",
+    "value": {
+     "light": "oklch(0.769 0.188 70.08)"
+    },
+    "usage": "Chart series."
+   },
+   {
+    "name": "chart-4",
+    "value": {
+     "light": "oklch(0.696 0.17 162.48)"
+    },
+    "usage": "Chart series."
+   },
+   {
+    "name": "chart-5",
+    "value": {
+     "light": "oklch(0.623 0.214 282.78)"
+    },
+    "usage": "Chart series."
+   },
+   {
+    "name": "sidebar",
+    "value": {
+     "light": "oklch(0.985 0.004 17.1)"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "sidebar-foreground",
+    "value": {
+     "light": "oklch(0.19 0.01 17)"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "sidebar-primary",
+    "value": {
+     "light": "#e11d48"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "sidebar-primary-foreground",
+    "value": {
+     "light": "#fff1f2"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "sidebar-accent",
+    "value": {
+     "light": "#ffe4e6"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "sidebar-accent-foreground",
+    "value": {
+     "light": "#be123c"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "sidebar-border",
+    "value": {
+     "light": "oklch(0.944 0.006 17.2)"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "sidebar-ring",
+    "value": {
+     "light": "#e11d48"
+    },
+    "usage": "Dashboard sidebar."
+   },
+   {
+    "name": "gc-brand",
+    "value": {
+     "light": "#e8384f"
+    },
+    "usage": "Brand red on public creator profile pages (gc templates)."
+   },
+   {
+    "name": "gc-brand-hover",
+    "value": {
+     "light": "#d42b42"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-brand-soft",
+    "value": {
+     "light": "#ffe3ea"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-brand-muted",
+    "value": {
+     "light": "#f6c9d2"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-ink",
+    "value": {
+     "light": "#16161a"
+    },
+    "usage": "Headings on creator profile pages."
+   },
+   {
+    "name": "gc-ink-soft",
+    "value": {
+     "light": "#2e2c33"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-ink-muted",
+    "value": {
+     "light": "#4a474f"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-muted",
+    "value": {
+     "light": "#5e5a63"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-muted-soft",
+    "value": {
+     "light": "#6b6870"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-muted-faint",
+    "value": {
+     "light": "#8a8a8a"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-surface",
+    "value": {
+     "light": "#f6f4f5"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-surface-alt",
+    "value": {
+     "light": "#f1eef2"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-line",
+    "value": {
+     "light": "#eeecef"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-line-soft",
+    "value": {
+     "light": "#f0eef1"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-success",
+    "value": {
+     "light": "#16b26b"
+    },
+    "usage": "Success marks on creator profile pages."
+   },
+   {
+    "name": "gc-success-soft",
+    "value": {
+     "light": "#e9f8f0"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-success-ink",
+    "value": {
+     "light": "#0e7a46"
+    },
+    "usage": "Public creator profile pages."
+   },
+   {
+    "name": "gc-tint-rose",
+    "value": {
+     "light": "#ffe3ea"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-rose-ink",
+    "value": {
+     "light": "#c9283f"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-mint",
+    "value": {
+     "light": "#ddf5e8"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-mint-ink",
+    "value": {
+     "light": "#0e7a46"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-violet",
+    "value": {
+     "light": "#ede4fd"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-violet-ink",
+    "value": {
+     "light": "#6b34c4"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-sky",
+    "value": {
+     "light": "#e1edfd"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-sky-ink",
+    "value": {
+     "light": "#1f5fc2"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-amber",
+    "value": {
+     "light": "#ffebd6"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "gc-tint-amber-ink",
+    "value": {
+     "light": "#d9822b"
+    },
+    "usage": "Niche category pills on creator profile pages; each -ink sits on its matching tint."
+   },
+   {
+    "name": "primary-container",
+    "value": {
+     "light": "#b28cff"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "on-primary-fixed",
+    "value": {
+     "light": "#000000"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "error-container",
+    "value": {
+     "light": "#a70138"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "lime",
+    "value": {
+     "light": "#c6ff3d"
+    },
+    "usage": "Marketing CTAs and stickers. Pair with lime-foreground."
+   },
+   {
+    "name": "lime-foreground",
+    "value": {
+     "light": "#181313"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "pink",
+    "value": {
+     "light": "#ff5da2"
+    },
+    "usage": "Stickers and marketing fills."
+   },
+   {
+    "name": "pink-foreground",
+    "value": {
+     "light": "#ffffff"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "deep-pink",
+    "value": {
+     "light": "#b3123f"
+    },
+    "usage": "Text accents, checks and signup CTAs."
+   },
+   {
+    "name": "deep-pink-foreground",
+    "value": {
+     "light": "#ffffff"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "sky",
+    "value": {
+     "light": "#62d6ff"
+    },
+    "usage": "Sticker tone."
+   },
+   {
+    "name": "sky-foreground",
+    "value": {
+     "light": "#181313"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "grape",
+    "value": {
+     "light": "#8b5cf6"
+    },
+    "usage": "Sticker tone."
+   },
+   {
+    "name": "grape-foreground",
+    "value": {
+     "light": "#ffffff"
+    },
+    "usage": "Defined in globals.css."
+   },
+   {
+    "name": "blush-50",
+    "value": {
+     "light": "#fff7f9"
+    },
+    "usage": "Pink wash ramp for marketing pages."
+   },
+   {
+    "name": "blush-100",
+    "value": {
+     "light": "#ffeff4"
+    },
+    "usage": "Pink wash ramp for marketing pages."
+   },
+   {
+    "name": "blush-150",
+    "value": {
+     "light": "#fce3eb"
+    },
+    "usage": "Pink wash ramp for marketing pages."
+   },
+   {
+    "name": "blush-200",
+    "value": {
+     "light": "#f9d2df"
+    },
+    "usage": "Pink wash ramp for marketing pages."
+   },
+   {
+    "name": "blush-300",
+    "value": {
+     "light": "#f5afc6"
+    },
+    "usage": "Pink wash ramp for marketing pages."
+   },
+   {
+    "name": "blush-400",
+    "value": {
+     "light": "#ffa8c5"
+    },
+    "usage": "Pink wash ramp for marketing pages."
+   },
+   {
+    "name": "blush-700",
+    "value": {
+     "light": "{deep-pink}"
+    },
+    "usage": "Pink wash ramp for marketing pages."
+   },
+   {
+    "name": "plum-50",
+    "value": {
+     "light": "#f9f5f7"
+    },
+    "usage": "Brand registration palette."
+   },
+   {
+    "name": "plum-150",
+    "value": {
+     "light": "#e8dde2"
+    },
+    "usage": "Brand registration palette."
+   },
+   {
+    "name": "plum-300",
+    "value": {
+     "light": "#c9a9b8"
+    },
+    "usage": "Brand registration palette."
+   },
+   {
+    "name": "plum-500",
+    "value": {
+     "light": "#a8798c"
+    },
+    "usage": "Brand registration palette."
+   },
+   {
+    "name": "plum-700",
+    "value": {
+     "light": "#6e2545"
+    },
+    "usage": "Accent of the brand registration flow."
+   },
+   {
+    "name": "ash-50",
+    "value": {
+     "light": "#f7f6f6"
+    },
+    "usage": "Brand registration palette."
+   },
+   {
+    "name": "ash-150",
+    "value": {
+     "light": "#e7e4e4"
+    },
+    "usage": "Brand registration palette."
+   },
+   {
+    "name": "ash-300",
+    "value": {
+     "light": "#c7c1c2"
+    },
+    "usage": "Brand registration palette."
+   }
+  ]
+ },
+ "type": {
+  "fonts": [
+   {
+    "family": "Satoshi",
+    "file": "fonts/Satoshi-Variable.woff2",
+    "weight": "300 900"
+   },
+   {
+    "family": "Figtree",
+    "file": "fonts/Figtree-latin.woff2",
+    "weight": "300 900"
+   }
+  ],
+  "families": {
+   "sans": "Satoshi, ui-sans-serif, system-ui, sans-serif",
+   "figtree": "Figtree, ui-sans-serif, system-ui, sans-serif"
+  },
+  "groups": [
+   {
+    "name": "Headings",
+    "family": "sans",
+    "styles": [
+     {
+      "name": "display",
+      "fontSize": "36px",
+      "lineHeight": "40px",
+      "fontWeight": 700,
+      "usage": "Large page titles (text-4xl).",
+      "letterSpacing": "-0.025em"
+     },
+     {
+      "name": "title-lg",
+      "fontSize": "30px",
+      "lineHeight": "36px",
+      "fontWeight": 700,
+      "usage": "Page titles (text-3xl).",
+      "letterSpacing": "-0.025em"
+     },
+     {
+      "name": "title",
+      "fontSize": "24px",
+      "lineHeight": "32px",
+      "fontWeight": 700,
+      "usage": "Section titles (text-2xl).",
+      "letterSpacing": "-0.025em"
+     },
+     {
+      "name": "heading",
+      "fontSize": "20px",
+      "lineHeight": "28px",
+      "fontWeight": 700,
+      "usage": "Card group headings (text-xl).",
+      "letterSpacing": "-0.025em"
+     },
+     {
+      "name": "subheading",
+      "fontSize": "18px",
+      "lineHeight": "28px",
+      "fontWeight": 700,
+      "usage": "Sub-headings (text-lg).",
+      "letterSpacing": "-0.025em"
+     }
+    ]
+   },
+   {
+    "name": "Text",
+    "family": "sans",
+    "styles": [
+     {
+      "name": "body-lg",
+      "fontSize": "16px",
+      "lineHeight": "24px",
+      "fontWeight": 400,
+      "usage": "Inputs on small screens and lead copy (text-base)."
+     },
+     {
+      "name": "body",
+      "fontSize": "14px",
+      "lineHeight": "20px",
+      "fontWeight": 400,
+      "usage": "Default body text (text-sm)."
+     },
+     {
+      "name": "label",
+      "fontSize": "14px",
+      "lineHeight": "20px",
+      "fontWeight": 500,
+      "usage": "Buttons, labels, tabs."
+     },
+     {
+      "name": "caption",
+      "fontSize": "12px",
+      "lineHeight": "16px",
+      "fontWeight": 500,
+      "usage": "Badges and meta text (text-xs)."
+     }
+    ]
+   }
+  ]
+ },
+ "meta": {
+  "source": "github",
+  "repo": "Messold-Technologies1/UGC-PLATFORM",
+  "ref": "main@b216713",
+  "package": "client",
+  "paths": {
+   "tokens": [
+    "client/app/globals.css"
+   ],
+   "fonts": [
+    "client/app/fonts"
+   ],
+   "assets": [
+    "client/public"
+   ]
+  },
+  "synced": "2026-12-28"
+ }
+}

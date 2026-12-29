@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cookie_jar/cookie_jar.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:path_provider/path_provider.dart';
@@ -19,21 +20,29 @@ class ApiClient {
   ApiClient._(this._dio, this._jar);
 
   final Dio _dio;
-  final PersistCookieJar _jar;
+
+  /// Null on web. A browser owns its cookie store and will not hand `httpOnly`
+  /// cookies to JavaScript, so there is nothing for a jar to hold -- the
+  /// `withCredentials` flag below makes the browser attach them itself.
+  final PersistCookieJar? _jar;
 
   Dio get raw => _dio;
 
   static Future<ApiClient> create({
     required Future<void> Function() onSessionExpired,
   }) async {
-    final dir = await getApplicationDocumentsDirectory();
-    final jar = PersistCookieJar(
-      // `ignoreExpires: false` means an expired refresh cookie is dropped on
-      // load, so a user away for longer than JWT_REFRESH_EXPIRY lands on the
-      // login screen instead of firing a doomed refresh.
-      ignoreExpires: false,
-      storage: FileStorage('${dir.path}/.gc_cookies/'),
-    );
+    // `path_provider` has no web implementation, so this must not run there.
+    PersistCookieJar? jar;
+    if (!kIsWeb) {
+      final dir = await getApplicationDocumentsDirectory();
+      jar = PersistCookieJar(
+        // `ignoreExpires: false` means an expired refresh cookie is dropped on
+        // load, so a user away for longer than JWT_REFRESH_EXPIRY lands on the
+        // login screen instead of firing a doomed refresh.
+        ignoreExpires: false,
+        storage: FileStorage('${dir.path}/.gc_cookies/'),
+      );
+    }
 
     BaseOptions options() => BaseOptions(
       baseUrl: Env.apiBaseUrl,
@@ -48,11 +57,12 @@ class ApiClient {
 
     // Shares the cookie jar, carries no AuthInterceptor: used for the refresh
     // call and for replaying a request, neither of which may recurse.
-    final bare = Dio(options())..interceptors.add(CookieManager(jar));
+    final bare = Dio(options());
+    if (jar != null) bare.interceptors.add(CookieManager(jar));
 
     final dio = Dio(options())
       ..interceptors.addAll([
-        CookieManager(jar),
+        if (jar != null) CookieManager(jar),
         AuthInterceptor(
           refreshClient: () => bare,
           onSessionExpired: onSessionExpired,
@@ -66,7 +76,12 @@ class ApiClient {
 
   /// Drops every stored cookie. Call after `POST /auth/logout`, and whenever a
   /// refresh fails, so no stale credential is replayed.
-  Future<void> clearSession() => _jar.deleteAll();
+  ///
+  /// A no-op on web, where the cookies are `httpOnly` and out of reach of this
+  /// code. There the server clearing them on `POST /auth/logout` is the only
+  /// thing that ends the session -- which is why [AuthController.signOut]
+  /// calls the endpoint before it touches local state.
+  Future<void> clearSession() async => _jar?.deleteAll();
 
   Future<T> get<T>(
     String path, {

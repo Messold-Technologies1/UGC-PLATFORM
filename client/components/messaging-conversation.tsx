@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ReactNode,
   type SyntheticEvent,
 } from "react";
 import {
@@ -107,6 +108,8 @@ type MessagingConversationProps = {
   headerSubtitle?: string | null;
   headerAvatarUrl?: string | null;
   hideHeaderAvatar?: boolean;
+  /** Rendered in the header's right-hand slot (e.g. a "View order" link). */
+  headerAction?: ReactNode;
   readOnly?: boolean;
   readOnlyMessage?: string;
   showSenderNames?: boolean;
@@ -309,6 +312,7 @@ export function MessagingConversation({
   headerSubtitle,
   headerAvatarUrl,
   hideHeaderAvatar = false,
+  headerAction,
   readOnly = false,
   readOnlyMessage = "This order is no longer active. The chat is read-only.",
   showSenderNames = false,
@@ -536,7 +540,10 @@ export function MessagingConversation({
             ) : null}
           </div>
         </div>
-        {readOnly ? null : <UserActionsMenu />}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {headerAction}
+          {readOnly ? null : <UserActionsMenu />}
+        </div>
       </div>
 
       <ScrollArea className="flex-1 min-h-0 p-5">

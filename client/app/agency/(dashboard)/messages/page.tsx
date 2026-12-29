@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function AgencyMessagesPage() {
-  return <MessagingInterface role="brand" />;
+  return <MessagingInterface portal="agency" role="brand" />;
 }

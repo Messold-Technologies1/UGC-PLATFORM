@@ -162,8 +162,12 @@ export class CreatorBioGeneratorService {
       .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/gi, '') // emails
       .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, '') // phone numbers
       .replace(/(^|\s)[@#][\w.]+/g, '$1') // @handles / #hashtags
+      // Variation selectors on their own pass. Pasted into the class below
+      // the selector combines with the range before it, so the class stops
+      // meaning what it reads as — and lint rejects it.
+      .replace(/\u{FE0F}/gu, '') // variation selectors
       .replace(
-        /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}️]/gu,
+        /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]/gu,
         '',
       ) // emojis / symbols
       .replace(/[ \t]{2,}/g, ' ')
